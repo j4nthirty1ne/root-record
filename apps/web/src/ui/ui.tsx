@@ -1,0 +1,206 @@
+import { AlertTriangle, CheckCircle2, Info, Loader2, Lock, XCircle } from 'lucide-react';
+import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes } from 'react';
+import { useTranslation } from 'react-i18next';
+
+export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ');
+
+type Variant = 'primary' | 'secondary' | 'danger' | 'ghost' | 'success';
+const VARIANT: Record<Variant, string> = {
+  primary: 'bg-accent text-accent-ink hover:brightness-110 shadow-sm',
+  secondary: 'bg-white text-slate-800 border border-slate-300 hover:bg-slate-50',
+  danger: 'bg-red-600 text-white hover:bg-red-700',
+  success: 'bg-emerald-600 text-white hover:bg-emerald-700',
+  ghost: 'text-slate-700 hover:bg-slate-100',
+};
+
+export function Button({
+  variant = 'primary',
+  loading,
+  className,
+  children,
+  icon,
+  ...rest
+}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; loading?: boolean; icon?: ReactNode }) {
+  return (
+    <button
+      {...rest}
+      disabled={rest.disabled || loading}
+      className={cx(
+        'inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 font-semibold transition disabled:cursor-not-allowed disabled:opacity-50',
+        VARIANT[variant],
+        className,
+      )}
+    >
+      {loading ? <Loader2 className="size-4 animate-spin" /> : icon}
+      {children}
+    </button>
+  );
+}
+
+export function Card({ children, className, title, actions }: { children: ReactNode; className?: string; title?: ReactNode; actions?: ReactNode }) {
+  return (
+    <section className={cx('rounded-xl border border-slate-200 bg-white p-4 shadow-sm', className)}>
+      {(title || actions) && (
+        <header className="mb-3 flex items-center justify-between gap-2">
+          {title && <h2 className="text-lg font-bold text-slate-900">{title}</h2>}
+          {actions}
+        </header>
+      )}
+      {children}
+    </section>
+  );
+}
+
+export function Spinner({ label }: { label?: string }) {
+  const { t } = useTranslation();
+  return (
+    <div className="flex items-center gap-2 text-slate-500">
+      <Loader2 className="size-5 animate-spin" />
+      <span>{label ?? t('common.loading')}</span>
+    </div>
+  );
+}
+
+export function Empty({ children }: { children?: ReactNode }) {
+  const { t } = useTranslation();
+  return <div className="rounded-lg border border-dashed border-slate-300 p-6 text-center text-slate-500">{children ?? t('common.empty')}</div>;
+}
+
+const TONE: Record<string, string> = {
+  green: 'bg-emerald-100 text-emerald-800 border-emerald-200',
+  red: 'bg-red-100 text-red-800 border-red-200',
+  amber: 'bg-amber-100 text-amber-900 border-amber-200',
+  blue: 'bg-sky-100 text-sky-800 border-sky-200',
+  slate: 'bg-slate-100 text-slate-700 border-slate-200',
+  accent: 'bg-accent-soft text-accent border-accent/30',
+};
+
+export function Badge({ tone = 'slate', children, className }: { tone?: keyof typeof TONE; children: ReactNode; className?: string }) {
+  return <span className={cx('inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-sm font-semibold', TONE[tone], className)}>{children}</span>;
+}
+
+const STATUS_TONE: Record<string, keyof typeof TONE> = {
+  OK: 'green',
+  CONFIRMED: 'green',
+  REGISTERED: 'green',
+  READY: 'green',
+  DONE: 'green',
+  APPROVED: 'green',
+  DELIVERED: 'green',
+  ACTIVE: 'green',
+  AWAITING_BIOMETRICS: 'amber',
+  DRAFT: 'slate',
+  AWAITING_PARENT: 'amber',
+  REQUESTED: 'amber',
+  PENDING: 'amber',
+  SENT_TO_MOI: 'blue',
+  ACCEPTED: 'blue',
+  DENIED: 'red',
+  REJECTED: 'red',
+  REJECTED_TOO_YOUNG: 'red',
+  FAILED: 'red',
+  UPSTREAM_ERROR: 'red',
+  ERROR: 'red',
+  DELIVERY_FAILED: 'red',
+  MOI_UNREACHABLE: 'red',
+};
+
+export function StatusBadge({ status }: { status: string }) {
+  const { t, i18n } = useTranslation();
+  const key = `status.${status}`;
+  return <Badge tone={STATUS_TONE[status] ?? 'slate'}>{i18n.exists(key) ? t(key) : status}</Badge>;
+}
+
+export interface IssueLike {
+  code: string;
+  severity: 'ERROR' | 'WARNING';
+  message: string;
+}
+
+export function IssueLine({ issue }: { issue: IssueLike }) {
+  const { t, i18n } = useTranslation();
+  const key = `rules.${issue.code}`;
+  const err = issue.severity === 'ERROR';
+  return (
+    <div className={cx('mt-1 flex items-start gap-1.5 text-sm', err ? 'text-red-700' : 'text-amber-800')} role="alert">
+      {err ? <XCircle className="mt-0.5 size-4 shrink-0" /> : <AlertTriangle className="mt-0.5 size-4 shrink-0" />}
+      <span>
+        {i18n.exists(key) ? t(key) : issue.message}{' '}
+        <code className="rounded bg-black/5 px-1 font-mono text-xs">{issue.code}</code>
+      </span>
+    </div>
+  );
+}
+
+export function Field({
+  label,
+  children,
+  issues,
+  hint,
+  locked,
+}: {
+  label: ReactNode;
+  children: ReactNode;
+  issues?: IssueLike[];
+  hint?: ReactNode;
+  locked?: boolean;
+}) {
+  const hasError = issues?.some((i) => i.severity === 'ERROR');
+  return (
+    <label className="block">
+      <span className="mb-1 flex items-center gap-1.5 text-sm font-semibold text-slate-700">
+        {locked && <Lock className="size-3.5 text-slate-400" />}
+        {label}
+      </span>
+      <div className={cx(hasError && 'rounded-lg ring-2 ring-red-400')}>{children}</div>
+      {hint && <div className="mt-1 text-xs text-slate-500">{hint}</div>}
+      {issues?.map((i) => <IssueLine key={i.code} issue={i} />)}
+    </label>
+  );
+}
+
+const control = 'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base outline-none focus:border-accent focus:ring-2 focus:ring-accent/30 disabled:bg-slate-100 disabled:text-slate-700 read-only:bg-slate-50';
+
+export function Input(props: InputHTMLAttributes<HTMLInputElement>) {
+  return <input {...props} className={cx(control, props.className)} />;
+}
+
+export function Select(props: SelectHTMLAttributes<HTMLSelectElement>) {
+  return <select {...props} className={cx(control, props.className)} />;
+}
+
+export function Notice({ tone, title, children }: { tone: 'success' | 'error' | 'info' | 'warning'; title: ReactNode; children?: ReactNode }) {
+  const map = {
+    success: ['border-emerald-300 bg-emerald-50 text-emerald-900', <CheckCircle2 key="i" className="size-6 shrink-0 text-emerald-600" />],
+    error: ['border-red-300 bg-red-50 text-red-900', <XCircle key="i" className="size-6 shrink-0 text-red-600" />],
+    warning: ['border-amber-300 bg-amber-50 text-amber-900', <AlertTriangle key="i" className="size-6 shrink-0 text-amber-600" />],
+    info: ['border-sky-300 bg-sky-50 text-sky-900', <Info key="i" className="size-6 shrink-0 text-sky-600" />],
+  } as const;
+  const [cls, icon] = map[tone];
+  return (
+    <div className={cx('flex gap-3 rounded-xl border p-4', cls)} role={tone === 'error' ? 'alert' : 'status'}>
+      {icon}
+      <div>
+        <div className="font-bold">{title}</div>
+        {children && <div className="mt-1 text-sm">{children}</div>}
+      </div>
+    </div>
+  );
+}
+
+export function Chip({ children, tone = 'slate', strike }: { children: ReactNode; tone?: 'slate' | 'green' | 'red'; strike?: boolean }) {
+  const c = { slate: 'bg-slate-100 text-slate-700', green: 'bg-emerald-100 text-emerald-800', red: 'bg-red-100 text-red-700' }[tone];
+  return <span className={cx('inline-block rounded px-1.5 py-0.5 text-xs font-medium', c, strike && 'line-through')}>{children}</span>;
+}
+
+/** Labelled read-only value (used for data received through CamDX). */
+export function ReadOnlyValue({ label, value }: { label: ReactNode; value: ReactNode }) {
+  return (
+    <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
+      <div className="flex items-center gap-1 text-xs font-semibold text-slate-500">
+        <Lock className="size-3" /> {label}
+      </div>
+      <div className="text-base font-semibold text-slate-900">{value}</div>
+    </div>
+  );
+}

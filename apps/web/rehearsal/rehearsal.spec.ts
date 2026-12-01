@@ -1,0 +1,200 @@
+/**
+ * Demo rehearsal: drives /presenter in split view, scenario by scenario, like the presenter will.
+ * After every step it checks that (1) the right panes updated by themselves and (2) /exchange
+ * (open in a second window, as on the projector) shows the message. Timings and screenshots are
+ * written to docs/rehearsal/.
+ */
+import { expect, test, type FrameLocator, type Page } from '@playwright/test';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const OUT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../docs/rehearsal');
+const GW = process.env.GATEWAY_URL ?? 'http://127.0.0.1:4000';
+const INST = process.env.INSTITUTIONS_URL ?? 'http://127.0.0.1:4100';
+
+type Check = { pane?: 'L' | 'R'; text: string | RegExp; within?: number } | { exchange: string | RegExp };
+
+interface Plan {
+  step: string;
+  scenario: string;
+  expect: Check[];
+}
+
+/** What must become visible after each step (English UI for stable assertions). */
+const PLAN: Plan[] = [
+  { scenario: 'A', step: 'A1', expect: [{ pane: 'L', text: 'Sent to the commune via CamDX' }, { pane: 'R', text: 'All checks passed' }, { exchange: /createDraft/ }] },
+  { scenario: 'A', step: 'A2', expect: [{ pane: 'L', text: 'Waiting for the parents' }, { pane: 'R', text: 'Confirm your baby’s birth registration' }, { exchange: /registration\.awaiting_parent/ }] },
+  { scenario: 'A', step: 'A3', expect: [{ pane: 'L', text: 'Registered — root record issued' }, { pane: 'L', text: /KH-120101-\d{4}-\d{6}/ }, { exchange: /confirmRegistration/ }] },
+  { scenario: 'A', step: 'A4', expect: [{ pane: 'L', text: 'Birth certificate — prototype' }, { pane: 'R', text: 'Valid certificate' }] },
+  { scenario: 'B', step: 'B1', expect: [{ pane: 'R', text: 'NAME_ROMANISATION_MISMATCH' }] },
+  { scenario: 'B', step: 'B2', expect: [{ pane: 'L', text: 'SEX_MISMATCH_HOSPITAL' }, { pane: 'L', text: 'Not saved' }] },
+  { scenario: 'B', step: 'B3', expect: [{ pane: 'L', text: 'All checks passed' }] },
+  { scenario: 'B', step: 'B4', expect: [{ pane: 'L', text: 'Registered — root record issued' }, { pane: 'R', text: /KH-120202-\d{4}-\d{6}/ }] },
+  { scenario: 'C', step: 'C1', expect: [{ exchange: /CONSENT_REQUIRED/ }] },
+  { scenario: 'C', step: 'C2', expect: [{ pane: 'L', text: 'Waiting for a parent to approve' }, { pane: 'R', text: 'School system (MoEYS)' }, { exchange: /createConsentRequest/ }] },
+  { scenario: 'C', step: 'C3', expect: [] },
+  { scenario: 'C', step: 'C4', expect: [{ pane: 'L', text: 'Filled from the root record via CamDX' }, { pane: 'L', text: 'HENG DALIN' }, { exchange: /getRecord/ }] },
+  { scenario: 'C', step: 'C5', expect: [{ pane: 'L', text: /Enrolled|HENG DALIN/ }] },
+  { scenario: 'D', step: 'D1', expect: [] },
+  { scenario: 'D', step: 'D2', expect: [{ pane: 'R', text: /Only .*PICH MAKARA.* can approve now/ }] },
+  { scenario: 'D', step: 'D3', expect: [] },
+  { scenario: 'D', step: 'D4', expect: [{ pane: 'L', text: 'Awaiting photo & fingerprints' }, { pane: 'L', text: 'PICH MAKARA' }] },
+  { scenario: 'D', step: 'D5', expect: [{ pane: 'L', text: 'under 15' }, { exchange: /SUBJECT_TOO_YOUNG/ }] },
+  { scenario: 'E', step: 'E1', expect: [{ pane: 'L', text: 'TEP CHANMONEY' }, { pane: 'R', text: 'TEP CHANMONEY' }] },
+  { scenario: 'E', step: 'E2', expect: [{ pane: 'R', text: 'Updated from root record' }, { pane: 'R', text: 'TEP CHANMONY' }, { exchange: /record\.corrected · delivery/ }] },
+  { scenario: 'E', step: 'E3', expect: [{ pane: 'L', text: 'TEP CHANMONY' }] },
+  { scenario: 'F', step: 'F1', expect: [{ pane: 'L', text: 'Court order required' }, { exchange: /COURT_ORDER_REQUIRED/ }] },
+];
+
+const frame = (page: Page, pane: 'L' | 'R'): FrameLocator => page.frameLocator('iframe').nth(pane === 'L' ? 0 : 1);
+
+test('rehearse the full demo through /presenter', async ({ page, context, request }) => {
+  mkdirSync(OUT, { recursive: true });
+  const log: string[] = [];
+  const findings: string[] = [];
+  const note = (s: string) => {
+    log.push(s);
+    console.log(s);
+  };
+
+  // Fresh data, English UI for assertions.
+  await request.post(`${GW}/admin/reset`);
+  await request.post(`${INST}/admin/reset`);
+  await context.addInitScript(() => localStorage.setItem('rr:prefs', JSON.stringify({ lang: 'en', khmerNumerals: false, showLunar: true })));
+
+  // Projector window: /exchange.
+  const exchange = await context.newPage();
+  await exchange.goto('/exchange');
+  await expect(exchange.getByText('Live').first()).toBeVisible({ timeout: 10_000 });
+
+  await page.goto('/presenter');
+  await expect(page.getByText('Presenter').first()).toBeVisible();
+  page.on('dialog', (d) => void d.accept());
+
+  for (const p of PLAN) {
+    await page.getByRole('button', { name: p.scenario, exact: true }).first().click();
+    const li = page.locator(`li[data-step="${p.step}"]`);
+    const rowsBefore = await exchange.locator('tbody tr').count();
+    const t0 = Date.now();
+    await li.getByRole('button', { name: `Run ${p.step}` }).click();
+    await expect(li).toHaveAttribute('data-status', /done|failed/, { timeout: 60_000 });
+    const stepMs = Date.now() - t0;
+    const status = await li.getAttribute('data-status');
+    const message = (await li.locator('div.font-semibold.text-sm, .mt-1.text-sm').last().textContent().catch(() => '')) ?? '';
+    if (status === 'failed') findings.push(`BROKEN ${p.step}: step failed — ${message}`);
+
+    const checks: string[] = [];
+    for (const c of p.expect) {
+      const c0 = Date.now();
+      try {
+        if ('exchange' in c) {
+          await expect(exchange.locator('tbody').getByText(c.exchange).first()).toBeVisible({ timeout: 8_000 });
+          checks.push(`exchange ✓ ${c.exchange} (+${Date.now() - c0}ms)`);
+        } else {
+          await expect(frame(page, c.pane!).getByText(c.text).first()).toBeVisible({ timeout: c.within ?? 10_000 });
+          const ms = Date.now() - c0;
+          checks.push(`${c.pane} ✓ ${String(c.text)} (+${ms}ms)`);
+          if (ms > 4000) findings.push(`SLOW ${p.step}: pane ${c.pane} took ${ms}ms to show "${String(c.text)}"`);
+        }
+      } catch {
+        const where = 'exchange' in c ? 'exchange' : `pane ${c.pane}`;
+        findings.push(`BROKEN ${p.step}: ${where} never showed "${String('exchange' in c ? c.exchange : c.text)}"`);
+        checks.push(`✘ ${where} ${String('exchange' in c ? c.exchange : c.text)}`);
+      }
+    }
+    const newRows = (await exchange.locator('tbody tr').count()) - rowsBefore;
+    if (stepMs > 6000) findings.push(`SLOW ${p.step}: step took ${stepMs}ms`);
+    note(`${p.step} [${status}] ${stepMs}ms · exchange +${newRows} rows · "${message.trim()}"\n    ${checks.join('\n    ')}`);
+    await page.screenshot({ path: path.join(OUT, `${p.step}-presenter.png`) });
+    if (['A1', 'C1', 'D5', 'E2', 'F1'].includes(p.step)) await exchange.screenshot({ path: path.join(OUT, `${p.step}-exchange.png`) });
+  }
+
+  // Exchange drill-down: signed headers + stripped fields on a minimised read.
+  const getRecordRow = exchange.locator('tbody tr', { hasText: 'getRecord' }).filter({ hasText: 'stripped' }).first();
+  if (await getRecordRow.count()) {
+    await getRecordRow.click();
+    await expect(exchange.getByText('X-Road-Signature')).toBeVisible();
+    await exchange.waitForTimeout(800); // let the drawer finish sliding in
+    await exchange.screenshot({ path: path.join(OUT, 'exchange-detail.png') });
+    note('exchange detail ✓ signed headers + stripped fields');
+  } else {
+    note('exchange detail: no minimised getRecord row with stripped fields in this run');
+  }
+
+  // Khmer screenshots of the main screens.
+  await context.addInitScript(() => localStorage.setItem('rr:prefs', JSON.stringify({ lang: 'km', khmerNumerals: true, showLunar: true })));
+  for (const [name, url] of [
+    ['km-commune', '/commune?tab=records'],
+    ['km-citizen', '/citizen?as=U-100000004&tab=family'],
+    ['km-school', '/school?school=S-PP-002'],
+    ['km-exchange', '/exchange'],
+  ] as const) {
+    const p2 = await context.newPage();
+    await p2.goto(url);
+    await p2.waitForTimeout(1500);
+    await p2.screenshot({ path: path.join(OUT, `${name}.png`) });
+    await p2.close();
+  }
+
+  writeFileSync(path.join(OUT, 'rehearsal-log.txt'), [...log, '', 'FINDINGS:', ...(findings.length ? findings : ['none'])].join('\n'));
+  console.log('\nFINDINGS:\n' + (findings.join('\n') || 'none'));
+  expect(findings.filter((f) => f.startsWith('BROKEN'))).toEqual([]);
+});
+
+test('backup plan: realtime stream down → polling, manual refresh, paste instead of camera', async ({ page, context, request }) => {
+  mkdirSync(OUT, { recursive: true });
+  await context.addInitScript(() => localStorage.setItem('rr:prefs', JSON.stringify({ lang: 'en', khmerNumerals: false, showLunar: true })));
+  // Simulate Realtime/SSE failure (e.g. venue Wi-Fi proxy kills long-lived connections).
+  await context.route('**/exchange/stream', (route) => route.abort());
+
+  await page.goto('/school?school=S-PP-003');
+  await expect(page.getByText('Polling').first()).toBeVisible({ timeout: 15_000 });
+
+  // Drive a consent round-trip from "outside" and check the school screen still catches up by polling.
+  const recs = await (await request.get(`${INST}/moi/clerk/records?q=HENG`)).json();
+  const rid = recs[0].rootRecordId as string;
+  const ar = await (await request.post(`${INST}/moeys/access-requests`, { data: { schoolId: 'S-SR-001', rootRecordId: rid } })).json();
+  await page.goto('/school?school=S-SR-001');
+  await expect(page.getByText('Waiting for a parent to approve')).toBeVisible({ timeout: 10_000 });
+  const login = await (await request.post(`${INST}/camdigikey/login`, { data: { userId: 'U-100000004' } })).json();
+  const t0 = Date.now();
+  await request.post(`${INST}/camdigikey/consent-requests/${ar.consentRequestId}/approve`, { headers: { authorization: `Bearer ${login.sessionToken}` } });
+  await expect(page.getByText('Filled from the root record via CamDX')).toBeVisible({ timeout: 12_000 });
+  console.log(`polling fallback: school updated ${Date.now() - t0}ms after approval (stream blocked)`);
+
+  // Manual refresh button exists on every institution screen.
+  await page.getByRole('button', { name: 'Refresh' }).click();
+
+  // Paste instead of camera on /verify (no camera on the projector laptop).
+  const cert = await (await request.get(`${INST}/moi/clerk/records/${rid}/certificate`)).json();
+  await page.goto('/verify');
+  await page.getByLabel('Paste code').fill(cert.qrToken);
+  await page.getByRole('button', { name: 'Verify', exact: true }).click();
+  await expect(page.getByText('Valid certificate')).toBeVisible();
+  await page.screenshot({ path: path.join(OUT, 'backup-verify-paste.png') });
+});
+
+
+test('3-minute path: clicker only (ArrowRight), short mode, from reset to court order', async ({ page, context, request }) => {
+  await request.post(`${GW}/admin/reset`);
+  await request.post(`${INST}/admin/reset`);
+  await context.addInitScript(() => {
+    localStorage.setItem('rr:prefs', JSON.stringify({ lang: 'km', khmerNumerals: true, showLunar: true }));
+    sessionStorage.removeItem('rr:presenter');
+  });
+  await page.goto('/presenter');
+  await page.waitForTimeout(1000); // a human never presses within the first second
+  const core = ['A1', 'A2', 'A3', 'A4', 'B1', 'B2', 'C1', 'C2', 'C4', 'D1', 'D2', 'D4', 'E1', 'E2', 'F1'];
+  const t0 = Date.now();
+  for (const id of core) {
+    await expect(page.getByTestId('next')).toBeEnabled({ timeout: 60_000 });
+    await page.waitForTimeout(300); // human click cadence
+    await page.keyboard.press('ArrowRight');
+    await expect(page.locator(`li[data-step="${id}"]`)).toHaveAttribute('data-status', 'done', { timeout: 60_000 });
+  }
+  const ms = Date.now() - t0;
+  console.log(`3-minute path: ${core.length} presses, machine time ${Math.round(ms / 1000)}s, leaving about ${Math.round((180_000 - ms) / 1000)}s for talking`);
+  await page.screenshot({ path: path.join(OUT, 'short-path-end-km.png') });
+  expect(ms).toBeLessThan(60_000);
+});

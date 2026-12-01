@@ -1,0 +1,29 @@
+// Owns ONLY the "passport" Postgres schema.
+generator client {
+  provider     = "prisma-client"
+  output       = "../../src/passport/generated/prisma"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "postgresql"
+  schemas  = ["passport"]
+}
+
+/// Pre-filled from the root record via the gateway.
+model PassportApplication {
+  id           String   @id @default(uuid())
+  rootRecordId String   @map("root_record_id")
+  status       String
+  /// Fields received through the gateway (only what ACL ∩ consent allowed).
+  prefilled    Json
+  /// [{ field, oldValue, newValue, correctionType, sourceEventId, at }]
+  changeLog    Json     @default("[]") @map("change_log")
+  consentId    String?  @map("consent_id")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  @@index([rootRecordId])
+  @@map("passport_application")
+  @@schema("passport")
+}

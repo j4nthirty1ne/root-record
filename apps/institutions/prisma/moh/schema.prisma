@@ -1,0 +1,49 @@
+// Owns ONLY the "moh" Postgres schema. No other module may read it.
+generator client {
+  provider     = "prisma-client"
+  output       = "../../src/moh/generated/prisma"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "postgresql"
+  schemas  = ["moh"]
+}
+
+model Hospital {
+  id            String              @id
+  name          String
+  nameKh        String              @map("name_kh")
+  /// Commune code where the hospital is located.
+  placeCode     String              @map("place_code")
+  notifications BirthNotification[]
+
+  @@map("hospital")
+  @@schema("moh")
+}
+
+/// Hospital birth notification (legal duty to notify the commune).
+model BirthNotification {
+  id                String   @id @default(uuid())
+  hospitalId        String   @map("hospital_id")
+  motherNid         String   @map("mother_nid")
+  fatherNid         String?  @map("father_nid")
+  childSex          String   @map("child_sex")
+  birthAt           DateTime @map("birth_at")
+  placeCode         String   @map("place_code")
+  /// Clinical data — stays at MOH, never sent to MOI.
+  birthWeightGrams  Int      @map("birth_weight_grams")
+  proposedNameKh    String   @map("proposed_name_kh")
+  proposedNameLatin String   @map("proposed_name_latin")
+  /// RECEIVED | SENT_TO_MOI | MOI_UNREACHABLE | REGISTERED
+  status            String   @default("RECEIVED")
+  moiRegistrationId String?  @map("moi_registration_id")
+  rootRecordId      String?  @map("root_record_id")
+  lastError         String?  @map("last_error")
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+  hospital          Hospital @relation(fields: [hospitalId], references: [id])
+
+  @@map("birth_notification")
+  @@schema("moh")
+}

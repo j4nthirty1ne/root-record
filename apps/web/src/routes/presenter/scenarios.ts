@@ -1,0 +1,457 @@
+import { ApiError, call, gw, inst, type I } from '../../api/client';
+import { localDateTimeInput } from '../../lib/format';
+import { sendRemote } from '../../lib/remote';
+import { PRESETS } from '../Hospital';
+
+/** Mutable demo context (persisted in sessionStorage by the presenter). */
+export interface DemoCtx {
+  regA?: string;
+  ridA?: string;
+  qrA?: string;
+  regB?: string;
+  arC?: string;
+  crC?: string;
+  arD?: string;
+  crD?: string;
+  arDc?: string;
+  ids?: { C: string; D: string; E: string; teenD: string; teenE: string };
+}
+
+export type Panes = [string, string];
+
+export interface StepResult {
+  message: string;
+  /** Pane URLs to switch to after the step (e.g. include an id created by the step). */
+  panes?: Panes;
+  /** The step demonstrates a refusal: an error here is the expected outcome. */
+  expectedRejection?: boolean;
+}
+
+export interface Step {
+  id: string;
+  label: { en: string; km: string };
+  say: { en: string; km: string };
+  panes: (ctx: DemoCtx) => Panes;
+  run?: (ctx: DemoCtx) => Promise<StepResult>;
+  overlay?: { en: string; km: string };
+  expectsRejection?: boolean;
+  /** Skipped by "Next" in the 3-minute short version. */
+  optional?: boolean;
+}
+
+export interface Scenario {
+  key: 'A' | 'B' | 'C' | 'D' | 'E' | 'F';
+  title: { en: string; km: string };
+  steps: Step[];
+}
+
+const U = { motherA: 'U-100000001', motherB: 'U-100000003', motherC: 'U-100000004', stranger: 'U-100000010', fatherD: 'U-100000007' };
+
+// ── helpers ────────────────────────────────────────────────────────────────
+const sessions = new Map<string, string>();
+async function login(userId: string): Promise<string> {
+  const cached = sessions.get(userId);
+  if (cached) {
+    try {
+      await call(inst.GET('/camdigikey/me', { params: { header: { authorization: `Bearer ${cached}` } } }));
+      return cached;
+    } catch {
+      sessions.delete(userId);
+    }
+  }
+  const r = await call(inst.POST('/camdigikey/login', { body: { userId } }));
+  sessions.set(userId, r.sessionToken);
+  return r.sessionToken;
+}
+export const forgetSessions = () => sessions.clear();
+
+const approveAs = async (userId: string, consentRequestId: string) =>
+  call(inst.POST('/camdigikey/consent-requests/{id}/approve', { params: { path: { id: consentRequestId }, header: { authorization: `Bearer ${await login(userId)}` } } }));
+
+async function waitFor<T>(fn: () => Promise<T | null | undefined | false>, timeoutMs = 15_000): Promise<T> {
+  const end = Date.now() + timeoutMs;
+  for (;;) {
+    const v = await fn();
+    if (v) return v;
+    if (Date.now() > end) throw new ApiError(0, 'TIMEOUT', 'Timed out waiting for the next update');
+    await new Promise((r) => setTimeout(r, 400));
+  }
+}
+
+/** Seeded record ids (computed by the seed relative to today) and the teens' CamDigiKey ids. */
+export async function resolveIds(): Promise<NonNullable<DemoCtx['ids']>> {
+  const [recs, users] = await Promise.all([call(inst.GET('/moi/clerk/records')), call(inst.GET('/camdigikey/demo-users'))]);
+  const find = (name: string) => recs.find((r) => r.nameLatin.startsWith(name))?.rootRecordId ?? '';
+  const ids = { C: find('HENG DALIN'), D: find('PICH MAKARA'), E: find('TEP CHANMON') };
+  const teen = (rid: string) => users.find((u) => u.rootRecordId === rid)?.id ?? '';
+  return { ...ids, teenD: teen(ids.D), teenE: teen(ids.E) };
+}
+
+async function sendPreset(preset: 'A' | 'B'): Promise<string> {
+  const r = await sendRemote('hospital.sendPreset', { preset }, 'L');
+  if (r.handled) {
+    if (!r.ok) throw new ApiError(0, 'REMOTE', r.error ?? 'failed');
+    return (r.data as { registrationId: string }).registrationId;
+  }
+  const p = PRESETS[preset];
+  const res = await call(
+    inst.POST('/moh/notifications', {
+      body: {
+        hospitalId: p.hospitalId,
+        motherNid: p.motherNid,
+        ...(p.fatherNid ? { fatherNid: p.fatherNid } : {}),
+        childSex: p.childSex,
+        birthDatetime: new Date(localDateTimeInput(5)).toISOString(),
+        placeCode: '120202',
+        birthWeightGrams: p.birthWeightGrams,
+        proposedNameKh: p.proposedNameKh,
+        proposedNameLatin: p.proposedNameLatin,
+      },
+    }),
+  );
+  return res.moiDraft!.registrationId;
+}
+
+async function confirmAs(userId: string, registrationId: string): Promise<I['ConfirmedDto']> {
+  const token = await login(userId);
+  await waitFor(async () => {
+    const inbox = await call(inst.GET('/camdigikey/me/inbox', { params: { header: { authorization: `Bearer ${token}` } } }));
+    return inbox.registrations.some((r) => r.registrationId === registrationId);
+  });
+  return call(inst.POST('/camdigikey/me/registrations/{id}/confirm', { params: { path: { id: registrationId }, header: { authorization: `Bearer ${token}` } } }));
+}
+
+/** Run a correction in the commune pane (so the audience sees the diff) or straight through the API. */
+async function correct(pane: 'L' | 'R', rootRecordId: string, nameLatin: string): Promise<I['CorrectionResultDto']> {
+  const payload = { rootRecordId, type: 'NAME_LATIN_SPELLING', changes: { nameLatin } };
+  const r = await sendRemote('commune.correct', payload, pane);
+  if (r.handled) {
+    if (!r.ok) throw new ApiError(422, r.error?.includes('court') ? 'COURT_ORDER_REQUIRED' : 'REMOTE', r.error ?? 'failed');
+    return r.data as I['CorrectionResultDto'];
+  }
+  return call(
+    inst.POST('/moi/records/{rootRecordId}/corrections', {
+      params: { path: { rootRecordId } },
+      body: { ...payload, reason: 'Clerical error on the original certificate', requestedBy: 'CLERK-01' },
+    }),
+  );
+}
+
+const cit = (userId: string) => `/citizen?as=${encodeURIComponent(userId)}`;
+
+// ── scenarios ──────────────────────────────────────────────────────────────
+export const SCENARIOS: Scenario[] = [
+  {
+    key: 'A',
+    title: { en: 'A · Birth registered once', km: 'A · ចុះបញ្ជីកំណើតតែម្តង' },
+    steps: [
+      {
+        id: 'A1',
+        label: { en: 'Hospital sends notice', km: 'មន្ទីរពេទ្យផ្ញើសេចក្តីជូនដំណឹង' },
+        say: { en: 'A baby boy is born at Calmette. The hospital notifies the commune — weight stays at MoH.', km: 'ទារកប្រុសកើតនៅកាល់ម៉ែត។ មន្ទីរពេទ្យជូនដំណឹងទៅឃុំ — ទម្ងន់នៅតែក្រសួងសុខាភិបាល។' },
+        panes: () => ['/hospital', '/commune'],
+        run: async (ctx) => {
+          ctx.regA = await sendPreset('A');
+          return { message: `Draft ${ctx.regA.slice(0, 8)} — 0 issues`, panes: ['/hospital', `/commune?reg=${ctx.regA}`] };
+        },
+      },
+      {
+        id: 'A2',
+        label: { en: 'Registrar sends to parents', km: 'មន្ត្រីផ្ញើទៅឪពុកម្តាយ' },
+        say: { en: 'Everything was pre-filled and all checks pass. One click asks the parents in CamDigiKey.', km: 'ទិន្នន័យបំពេញរួច និងត្រឹមត្រូវ។ ចុចម្តង ស្នើឪពុកម្តាយក្នុង CamDigiKey។' },
+        panes: (ctx) => [`/commune?reg=${ctx.regA ?? ''}`, cit(U.motherA)],
+        run: async (ctx) => {
+          if (!ctx.regA) throw new ApiError(0, 'ORDER', 'Run A1 first');
+          await call(inst.POST('/moi/registrations/{id}/send-to-parents', { params: { path: { id: ctx.regA } } }));
+          return { message: 'AWAITING_PARENT → CamDigiKey inbox' };
+        },
+      },
+      {
+        id: 'A3',
+        label: { en: 'Mother confirms', km: 'ម្តាយបញ្ជាក់' },
+        say: { en: 'The mother confirms on her phone. The root record is issued with a signed QR.', km: 'ម្តាយបញ្ជាក់នៅលើទូរស័ព្ទ។ កំណត់ត្រាដើមត្រូវបានចេញជាមួយ QR ដែលមានហត្ថលេខា។' },
+        panes: (ctx) => [`/commune?reg=${ctx.regA ?? ''}`, cit(U.motherA)],
+        run: async (ctx) => {
+          if (!ctx.regA) throw new ApiError(0, 'ORDER', 'Run A1 first');
+          const r = await confirmAs(U.motherA, ctx.regA);
+          ctx.ridA = r.rootRecordId;
+          ctx.qrA = r.qrToken;
+          return { message: r.rootRecordId };
+        },
+      },
+      {
+        id: 'A4',
+        label: { en: 'Certificate & public QR check', km: 'សំបុត្រកំណើត និងការផ្ទៀងផ្ទាត់ QR' },
+        say: { en: 'Anyone can verify the certificate — valid, which commune, which date. No personal data.', km: 'អ្នកណាក៏អាចផ្ទៀងផ្ទាត់បាន — ត្រឹមត្រូវ ឃុំណា ថ្ងៃណា។ គ្មានទិន្នន័យផ្ទាល់ខ្លួន។' },
+        panes: (ctx) => [`/commune/certificate/${ctx.ridA ?? ''}`, `/verify?code=${encodeURIComponent(ctx.qrA ?? '')}`],
+        run: async (ctx) => {
+          if (!ctx.ridA) throw new ApiError(0, 'ORDER', 'Run A3 first');
+          const c = await call(inst.GET('/moi/clerk/records/{rootRecordId}/certificate', { params: { path: { rootRecordId: ctx.ridA } } }));
+          ctx.qrA = c.qrToken;
+          return { message: 'QR valid', panes: [`/commune/certificate/${ctx.ridA}`, `/verify?code=${encodeURIComponent(c.qrToken)}`] };
+        },
+      },
+    ],
+  },
+  {
+    key: 'B',
+    title: { en: 'B · Errors caught before saving', km: 'B · រកឃើញកំហុសមុនរក្សាទុក' },
+    steps: [
+      {
+        id: 'B1',
+        label: { en: 'Hospital notice with a name typo', km: 'សេចក្តីជូនដំណឹងមានឈ្មោះខុស' },
+        say: { en: '“ចាន់ សុភា” was typed as “KHAN SOPHEA”. The commune sees the rule immediately.', km: '“ចាន់ សុភា” ត្រូវបានវាយជា “KHAN SOPHEA”។ ឃុំឃើញច្បាប់ភ្លាមៗ។' },
+        panes: () => ['/hospital', '/commune'],
+        run: async (ctx) => {
+          ctx.regB = await sendPreset('B');
+          return { message: 'NAME_ROMANISATION_MISMATCH', panes: ['/hospital', `/commune?reg=${ctx.regB}`] };
+        },
+      },
+      {
+        id: 'B2',
+        label: { en: 'Clerk types the wrong sex', km: 'មន្ត្រីវាយភេទខុស' },
+        say: { en: 'The clerk changes sex to male; the hospital said female. Not saved — the rule is shown inline.', km: 'មន្ត្រីប្តូរភេទជាប្រុស ប៉ុន្តែមន្ទីរពេទ្យថាស្រី។ មិនរក្សាទុក — ច្បាប់បង្ហាញភ្លាម។' },
+        panes: (ctx) => [`/commune?reg=${ctx.regB ?? ''}`, '/exchange'],
+        expectsRejection: true,
+        run: async (ctx) => {
+          if (!ctx.regB) throw new ApiError(0, 'ORDER', 'Run B1 first');
+          const r = await sendRemote('commune.editAndSave', { regId: ctx.regB, patch: { sex: 'M' } }, 'L');
+          if (!r.handled) {
+            await call(inst.PATCH('/moi/registrations/{id}', { params: { path: { id: ctx.regB } }, body: { sex: 'M' } }));
+          } else if (r.ok) return { message: 'Unexpectedly saved' };
+          throw new ApiError(422, 'VALIDATION_FAILED', 'SEX_MISMATCH_HOSPITAL');
+        },
+      },
+      {
+        id: 'B3',
+        optional: true,
+        label: { en: 'Clerk fixes the Latin name', km: 'មន្ត្រីកែឈ្មោះឡាតាំង' },
+        say: { en: 'CHAN SOPHEA — all checks pass.', km: 'CHAN SOPHEA — ការត្រួតពិនិត្យទាំងអស់ត្រឹមត្រូវ។' },
+        panes: (ctx) => [`/commune?reg=${ctx.regB ?? ''}`, '/exchange'],
+        run: async (ctx) => {
+          if (!ctx.regB) throw new ApiError(0, 'ORDER', 'Run B1 first');
+          const r = await sendRemote('commune.editAndSave', { regId: ctx.regB, patch: { nameLatin: 'CHAN SOPHEA', sex: 'F' } }, 'L');
+          if (!r.handled) await call(inst.PATCH('/moi/registrations/{id}', { params: { path: { id: ctx.regB } }, body: { nameLatin: 'CHAN SOPHEA' } }));
+          else if (!r.ok) throw new ApiError(422, 'VALIDATION_FAILED', r.error ?? 'failed');
+          return { message: 'Saved — 0 issues' };
+        },
+      },
+      {
+        id: 'B4',
+        optional: true,
+        label: { en: 'Send to parents → mother confirms', km: 'ផ្ញើទៅឪពុកម្តាយ → ម្តាយបញ្ជាក់' },
+        say: { en: 'Only now are the parents asked, and the record is issued.', km: 'ទើបតែពេលនេះ ទើបស្នើឪពុកម្តាយ ហើយកំណត់ត្រាត្រូវបានចេញ។' },
+        panes: (ctx) => [`/commune?reg=${ctx.regB ?? ''}`, cit(U.motherB)],
+        run: async (ctx) => {
+          if (!ctx.regB) throw new ApiError(0, 'ORDER', 'Run B1 first');
+          await call(inst.POST('/moi/registrations/{id}/send-to-parents', { params: { path: { id: ctx.regB } } }));
+          await new Promise((r) => setTimeout(r, 1800)); // let the audience see the request arrive
+          const r = await confirmAs(U.motherB, ctx.regB);
+          return { message: r.rootRecordId };
+        },
+      },
+    ],
+  },
+  {
+    key: 'C',
+    title: { en: 'C · School enrolment, no paper', km: 'C · ចុះឈ្មោះចូលរៀន គ្មានក្រដាស' },
+    steps: [
+      {
+        id: 'C1',
+        label: { en: 'School tries without consent', km: 'សាលាព្យាយាមដោយគ្មានការយល់ព្រម' },
+        say: { en: 'CamDX refuses: the record holds personal data and nobody in the family agreed.', km: 'CamDX បដិសេធ៖ គ្មាននរណាម្នាក់ក្នុងគ្រួសារយល់ព្រម។' },
+        panes: () => ['/school', '/exchange'],
+        expectsRejection: true,
+        run: async (ctx) => {
+          const r = await call(inst.GET('/moeys/_probe/no-consent/{rootRecordId}', { params: { path: { rootRecordId: ctx.ids!.C } } }));
+          throw new ApiError(r.status, (r.body as { error?: string })?.error ?? 'DENIED', 'refused');
+        },
+      },
+      {
+        id: 'C2',
+        label: { en: 'School requests access', km: 'សាលាស្នើសុំការអនុញ្ញាត' },
+        say: { en: 'The school asks for 5 fields only. The request goes to the parents’ CamDigiKey.', km: 'សាលាស្នើតែ ៥ ចន្លោះ។ សំណើទៅ CamDigiKey របស់ឪពុកម្តាយ។' },
+        panes: () => ['/school', cit(U.motherC)],
+        run: async (ctx) => {
+          const ar = await call(inst.POST('/moeys/access-requests', { body: { schoolId: 'S-PP-001', rootRecordId: ctx.ids!.C } }));
+          ctx.arC = ar.id;
+          ctx.crC = ar.consentRequestId ?? undefined;
+          return { message: `Waiting for approval (${ar.consentRequestId?.slice(0, 8)})` };
+        },
+      },
+      {
+        id: 'C3',
+        optional: true,
+        label: { en: 'A stranger tries to approve', km: 'អ្នកដទៃព្យាយាមយល់ព្រម' },
+        say: { en: 'The birth record proves who the parents are — anyone else is refused.', km: 'សំបុត្រកំណើតបញ្ជាក់ថាអ្នកណាជាឪពុកម្តាយ — អ្នកដទៃត្រូវបដិសេធ។' },
+        panes: () => ['/school', cit(U.motherC)],
+        expectsRejection: true,
+        run: async (ctx) => {
+          if (!ctx.crC) throw new ApiError(0, 'ORDER', 'Run C2 first');
+          await approveAs(U.stranger, ctx.crC);
+          return { message: 'Unexpectedly approved' };
+        },
+      },
+      {
+        id: 'C4',
+        label: { en: 'Mother approves', km: 'ម្តាយយល់ព្រម' },
+        say: { en: 'One tap. The school form fills itself — read-only, straight from the root record.', km: 'ចុចម្តង។ ទម្រង់សាលាបំពេញដោយខ្លួនឯង — ពីកំណត់ត្រាដើម។' },
+        panes: () => ['/school', cit(U.motherC)],
+        run: async (ctx) => {
+          if (!ctx.crC) throw new ApiError(0, 'ORDER', 'Run C2 first');
+          await approveAs(U.motherC, ctx.crC);
+          const ar = await waitFor(async () => {
+            const a = await call(inst.GET('/moeys/access-requests/{id}', { params: { path: { id: ctx.arC! } } }));
+            return a.status !== 'REQUESTED' ? a : null;
+          });
+          return { message: `${ar.status}: ${ar.fieldsReceived.join(', ')}` };
+        },
+      },
+      {
+        id: 'C5',
+        optional: true,
+        label: { en: 'Enrol in grade 1', km: 'ចុះឈ្មោះថ្នាក់ទី ១' },
+        say: { en: 'Staff only choose the class. Nothing typed about the child.', km: 'បុគ្គលិកជ្រើសរើសតែថ្នាក់។ មិនវាយអ្វីអំពីកុមារ។' },
+        panes: () => ['/school', '/exchange'],
+        run: async (ctx) => {
+          if (!ctx.arC) throw new ApiError(0, 'ORDER', 'Run C2 first');
+          const r = await call(inst.POST('/moeys/enrollments', { body: { accessRequestId: ctx.arC, grade: 1, className: '1A' } }));
+          return { message: `${r.student.nameLatin} enrolled` };
+        },
+      },
+    ],
+  },
+  {
+    key: 'D',
+    title: { en: 'D · At 15 the teen decides', km: 'D · អាយុ ១៥ យុវជនសម្រេចចិត្ត' },
+    steps: [
+      {
+        id: 'D1',
+        label: { en: 'Fast-forward to age 15', km: 'រំលងទៅអាយុ ១៥' },
+        say: { en: 'PICH MAKARA turns 15 today and applies for a first ID card.', km: 'ពេជ្រ មករា មានអាយុ ១៥ ឆ្នាំថ្ងៃនេះ ហើយស្នើអត្តសញ្ញាណប័ណ្ណ។' },
+        overlay: { en: '15 years later…', km: '១៥ ឆ្នាំក្រោយមក…' },
+        panes: () => ['/id-office', cit(U.fatherD)],
+      },
+      {
+        id: 'D2',
+        label: { en: 'ID office requests consent', km: 'ការិយាល័យស្នើការយល់ព្រម' },
+        say: { en: 'The father sees the request — but only Makara can approve now.', km: 'ឪពុកឃើញសំណើ — ប៉ុន្តែមានតែមករាទេដែលអាចយល់ព្រម។' },
+        panes: () => ['/id-office', cit(U.fatherD)],
+        run: async (ctx) => {
+          const ar = await call(inst.POST('/gdi/access-requests', { body: { rootRecordId: ctx.ids!.D } }));
+          ctx.arD = ar.id;
+          ctx.crD = ar.consentRequestId ?? undefined;
+          return { message: 'Request sent — rule: SUBJECT (15+)' };
+        },
+      },
+      {
+        id: 'D3',
+        optional: true,
+        label: { en: 'Father tries to approve', km: 'ឪពុកព្យាយាមយល់ព្រម' },
+        say: { en: 'Refused: from 15 the young person controls their own consent.', km: 'បដិសេធ៖ ចាប់ពីអាយុ ១៥ យុវជនគ្រប់គ្រងការយល់ព្រមដោយខ្លួនឯង។' },
+        panes: () => ['/id-office', cit(U.fatherD)],
+        expectsRejection: true,
+        run: async (ctx) => {
+          if (!ctx.crD) throw new ApiError(0, 'ORDER', 'Run D2 first');
+          await approveAs(U.fatherD, ctx.crD);
+          return { message: 'Unexpectedly approved' };
+        },
+      },
+      {
+        id: 'D4',
+        label: { en: 'Teen approves', km: 'យុវជនយល់ព្រម' },
+        say: { en: 'Makara approves on his own phone. The application is pre-filled; only photo and fingerprints remain.', km: 'មករាយល់ព្រមលើទូរស័ព្ទខ្លួនឯង។ ពាក្យស្នើបំពេញរួច នៅសល់តែរូបថត និងស្នាមម្រាមដៃ។' },
+        panes: (ctx) => ['/id-office', cit(ctx.ids?.teenD ?? '')],
+        run: async (ctx) => {
+          if (!ctx.crD) throw new ApiError(0, 'ORDER', 'Run D2 first');
+          await new Promise((r) => setTimeout(r, 1200));
+          await approveAs(ctx.ids!.teenD, ctx.crD);
+          const a = await waitFor(async () => {
+            const x = await call(inst.GET('/gdi/access-requests/{id}', { params: { path: { id: ctx.arD! } } }));
+            return x.status !== 'REQUESTED' ? x : null;
+          });
+          return { message: a.application?.status ?? a.status };
+        },
+      },
+      {
+        id: 'D5',
+        optional: true,
+        label: { en: 'Under 15? Nothing is released', km: 'ក្រោម ១៥? គ្មានទិន្នន័យបញ្ចេញ' },
+        say: { en: 'The ID office tries a 6-year-old. Even with the mother’s consent, CamDX releases nothing.', km: 'ការិយាល័យព្យាយាមកុមារអាយុ ៦ ឆ្នាំ។ ទោះម្តាយយល់ព្រម CamDX មិនបញ្ចេញអ្វីទេ។' },
+        panes: () => ['/id-office', '/exchange'],
+        expectsRejection: true,
+        run: async (ctx) => {
+          const ar = await call(inst.POST('/gdi/access-requests', { body: { rootRecordId: ctx.ids!.C } }));
+          ctx.arDc = ar.id;
+          await approveAs(U.motherC, ar.consentRequestId!);
+          const a = await waitFor(async () => {
+            const x = await call(inst.GET('/gdi/access-requests/{id}', { params: { path: { id: ar.id } } }));
+            return x.status !== 'REQUESTED' ? x : null;
+          });
+          throw new ApiError(403, a.errorCode ?? a.status, a.errorMessage ?? a.status);
+        },
+      },
+    ],
+  },
+  {
+    key: 'E',
+    title: { en: 'E · Correct once, updated everywhere', km: 'E · កែតម្រូវម្តង ធ្វើបច្ចុប្បន្នភាពគ្រប់ទីកន្លែង' },
+    steps: [
+      {
+        id: 'E1',
+        label: { en: 'Setup: school + ID office hold the record', km: 'រៀបចំ៖ សាលា និងការិយាល័យអត្តសញ្ញាណមានកំណត់ត្រា' },
+        say: { en: 'TEP CHANMONEY (16) is enrolled and has applied for an ID — the Latin name was misspelled at birth.', km: 'ទេព ច័ន្ទមុនី (១៦) បានចុះឈ្មោះចូលរៀន និងស្នើអត្តសញ្ញាណប័ណ្ណ — ឈ្មោះឡាតាំងសរសេរខុសតាំងពីកំណើត។' },
+        panes: () => ['/school?school=S-PP-002', '/id-office'],
+        run: async (ctx) => {
+          const E = ctx.ids!.E;
+          const s = await call(inst.POST('/moeys/access-requests', { body: { schoolId: 'S-PP-002', rootRecordId: E } }));
+          const g = await call(inst.POST('/gdi/access-requests', { body: { rootRecordId: E } }));
+          await approveAs(ctx.ids!.teenE, s.consentRequestId!);
+          await approveAs(ctx.ids!.teenE, g.consentRequestId!);
+          await waitFor(async () => (await call(inst.GET('/moeys/access-requests/{id}', { params: { path: { id: s.id } } }))).status === 'READY');
+          await call(inst.POST('/moeys/enrollments', { body: { accessRequestId: s.id, grade: 10, className: '10B' } }));
+          await waitFor(async () => (await call(inst.GET('/gdi/access-requests/{id}', { params: { path: { id: g.id } } }))).status === 'DONE');
+          return { message: 'Both hold “TEP CHANMONEY”' };
+        },
+      },
+      {
+        id: 'E2',
+        label: { en: 'Clerk corrects the spelling', km: 'មន្ត្រីកែអក្ខរាវិរុទ្ធ' },
+        say: { en: 'One administrative correction at the commune… and the school updates by itself.', km: 'ការកែតម្រូវរដ្ឋបាលមួយនៅឃុំ… ហើយសាលាធ្វើបច្ចុប្បន្នភាពដោយខ្លួនឯង។' },
+        panes: (ctx) => [`/commune?tab=corrections&record=${ctx.ids?.E ?? ''}`, '/school?school=S-PP-002'],
+        run: async (ctx) => {
+          const r = await correct('L', ctx.ids!.E, 'TEP CHANMONY');
+          return { message: `v${r.version}: ${r.changedFields.join(', ')} → pushed` };
+        },
+      },
+      {
+        id: 'E3',
+        optional: true,
+        label: { en: 'ID office updated too', km: 'ការិយាល័យអត្តសញ្ញាណក៏បានធ្វើបច្ចុប្បន្នភាព' },
+        say: { en: 'Only institutions that already hold the record are told, and only about fields they hold.', km: 'មានតែស្ថាប័នដែលមានកំណត់ត្រាប៉ុណ្ណោះត្រូវបានជូនដំណឹង ហើយតែចន្លោះដែលពួកគេមាន។' },
+        panes: () => ['/id-office', '/exchange'],
+      },
+    ],
+  },
+  {
+    key: 'F',
+    title: { en: 'F · A new name needs a court', km: 'F · ឈ្មោះថ្មីត្រូវការតុលាការ' },
+    steps: [
+      {
+        id: 'F1',
+        label: { en: 'Clerk tries a completely different name', km: 'មន្ត្រីព្យាយាមដាក់ឈ្មោះខុសគ្នាទាំងស្រុង' },
+        say: { en: '“SAO VICHEKA” is not a spelling fix. The commune cannot do it: COURT_ORDER_REQUIRED.', km: '“SAO VICHEKA” មិនមែនជាការកែអក្ខរាវិរុទ្ធ។ ឃុំមិនអាចធ្វើបាន៖ ត្រូវការដីកាតុលាការ។' },
+        panes: (ctx) => [`/commune?tab=corrections&record=${ctx.ids?.E ?? ''}`, '/exchange'],
+        expectsRejection: true,
+        run: async (ctx) => {
+          await correct('L', ctx.ids!.E, 'SAO VICHEKA');
+          return { message: 'Unexpectedly applied' };
+        },
+      },
+    ],
+  },
+];
+
+/** Exposed for the rehearsal script. */
+export const _internals = { login, waitFor };
+export { gw };

@@ -1,0 +1,191 @@
+// CamDX security-server mock — owns the "gateway" Postgres schema only.
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "postgresql"
+  schemas  = ["gateway"]
+}
+
+/// A CamDX member (ministry / agency).
+model Member {
+  code       String      @id
+  name       String
+  /// sha256 of the member's API key (mock of an X-Road client certificate).
+  apiKeyHash String      @map("api_key_hash")
+  subsystems Subsystem[]
+
+  @@map("member")
+  @@schema("gateway")
+}
+
+model Subsystem {
+  id         Int       @id @default(autoincrement())
+  memberCode String    @map("member_code")
+  code       String
+  baseUrl    String    @map("base_url")
+  member     Member    @relation(fields: [memberCode], references: [code], onDelete: Cascade)
+  services   Service[]
+
+  @@unique([memberCode, code])
+  @@map("subsystem")
+  @@schema("gateway")
+}
+
+model Service {
+  id                  Int       @id @default(autoincrement())
+  subsystemId         Int       @map("subsystem_id")
+  code                String
+  method              String
+  /// Upstream path on the provider; "{path}" is replaced by the trailing request path.
+  upstreamPath        String    @map("upstream_path")
+  description         String
+  /// Requires a CamDigiKey consent token.
+  returnsPersonalData Boolean   @map("returns_personal_data")
+  /// Strip response keys not in the ACL (∩ consent).
+  filterResponse      Boolean   @map("filter_response")
+  /// The first trailing path segment is the subject rootRecordId.
+  subjectInPath       Boolean   @map("subject_in_path")
+  subsystem           Subsystem @relation(fields: [subsystemId], references: [id], onDelete: Cascade)
+  acl                 AclRule[]
+
+  @@unique([subsystemId, code, method])
+  @@map("service")
+  @@schema("gateway")
+}
+
+/// Which client may call which service and which fields it may receive.
+model AclRule {
+  id              Int      @id @default(autoincrement())
+  clientMember    String   @map("client_member")
+  clientSubsystem String   @map("client_subsystem")
+  serviceId       Int      @map("service_id")
+  allowedFields   String[] @map("allowed_fields")
+  /// Service-level policy: the subject must be at least this old (checked before anything is released).
+  minSubjectAge   Int?     @map("min_subject_age")
+  service         Service  @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+
+  @@unique([clientMember, clientSubsystem, serviceId])
+  @@map("acl_rule")
+  @@schema("gateway")
+}
+
+/// One row per gateway request or event delivery (watched by the frontend via Supabase Realtime).
+model AuditLog {
+  id                  String   @id @default(uuid())
+  requestId           String   @map("request_id")
+  client              String
+  service             String
+  subjectRootRecordId String?  @map("subject_root_record_id")
+  fieldsReturned      String[] @map("fields_returned")
+  consentId           String?  @map("consent_id")
+  purpose             String?
+  status              String
+  httpStatus          Int      @map("http_status")
+  detail              String?
+  /// REQUEST | EVENT_PUBLISH | EVENT_DELIVERY
+  kind                String   @default("REQUEST")
+  providerMember      String?  @map("provider_member")
+  /// Fields the client asked for (consent fields, or the ACL when no consent applies).
+  fieldsRequested     String[] @map("fields_requested")
+  /// Fields the provider returned that minimisation removed.
+  fieldsStripped      String[] @map("fields_stripped")
+  responseTimestamp   String?  @map("response_timestamp")
+  responseSignature   String?  @map("response_signature")
+  createdAt           DateTime @default(now()) @map("created_at")
+
+  @@index([subjectRootRecordId, createdAt])
+  @@index([requestId])
+  @@map("audit_log")
+  @@schema("gateway")
+}
+
+model Subscription {
+  id         Int        @id @default(autoincrement())
+  eventType  String     @map("event_type")
+  memberCode String     @map("member_code")
+  endpoint   String
+  deliveries Delivery[]
+
+  @@unique([eventType, memberCode])
+  @@map("subscription")
+  @@schema("gateway")
+}
+
+model OutboxEvent {
+  id                  String     @id @default(uuid())
+  eventType           String     @map("event_type")
+  publisher           String
+  subjectRootRecordId String?    @map("subject_root_record_id")
+  payload             Json
+  fannedOut           Boolean    @default(false) @map("fanned_out")
+  createdAt           DateTime   @default(now()) @map("created_at")
+  deliveries          Delivery[]
+
+  @@index([fannedOut])
+  @@map("outbox_event")
+  @@schema("gateway")
+}
+
+model Delivery {
+  id              String       @id @default(uuid())
+  outboxEventId   String       @map("outbox_event_id")
+  subscriptionId  Int          @map("subscription_id")
+  /// PENDING | DELIVERED | FAILED
+  status          String       @default("PENDING")
+  attempts        Int          @default(0)
+  nextAttemptAt   DateTime     @default(now()) @map("next_attempt_at")
+  fieldsDelivered String[]     @map("fields_delivered")
+  lastError       String?      @map("last_error")
+  deliveredAt     DateTime?    @map("delivered_at")
+  createdAt       DateTime     @default(now()) @map("created_at")
+  outboxEvent     OutboxEvent  @relation(fields: [outboxEventId], references: [id], onDelete: Cascade)
+  subscription    Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+
+  @@unique([outboxEventId, subscriptionId])
+  @@index([status, nextAttemptAt])
+  @@map("delivery")
+  @@schema("gateway")
+}
+
+/// Members that already obtained a subject's record (under consent) and which fields they hold.
+/// Corrections are pushed only to these holders, and only for fields they hold.
+model SubjectHolder {
+  memberCode          String   @map("member_code")
+  subjectRootRecordId String   @map("subject_root_record_id")
+  fieldsHeld          String[] @map("fields_held")
+  firstSeenAt         DateTime @default(now()) @map("first_seen_at")
+  updatedAt           DateTime @updatedAt @map("updated_at")
+
+  @@id([memberCode, subjectRootRecordId])
+  @@map("subject_holder")
+  @@schema("gateway")
+}
+
+/// Public, MASKED projection of the audit log for the live /exchange dashboard.
+/// This is the ONLY gateway table exposed to Supabase Realtime (anon read); audit_log stays private.
+model ExchangeFeed {
+  id             String   @id @default(uuid())
+  requestId      String   @map("request_id")
+  /// REQUEST | EVENT_PUBLISH | EVENT_DELIVERY | RESET
+  kind           String
+  clientMember   String   @map("client_member")
+  providerMember String   @map("provider_member")
+  service        String
+  subjectMasked  String?  @map("subject_masked")
+  fieldsReturned String[] @map("fields_returned")
+  fieldsStripped String[] @map("fields_stripped")
+  consentIdShort String?  @map("consent_id_short")
+  purpose        String?
+  status         String
+  detail         String?
+  httpStatus     Int      @map("http_status")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  @@index([createdAt])
+  @@map("exchange_feed")
+  @@schema("gateway")
+}

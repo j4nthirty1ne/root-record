@@ -1,0 +1,5 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": { "noEmit": true, "declaration": false },
+  "include": ["e2e", "../scripts", "../apps/institutions/prisma/fixtures.ts"]
+}

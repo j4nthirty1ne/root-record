@@ -1,0 +1,1462 @@
+{
+  "openapi": "3.0.0",
+  "paths": {
+    "/registry": {
+      "get": {
+        "operationId": "Registry_snapshot",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistryDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Member registry, service catalogue, ACL matrix and event subscriptions",
+        "tags": [
+          "registry"
+        ]
+      }
+    },
+    "/health": {
+      "get": {
+        "operationId": "Registry_health",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Liveness",
+        "tags": [
+          "registry"
+        ]
+      }
+    },
+    "/audit": {
+      "get": {
+        "operationId": "Audit_list",
+        "parameters": [
+          {
+            "name": "subject",
+            "required": false,
+            "in": "query",
+            "description": "Subject rootRecordId (family view)",
+            "schema": {
+              "example": "KH-120101-2020-000001",
+              "type": "string"
+            }
+          },
+          {
+            "name": "client",
+            "required": false,
+            "in": "query",
+            "description": "Filter by client id substring, e.g. MOEYS",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": 200,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AuditRowDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "summary": "Audit trail — every gateway access and event delivery, oldest first",
+        "tags": [
+          "audit"
+        ]
+      }
+    },
+    "/exchange/feed": {
+      "get": {
+        "operationId": "Exchange_feed",
+        "parameters": [
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": 100,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FeedRowDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "summary": "Latest masked exchange messages, newest first (initial load for the live dashboard)",
+        "tags": [
+          "exchange"
+        ]
+      }
+    },
+    "/exchange/stats": {
+      "get": {
+        "operationId": "Exchange_stats",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatsDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "exchange"
+        ]
+      }
+    },
+    "/exchange/requests/{requestId}": {
+      "get": {
+        "operationId": "Exchange_detail",
+        "parameters": [
+          {
+            "name": "requestId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RequestDetailDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "summary": "Drill-down: signed response headers and fields stripped by minimisation",
+        "tags": [
+          "exchange"
+        ]
+      }
+    },
+    "/exchange/stream": {
+      "get": {
+        "operationId": "Exchange_stream",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Server-Sent Events: live masked feed (fallback when Supabase Realtime is not configured)",
+        "tags": [
+          "exchange"
+        ]
+      }
+    },
+    "/admin/reset": {
+      "post": {
+        "operationId": "Admin_reset",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "[demo] Wipe audit log, feed, outbox and holders (requires DEMO_ADMIN=true)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/events": {
+      "post": {
+        "operationId": "Events_publish",
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Bearer <member API key>",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Road-Client",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "CAMBODIA/GOV/MOI/CIVIL_REGISTRY"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublishEventDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": ""
+          }
+        },
+        "summary": "Publish an event into the outbox (record owner only). Delivery is asynchronous with retries.",
+        "tags": [
+          "events"
+        ]
+      }
+    },
+    "/r1/{instance}/{memberClass}/{member}/{subsystem}/{service}/{path}": {
+      "get": {
+        "description": "Authenticates the client, checks the ACL, verifies consent for personal data, forwards the signed request to the provider, strips fields not allowed by ACL ∩ consent, signs the response and writes an audit row.",
+        "operationId": "Proxy_call_get",
+        "parameters": [
+          {
+            "name": "instance",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "example": "CAMBODIA",
+              "type": "string"
+            }
+          },
+          {
+            "name": "memberClass",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "example": "GOV",
+              "type": "string"
+            }
+          },
+          {
+            "name": "member",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "example": "MOI",
+              "type": "string"
+            }
+          },
+          {
+            "name": "subsystem",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "example": "CIVIL_REGISTRY",
+              "type": "string"
+            }
+          },
+          {
+            "name": "service",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "example": "getRecord",
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Consent-Token",
+            "in": "header",
+            "description": "CamDigiKey consent JWT (personal-data services)",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Bearer <member API key>",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Road-Client",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "CAMBODIA/GOV/MOEYS/SIS"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "CamDX service call: /r1/{instance}/{class}/{member}/{subsystem}/{service}[/{path}]",
+        "tags": [
+          "camdx"
+        ]
+      },
+      "post": {
+        "description": "Authenticates the client, checks the ACL, verifies consent for personal data, forwards the signed request to the provider, strips fields not allowed by ACL ∩ consent, signs the response and writes an audit row.",
+        "operationId": "Proxy_call_post",
+        "parameters": [
+          {
+            "name": "instance",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "example": "CAMBODIA",
+              "type": "string"
+            }
+          },
+          {
+            "name": "memberClass",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "example": "GOV",
+              "type": "string"
+            }
+          },
+          {
+            "name": "member",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "example": "MOI",
+              "type": "string"
+            }
+          },
+          {
+            "name": "subsystem",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "example": "CIVIL_REGISTRY",
+              "type": "string"
+            }
+          },
+          {
+            "name": "service",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "example": "getRecord",
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Consent-Token",
+            "in": "header",
+            "description": "CamDigiKey consent JWT (personal-data services)",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Bearer <member API key>",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Road-Client",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "CAMBODIA/GOV/MOEYS/SIS"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "CamDX service call: /r1/{instance}/{class}/{member}/{subsystem}/{service}[/{path}]",
+        "tags": [
+          "camdx"
+        ]
+      },
+      "put": {
+        "description": "Authenticates the client, checks the ACL, verifies consent for personal data, forwards the signed request to the provider, strips fields not allowed by ACL ∩ consent, signs the response and writes an audit row.",
+        "operationId": "Proxy_call_put",
+        "parameters": [
+          {
+            "name": "instance",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "example": "CAMBODIA",
+              "type": "string"
+            }
+          },
+          {
+            "name": "memberClass",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "example": "GOV",
+              "type": "string"
+            }
+          },
+          {
+            "name": "member",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "example": "MOI",
+              "type": "string"
+            }
+          },
+          {
+            "name": "subsystem",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "example": "CIVIL_REGISTRY",
+              "type": "string"
+            }
+          },
+          {
+            "name": "service",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "example": "getRecord",
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Consent-Token",
+            "in": "header",
+            "description": "CamDigiKey consent JWT (personal-data services)",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Bearer <member API key>",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Road-Client",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "CAMBODIA/GOV/MOEYS/SIS"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "CamDX service call: /r1/{instance}/{class}/{member}/{subsystem}/{service}[/{path}]",
+        "tags": [
+          "camdx"
+        ]
+      },
+      "delete": {
+        "description": "Authenticates the client, checks the ACL, verifies consent for personal data, forwards the signed request to the provider, strips fields not allowed by ACL ∩ consent, signs the response and writes an audit row.",
+        "operationId": "Proxy_call_delete",
+        "parameters": [
+          {
+            "name": "instance",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "example": "CAMBODIA",
+              "type": "string"
+            }
+          },
+          {
+            "name": "memberClass",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "example": "GOV",
+              "type": "string"
+            }
+          },
+          {
+            "name": "member",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "example": "MOI",
+              "type": "string"
+            }
+          },
+          {
+            "name": "subsystem",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "example": "CIVIL_REGISTRY",
+              "type": "string"
+            }
+          },
+          {
+            "name": "service",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "example": "getRecord",
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Consent-Token",
+            "in": "header",
+            "description": "CamDigiKey consent JWT (personal-data services)",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Bearer <member API key>",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Road-Client",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "CAMBODIA/GOV/MOEYS/SIS"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "CamDX service call: /r1/{instance}/{class}/{member}/{subsystem}/{service}[/{path}]",
+        "tags": [
+          "camdx"
+        ]
+      },
+      "patch": {
+        "description": "Authenticates the client, checks the ACL, verifies consent for personal data, forwards the signed request to the provider, strips fields not allowed by ACL ∩ consent, signs the response and writes an audit row.",
+        "operationId": "Proxy_call_patch",
+        "parameters": [
+          {
+            "name": "instance",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "example": "CAMBODIA",
+              "type": "string"
+            }
+          },
+          {
+            "name": "memberClass",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "example": "GOV",
+              "type": "string"
+            }
+          },
+          {
+            "name": "member",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "example": "MOI",
+              "type": "string"
+            }
+          },
+          {
+            "name": "subsystem",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "example": "CIVIL_REGISTRY",
+              "type": "string"
+            }
+          },
+          {
+            "name": "service",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "example": "getRecord",
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Consent-Token",
+            "in": "header",
+            "description": "CamDigiKey consent JWT (personal-data services)",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Bearer <member API key>",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Road-Client",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "CAMBODIA/GOV/MOEYS/SIS"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "CamDX service call: /r1/{instance}/{class}/{member}/{subsystem}/{service}[/{path}]",
+        "tags": [
+          "camdx"
+        ]
+      },
+      "options": {
+        "description": "Authenticates the client, checks the ACL, verifies consent for personal data, forwards the signed request to the provider, strips fields not allowed by ACL ∩ consent, signs the response and writes an audit row.",
+        "operationId": "Proxy_call_options",
+        "parameters": [
+          {
+            "name": "instance",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "example": "CAMBODIA",
+              "type": "string"
+            }
+          },
+          {
+            "name": "memberClass",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "example": "GOV",
+              "type": "string"
+            }
+          },
+          {
+            "name": "member",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "example": "MOI",
+              "type": "string"
+            }
+          },
+          {
+            "name": "subsystem",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "example": "CIVIL_REGISTRY",
+              "type": "string"
+            }
+          },
+          {
+            "name": "service",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "example": "getRecord",
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Consent-Token",
+            "in": "header",
+            "description": "CamDigiKey consent JWT (personal-data services)",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Bearer <member API key>",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Road-Client",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "CAMBODIA/GOV/MOEYS/SIS"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "CamDX service call: /r1/{instance}/{class}/{member}/{subsystem}/{service}[/{path}]",
+        "tags": [
+          "camdx"
+        ]
+      },
+      "head": {
+        "description": "Authenticates the client, checks the ACL, verifies consent for personal data, forwards the signed request to the provider, strips fields not allowed by ACL ∩ consent, signs the response and writes an audit row.",
+        "operationId": "Proxy_call_head",
+        "parameters": [
+          {
+            "name": "instance",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "example": "CAMBODIA",
+              "type": "string"
+            }
+          },
+          {
+            "name": "memberClass",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "example": "GOV",
+              "type": "string"
+            }
+          },
+          {
+            "name": "member",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "example": "MOI",
+              "type": "string"
+            }
+          },
+          {
+            "name": "subsystem",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "example": "CIVIL_REGISTRY",
+              "type": "string"
+            }
+          },
+          {
+            "name": "service",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "example": "getRecord",
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Consent-Token",
+            "in": "header",
+            "description": "CamDigiKey consent JWT (personal-data services)",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Bearer <member API key>",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Road-Client",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "CAMBODIA/GOV/MOEYS/SIS"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "CamDX service call: /r1/{instance}/{class}/{member}/{subsystem}/{service}[/{path}]",
+        "tags": [
+          "camdx"
+        ]
+      },
+      "search": {
+        "description": "Authenticates the client, checks the ACL, verifies consent for personal data, forwards the signed request to the provider, strips fields not allowed by ACL ∩ consent, signs the response and writes an audit row.",
+        "operationId": "Proxy_call_search",
+        "parameters": [
+          {
+            "name": "instance",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "example": "CAMBODIA",
+              "type": "string"
+            }
+          },
+          {
+            "name": "memberClass",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "example": "GOV",
+              "type": "string"
+            }
+          },
+          {
+            "name": "member",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "example": "MOI",
+              "type": "string"
+            }
+          },
+          {
+            "name": "subsystem",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "example": "CIVIL_REGISTRY",
+              "type": "string"
+            }
+          },
+          {
+            "name": "service",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "example": "getRecord",
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Consent-Token",
+            "in": "header",
+            "description": "CamDigiKey consent JWT (personal-data services)",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Authorization",
+            "in": "header",
+            "description": "Bearer <member API key>",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Road-Client",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "CAMBODIA/GOV/MOEYS/SIS"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "CamDX service call: /r1/{instance}/{class}/{member}/{subsystem}/{service}[/{path}]",
+        "tags": [
+          "camdx"
+        ]
+      }
+    }
+  },
+  "info": {
+    "title": "CamDX Gateway (mock security server)",
+    "description": "X-Road style exchange: /r1/{instance}/{class}/{member}/{subsystem}/{service}. ACL + consent enforced, field-level minimisation, signed responses, audit log, masked live feed, event outbox.",
+    "version": "0.2.0",
+    "contact": {}
+  },
+  "tags": [],
+  "servers": [],
+  "components": {
+    "schemas": {
+      "SubsystemEntryDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "baseUrl": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "baseUrl"
+        ]
+      },
+      "MemberEntryDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "subsystems": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SubsystemEntryDto"
+            }
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "subsystems"
+        ]
+      },
+      "ServiceEntryDto": {
+        "type": "object",
+        "properties": {
+          "route": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "returnsPersonalData": {
+            "type": "boolean"
+          },
+          "filterResponse": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "route",
+          "description",
+          "returnsPersonalData",
+          "filterResponse"
+        ]
+      },
+      "AclEntryDto": {
+        "type": "object",
+        "properties": {
+          "client": {
+            "type": "string"
+          },
+          "service": {
+            "type": "string"
+          },
+          "allowedFields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "minSubjectAge": {
+            "type": "number",
+            "nullable": true
+          }
+        },
+        "required": [
+          "client",
+          "service",
+          "allowedFields",
+          "minSubjectAge"
+        ]
+      },
+      "SubscriptionEntryDto": {
+        "type": "object",
+        "properties": {
+          "eventType": {
+            "type": "string"
+          },
+          "member": {
+            "type": "string"
+          },
+          "endpoint": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "eventType",
+          "member",
+          "endpoint"
+        ]
+      },
+      "RegistryDto": {
+        "type": "object",
+        "properties": {
+          "members": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MemberEntryDto"
+            }
+          },
+          "services": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ServiceEntryDto"
+            }
+          },
+          "acl": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AclEntryDto"
+            }
+          },
+          "subscriptions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SubscriptionEntryDto"
+            }
+          }
+        },
+        "required": [
+          "members",
+          "services",
+          "acl",
+          "subscriptions"
+        ]
+      },
+      "AuditRowDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "requestId": {
+            "type": "string"
+          },
+          "client": {
+            "type": "string"
+          },
+          "service": {
+            "type": "string"
+          },
+          "subjectRootRecordId": {
+            "type": "string",
+            "nullable": true
+          },
+          "fieldsReturned": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "fieldsRequested": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "fieldsStripped": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "consentId": {
+            "type": "string",
+            "nullable": true
+          },
+          "purpose": {
+            "type": "string",
+            "nullable": true
+          },
+          "status": {
+            "type": "string"
+          },
+          "httpStatus": {
+            "type": "number"
+          },
+          "detail": {
+            "type": "string",
+            "nullable": true
+          },
+          "kind": {
+            "type": "string"
+          },
+          "providerMember": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "requestId",
+          "client",
+          "service",
+          "subjectRootRecordId",
+          "fieldsReturned",
+          "fieldsRequested",
+          "fieldsStripped",
+          "consentId",
+          "purpose",
+          "status",
+          "httpStatus",
+          "detail",
+          "kind",
+          "providerMember",
+          "createdAt"
+        ]
+      },
+      "FeedRowDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "requestId": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "REQUEST",
+              "EVENT_PUBLISH",
+              "EVENT_DELIVERY"
+            ]
+          },
+          "clientMember": {
+            "type": "string",
+            "example": "MOEYS"
+          },
+          "providerMember": {
+            "type": "string",
+            "example": "MOI"
+          },
+          "service": {
+            "type": "string",
+            "example": "MOI/CIVIL_REGISTRY/getRecord"
+          },
+          "subjectMasked": {
+            "type": "string",
+            "nullable": true,
+            "example": "KH-1201••-2020-••••01"
+          },
+          "fieldsReturned": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "fieldsStripped": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "consentIdShort": {
+            "type": "string",
+            "nullable": true
+          },
+          "purpose": {
+            "type": "string",
+            "nullable": true
+          },
+          "status": {
+            "type": "string",
+            "example": "OK"
+          },
+          "detail": {
+            "type": "string",
+            "nullable": true,
+            "example": "CONSENT_REQUIRED"
+          },
+          "httpStatus": {
+            "type": "number"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "requestId",
+          "kind",
+          "clientMember",
+          "providerMember",
+          "service",
+          "subjectMasked",
+          "fieldsReturned",
+          "fieldsStripped",
+          "consentIdShort",
+          "purpose",
+          "status",
+          "detail",
+          "httpStatus",
+          "createdAt"
+        ]
+      },
+      "StatsDto": {
+        "type": "object",
+        "properties": {
+          "requestsToday": {
+            "type": "number"
+          },
+          "allowed": {
+            "type": "number"
+          },
+          "rejected": {
+            "type": "number"
+          },
+          "rejectedNoConsent": {
+            "type": "number"
+          },
+          "rejectedAcl": {
+            "type": "number"
+          },
+          "rejectedAge": {
+            "type": "number"
+          },
+          "rejectedCourtOrder": {
+            "type": "number"
+          },
+          "correctionsPropagated": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "requestsToday",
+          "allowed",
+          "rejected",
+          "rejectedNoConsent",
+          "rejectedAcl",
+          "rejectedAge",
+          "rejectedCourtOrder",
+          "correctionsPropagated"
+        ]
+      },
+      "SignedHeadersDto": {
+        "type": "object",
+        "properties": {
+          "X-Road-Request-Id": {
+            "type": "string"
+          },
+          "X-Road-Timestamp": {
+            "type": "string"
+          },
+          "X-Road-Signature": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "X-Road-Request-Id",
+          "X-Road-Timestamp",
+          "X-Road-Signature"
+        ]
+      },
+      "RequestDetailDto": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "client": {
+            "type": "string"
+          },
+          "providerMember": {
+            "type": "string",
+            "nullable": true
+          },
+          "service": {
+            "type": "string"
+          },
+          "subjectMasked": {
+            "type": "string",
+            "nullable": true
+          },
+          "status": {
+            "type": "string"
+          },
+          "httpStatus": {
+            "type": "number"
+          },
+          "detail": {
+            "type": "string",
+            "nullable": true
+          },
+          "purpose": {
+            "type": "string",
+            "nullable": true
+          },
+          "consentIdShort": {
+            "type": "string",
+            "nullable": true
+          },
+          "fieldsRequested": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "fieldsReturned": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "fieldsStripped": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "responseHeaders": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SignedHeadersDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "requestId",
+          "createdAt",
+          "kind",
+          "client",
+          "providerMember",
+          "service",
+          "subjectMasked",
+          "status",
+          "httpStatus",
+          "detail",
+          "purpose",
+          "consentIdShort",
+          "fieldsRequested",
+          "fieldsReturned",
+          "fieldsStripped",
+          "responseHeaders"
+        ]
+      },
+      "PublishEventDto": {
+        "type": "object",
+        "properties": {
+          "eventType": {
+            "type": "string",
+            "enum": [
+              "record.created",
+              "record.corrected",
+              "consent.decided",
+              "registration.awaiting_parent",
+              "correction.rejected"
+            ]
+          },
+          "subjectRootRecordId": {
+            "type": "object",
+            "example": "KH-120101-2026-000001",
+            "nullable": true
+          },
+          "data": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "eventType",
+          "data"
+        ]
+      }
+    }
+  }
+}

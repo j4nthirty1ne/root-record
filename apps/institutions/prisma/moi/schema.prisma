@@ -1,0 +1,144 @@
+// Owns ONLY the "moi" Postgres schema (civil registration = ROOT RECORD owner).
+generator client {
+  provider     = "prisma-client"
+  output       = "../../src/moi-registry/generated/prisma"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "postgresql"
+  schemas  = ["moi"]
+}
+
+/// Seeded administrative area code list (no free-text addresses).
+model AdminArea {
+  code       String  @id
+  /// PROVINCE | DISTRICT | COMMUNE
+  level      String
+  nameKh     String  @map("name_kh")
+  nameEn     String  @map("name_en")
+  parentCode String? @map("parent_code")
+
+  @@map("admin_area")
+  @@schema("moi")
+}
+
+/// MOI's own reference list of hospitals and their commune.
+model HospitalLocation {
+  hospitalId  String @id @map("hospital_id")
+  name        String
+  communeCode String @map("commune_code")
+
+  @@map("hospital_location")
+  @@schema("moi")
+}
+
+/// Mock of the national ID register (adults), used to pre-fill parents.
+model NationalIdCitizen {
+  nid         String   @id
+  nameKh      String   @map("name_kh")
+  nameLatin   String   @map("name_latin")
+  dateOfBirth DateTime @map("date_of_birth") @db.Date
+  sex         String
+  communeCode String   @map("commune_code")
+
+  @@map("national_id_citizen")
+  @@schema("moi")
+}
+
+/// A registration in progress at the commune (DRAFT -> CONFIRMED).
+model Registration {
+  id                String    @id @default(uuid())
+  notificationRef   String?   @unique @map("notification_ref")
+  hospitalId        String?   @map("hospital_id")
+  /// DRAFT | CONFIRMED
+  status            String    @default("DRAFT")
+  nameKh            String    @map("name_kh")
+  nameLatin         String    @map("name_latin")
+  sex               String
+  dateOfBirth       DateTime  @map("date_of_birth") @db.Date
+  birthAt           DateTime? @map("birth_at")
+  lunarDateOfBirth  String    @map("lunar_date_of_birth")
+  provinceCode      String    @map("province_code")
+  districtCode      String    @map("district_code")
+  communeCode       String    @map("commune_code")
+  placeOfBirthCode  String    @map("place_of_birth_code")
+  motherNid         String    @map("mother_nid")
+  fatherNid         String?   @map("father_nid")
+  /// Snapshot of the hospital notification, used to cross-check the clerk's edits.
+  notifiedSex       String?   @map("notified_sex")
+  notifiedBirthAt   DateTime? @map("notified_birth_at")
+  notifiedPlaceCode String?   @map("notified_place_code")
+  issues            Json      @default("[]")
+  rootRecordId      String?   @unique @map("root_record_id")
+  confirmedByNid    String?   @map("confirmed_by_nid")
+  confirmedAt       DateTime? @map("confirmed_at")
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+
+  @@index([motherNid, dateOfBirth])
+  @@map("registration")
+  @@schema("moi")
+}
+
+/// The ROOT RECORD: the verified birth record every other service reads.
+model RootRecord {
+  rootRecordId     String           @id @map("root_record_id")
+  registrationId   String           @unique @map("registration_id")
+  /// ACTIVE | CANCELLED_DUPLICATE
+  status           String           @default("ACTIVE")
+  duplicateOf      String?          @map("duplicate_of")
+  nameKh           String           @map("name_kh")
+  nameLatin        String           @map("name_latin")
+  sex              String
+  dateOfBirth      DateTime         @map("date_of_birth") @db.Date
+  lunarDateOfBirth String           @map("lunar_date_of_birth")
+  provinceCode     String           @map("province_code")
+  districtCode     String           @map("district_code")
+  communeCode      String           @map("commune_code")
+  placeOfBirthCode String           @map("place_of_birth_code")
+  hospitalId       String?          @map("hospital_id")
+  motherNid        String           @map("mother_nid")
+  fatherNid        String?          @map("father_nid")
+  nationality      String           @default("KHM")
+  version          Int              @default(1)
+  qrTokenId        String           @unique @map("qr_token_id")
+  issuedAt         DateTime         @map("issued_at")
+  createdAt        DateTime         @default(now()) @map("created_at")
+  updatedAt        DateTime         @updatedAt @map("updated_at")
+  revisions        RecordRevision[]
+
+  @@index([motherNid, dateOfBirth])
+  @@map("root_record")
+  @@schema("moi")
+}
+
+/// Full correction history (before/after per version).
+model RecordRevision {
+  id             String     @id @default(uuid())
+  rootRecordId   String     @map("root_record_id")
+  version        Int
+  correctionType String     @map("correction_type")
+  changedFields  String[]   @map("changed_fields")
+  before         Json
+  after          Json
+  reason         String
+  requestedBy    String     @map("requested_by")
+  eventId        String?    @map("event_id")
+  createdAt      DateTime   @default(now()) @map("created_at")
+  record         RootRecord @relation(fields: [rootRecordId], references: [rootRecordId])
+
+  @@unique([rootRecordId, version])
+  @@map("record_revision")
+  @@schema("moi")
+}
+
+model CommuneSequence {
+  communeCode String @map("commune_code")
+  year        Int
+  next        Int    @default(1)
+
+  @@id([communeCode, year])
+  @@map("commune_sequence")
+  @@schema("moi")
+}

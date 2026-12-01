@@ -1,0 +1,50 @@
+// Owns ONLY the "gdi" Postgres schema (National ID office).
+generator client {
+  provider     = "prisma-client"
+  output       = "../../src/gdi-id/generated/prisma"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "postgresql"
+  schemas  = ["gdi"]
+}
+
+/// Pre-filled from the root record via the gateway. Status: AWAITING_BIOMETRICS -> ...
+model IdApplication {
+  id           String   @id @default(uuid())
+  rootRecordId String   @map("root_record_id")
+  status       String
+  /// Fields received through the gateway (only what ACL ∩ consent allowed).
+  prefilled    Json
+  /// [{ field, oldValue, newValue, correctionType, sourceEventId, at }]
+  changeLog    Json     @default("[]") @map("change_log")
+  consentId    String?  @map("consent_id")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  @@index([rootRecordId])
+  @@map("id_application")
+  @@schema("gdi")
+}
+
+/// Asking a family for access: consent request → (live) decision → record fetched once via CamDX.
+model AccessRequest {
+  id               String    @id @default(uuid())
+  rootRecordId     String    @map("root_record_id")
+  consentRequestId String?   @unique @map("consent_request_id")
+  /// REQUESTED | READY | REJECTED | FAILED | DONE | REJECTED_TOO_YOUNG
+  status           String    @default("REQUESTED")
+  /// Record fields received through the gateway (only ACL ∩ consent).
+  preview          Json?
+  fieldsReceived   String[]  @map("fields_received")
+  errorCode        String?   @map("error_code")
+  errorMessage     String?   @map("error_message")
+  consentId        String?   @map("consent_id")
+  applicationId    String?   @map("application_id")
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
+
+  @@map("access_request")
+  @@schema("gdi")
+}

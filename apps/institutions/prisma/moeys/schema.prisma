@@ -1,0 +1,86 @@
+// Owns ONLY the "moeys" Postgres schema (School Information System).
+generator client {
+  provider     = "prisma-client"
+  output       = "../../src/moeys-school/generated/prisma"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "postgresql"
+  schemas  = ["moeys"]
+}
+
+model School {
+  id          String    @id
+  name        String
+  nameKh      String    @map("name_kh")
+  communeCode String    @map("commune_code")
+  /// PRIMARY | SECONDARY
+  level       String
+  students    Student[]
+
+  @@map("school")
+  @@schema("moeys")
+}
+
+/// Student record created from the root record (no manual typing of name/DOB/sex).
+model Student {
+  id           String             @id @default(uuid())
+  schoolId     String             @map("school_id")
+  rootRecordId String             @map("root_record_id")
+  nameKh       String             @map("name_kh")
+  nameLatin    String             @map("name_latin")
+  dateOfBirth  DateTime           @map("date_of_birth") @db.Date
+  sex          String
+  parents      Json?
+  grade        Int?
+  className    String?            @map("class_name")
+  consentId    String?            @map("consent_id")
+  enrolledAt   DateTime           @default(now()) @map("enrolled_at")
+  updatedAt    DateTime           @updatedAt @map("updated_at")
+  school       School             @relation(fields: [schoolId], references: [id])
+  changes      StudentChangeLog[]
+
+  @@unique([schoolId, rootRecordId])
+  @@index([rootRecordId])
+  @@map("student")
+  @@schema("moeys")
+}
+
+model StudentChangeLog {
+  id             String   @id @default(uuid())
+  studentId      String   @map("student_id")
+  field          String
+  oldValue       Json?    @map("old_value")
+  newValue       Json?    @map("new_value")
+  correctionType String   @map("correction_type")
+  sourceEventId  String   @map("source_event_id")
+  createdAt      DateTime @default(now()) @map("created_at")
+  student        Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([studentId, sourceEventId, field])
+  @@map("student_change_log")
+  @@schema("moeys")
+}
+
+/// Asking a family for access: consent request → (live) decision → record fetched once via CamDX.
+model AccessRequest {
+  id               String    @id @default(uuid())
+  rootRecordId     String    @map("root_record_id")
+  consentRequestId String?   @unique @map("consent_request_id")
+  /// REQUESTED | READY | REJECTED | FAILED | DONE 
+  status           String    @default("REQUESTED")
+  /// Record fields received through the gateway (only ACL ∩ consent).
+  preview          Json?
+  fieldsReceived   String[]  @map("fields_received")
+  errorCode        String?   @map("error_code")
+  errorMessage     String?   @map("error_message")
+  consentId        String?   @map("consent_id")
+  schoolId         String    @map("school_id")
+  studentId        String?   @map("student_id")
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
+
+  @@map("access_request")
+  @@schema("moeys")
+}

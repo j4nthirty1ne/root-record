@@ -1,0 +1,684 @@
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { CheckCircle2, FileText, Gavel, Hourglass, Inbox, PenLine, Save, Search, Send, ShieldCheck } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Link, useSearchParams } from 'react-router';
+import { ApiError, call, inst, isApiError, type I } from '../api/client';
+import { errorCode, explain, toastError } from '../lib/errors';
+import { usePrefs } from '../lib/prefs';
+import { CORRECTION_INPUTS, CORRECTION_TYPES, areaName, useAdminAreas, type CorrectionType } from '../lib/queries';
+import { useRemoteCommand } from '../lib/remote';
+import { useLiveInterval } from '../realtime/ExchangeProvider';
+import { Shell } from '../ui/Shell';
+import { KhDate } from '../ui/widgets';
+import { Badge, Button, Card, Empty, Field, Input, IssueLine, Notice, Select, Spinner, StatusBadge, cx } from '../ui/ui';
+import { toast } from 'sonner';
+
+type Fields = I['DraftFieldsDto'];
+type Issue = I['ValidationIssueDto'];
+type Patch = I['UpdateDraftDto'];
+const EDITABLE = ['nameKh', 'nameLatin', 'sex', 'dateOfBirth', 'provinceCode', 'districtCode', 'communeCode', 'placeOfBirthCode', 'fatherNid'] as const;
+
+function issuesOf(e: unknown): Issue[] | null {
+  if (!isApiError(e)) return null;
+  const d = e.details as { issues?: Issue[] } | undefined;
+  return d?.issues ?? null;
+}
+
+interface PendingEdit {
+  regId: string;
+  patch: Patch;
+  resolve: (v: unknown) => void;
+  reject: (e: unknown) => void;
+}
+
+// ── Inbox ───────────────────────────────────────────────────────────────────
+function InboxList({ selected, onSelect }: { selected: string | null; onSelect: (id: string) => void }) {
+  const { t } = useTranslation();
+  const { time, n } = usePrefs();
+  const interval = useLiveInterval();
+  const q = useQuery({ queryKey: ['live', 'moi-inbox'], queryFn: () => call(inst.GET('/moi/registrations')), refetchInterval: interval });
+  if (q.isLoading) return <Spinner />;
+  if (q.isError) return <Notice tone="error" title={explain(q.error)} />;
+  if (!q.data?.length) return <Empty />;
+  return (
+    <ul className="space-y-2">
+      {q.data.map((r) => {
+        const errs = r.issues.filter((i) => i.severity === 'ERROR').length;
+        return (
+          <li key={r.registrationId}>
+            <button
+              onClick={() => onSelect(r.registrationId)}
+              className={cx(
+                'w-full rounded-lg border p-3 text-left transition hover:border-accent',
+                selected === r.registrationId ? 'border-accent bg-accent-soft' : 'border-slate-200 bg-white',
+              )}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="font-semibold">{r.fields.nameKh}</div>
+                <StatusBadge status={r.status} />
+              </div>
+              <div className="text-sm text-slate-600">{r.fields.nameLatin}</div>
+              <div className="mt-1 flex items-center gap-2 text-xs text-slate-500">
+                <span>{time(r.createdAt)}</span>
+                {r.status !== 'CONFIRMED' &&
+                  (errs ? <Badge tone="red">{t('commune.issues', { n: n(errs) })}</Badge> : <Badge tone="green">✓</Badge>)}
+              </div>
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+// ── Registration editor ─────────────────────────────────────────────────────
+function RegistrationEditor({ id, pending, onPendingDone }: { id: string; pending: PendingEdit | null; onPendingDone: () => void }) {
+  const { t } = useTranslation();
+  const { prefs } = usePrefs();
+  const interval = useLiveInterval();
+  const areas = useAdminAreas();
+  const reg = useQuery({
+    queryKey: ['live', 'moi-reg', id],
+    queryFn: () => call(inst.GET('/moi/registrations/{id}', { params: { path: { id } } })),
+    refetchInterval: interval,
+  });
+  const [form, setForm] = useState<Fields | null>(null);
+  const [shownIssues, setShownIssues] = useState<Issue[] | null>(null);
+  const [savedState, setSavedState] = useState<'saved' | 'notSaved' | null>(null);
+  const syncedAt = useRef<string | null>(null);
+
+  // Load server state into the form whenever the stored registration changes.
+  useEffect(() => {
+    if (reg.data && reg.data.updatedAt !== syncedAt.current) {
+      syncedAt.current = reg.data.updatedAt;
+      setForm(reg.data.fields);
+      setShownIssues(null);
+    }
+  }, [reg.data]);
+
+  const diff = (f: Fields): Patch => {
+    const out: Patch = {};
+    if (!reg.data) return out;
+    for (const k of EDITABLE) {
+      const v = f[k];
+      if (v !== reg.data.fields[k] && v !== null && v !== '') (out as Record<string, unknown>)[k] = v;
+    }
+    return out;
+  };
+
+  const save = useMutation({
+    mutationFn: (patch: Patch) => call(inst.PATCH('/moi/registrations/{id}', { params: { path: { id } }, body: patch })),
+    onSuccess: () => {
+      setSavedState('saved');
+      setShownIssues(null);
+      void reg.refetch();
+    },
+    onError: (e) => {
+      setSavedState('notSaved');
+      const iss = issuesOf(e);
+      if (iss) setShownIssues(iss);
+      toastError(e, t('commune.notSaved'));
+    },
+  });
+  const check = useMutation({
+    mutationFn: (patch: Patch) => call(inst.POST('/moi/registrations/{id}/validate', { params: { path: { id } }, body: patch })),
+    onSuccess: (r) => setShownIssues(r.issues),
+    onError: (e) => toastError(e),
+  });
+  const send = useMutation({
+    mutationFn: () => call(inst.POST('/moi/registrations/{id}/send-to-parents', { params: { path: { id } } })),
+    onSuccess: () => void reg.refetch(),
+    onError: (e) => {
+      const iss = issuesOf(e);
+      if (iss) setShownIssues(iss);
+      toastError(e);
+    },
+  });
+
+  // Presenter remote edit: type into this form, then press Save — the audience sees the inline rule.
+  useEffect(() => {
+    if (!pending || pending.regId !== id || !reg.data || !form) return;
+    const next = { ...form, ...pending.patch } as Fields;
+    setForm(next);
+    const p = pending;
+    onPendingDone();
+    save.mutateAsync(diff(next)).then(p.resolve, p.reject);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pending, reg.data, form]);
+
+  if (reg.isLoading || !form) return <Spinner />;
+  if (reg.isError || !reg.data) return <Notice tone="error" title={explain(reg.error)} />;
+  const r = reg.data;
+  const editable = r.status === 'DRAFT';
+  const issues = shownIssues ?? r.issues;
+  const forField = (...fs: string[]) => issues.filter((i) => fs.includes(i.field));
+  const errs = issues.filter((i) => i.severity === 'ERROR').length;
+  const set = (p: Partial<Fields>) => {
+    setForm((f) => (f ? { ...f, ...p } : f));
+    setSavedState(null);
+  };
+  const provinces = areas.data?.filter((a) => a.level === 'PROVINCE') ?? [];
+  const districts = areas.data?.filter((a) => a.level === 'DISTRICT' && a.parentCode === form.provinceCode) ?? [];
+  const communes = areas.data?.filter((a) => a.level === 'COMMUNE' && a.parentCode === form.districtCode) ?? [];
+  const allCommunes = areas.data?.filter((a) => a.level === 'COMMUNE') ?? [];
+  const label = (a: I['AdminAreaDto']) => `${prefs.lang === 'km' ? a.nameKh : a.nameEn} (${a.code})`;
+
+  return (
+    <div className="space-y-4">
+      {r.status === 'AWAITING_PARENT' && (
+        <Notice tone="warning" title={t('commune.waitingParents')}>
+          <Hourglass className="inline size-4 animate-pulse" /> CamDigiKey
+        </Notice>
+      )}
+      {r.status === 'CONFIRMED' && r.rootRecordId && (
+        <Notice tone="success" title={t('commune.confirmed')}>
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="font-mono text-base font-bold">{r.rootRecordId}</span>
+            <Link to={`/commune/certificate/${r.rootRecordId}`} className="inline-flex items-center gap-1 font-semibold text-accent underline">
+              <FileText className="size-4" /> {t('commune.printCertificate')}
+            </Link>
+          </div>
+        </Notice>
+      )}
+
+      {r.notified && (
+        <div className="rounded-lg border border-teal-200 bg-teal-50 p-3 text-sm text-teal-900">
+          <div className="font-bold">{t('commune.hospitalNotice')}</div>
+          <div className="mt-1 flex flex-wrap gap-x-4">
+            <span>
+              {t('fields.sex')}: <b>{t(`common.sex_${r.notified.sex}`)}</b>
+            </span>
+            <span>
+              {t('fields.dateOfBirth')}: <b><KhDate date={r.notified.birthDate} /></b>
+            </span>
+            <span>
+              {t('fields.placeOfBirth')}: <b>{areaName(areas.data, r.notified.placeCode, prefs.lang)}</b>
+            </span>
+          </div>
+        </div>
+      )}
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label={t('fields.nameKh')} issues={forField('nameKh')} locked={!editable}>
+          <Input value={form.nameKh} onChange={(e) => set({ nameKh: e.target.value })} disabled={!editable} lang="km" />
+        </Field>
+        <Field label={t('fields.nameLatin')} issues={forField('nameLatin')} locked={!editable}>
+          <Input value={form.nameLatin} onChange={(e) => set({ nameLatin: e.target.value.toUpperCase() })} disabled={!editable} />
+        </Field>
+        <Field label={t('fields.sex')} issues={forField('sex')} locked={!editable}>
+          <Select value={form.sex} onChange={(e) => set({ sex: e.target.value })} disabled={!editable}>
+            <option value="M">{t('common.sex_M')}</option>
+            <option value="F">{t('common.sex_F')}</option>
+          </Select>
+        </Field>
+        <Field label={t('fields.dateOfBirth')} issues={forField('dateOfBirth')} locked={!editable}>
+          <Input type="date" value={form.dateOfBirth} onChange={(e) => set({ dateOfBirth: e.target.value })} disabled={!editable} />
+        </Field>
+        <Field label={t('fields.lunarDateOfBirth')} issues={forField('lunarDateOfBirth')} hint={t('commune.lunarAuto')} locked>
+          <Input value={form.lunarDateOfBirth} readOnly lang="km" />
+        </Field>
+        <Field label={t('fields.placeOfBirthCode')} issues={forField('placeOfBirthCode')} locked={!editable}>
+          <Select value={form.placeOfBirthCode} onChange={(e) => set({ placeOfBirthCode: e.target.value })} disabled={!editable}>
+            {allCommunes.map((a) => (
+              <option key={a.code} value={a.code}>
+                {label(a)}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <div className="sm:col-span-2">
+          <Field label={t('fields.communeCode')} issues={forField('communeCode', 'provinceCode', 'districtCode')} locked={!editable}>
+            <div className="grid grid-cols-3 gap-2">
+              <Select value={form.provinceCode} onChange={(e) => set({ provinceCode: e.target.value, districtCode: '', communeCode: '' })} disabled={!editable} aria-label={t('fields.provinceCode')}>
+                <option value="">{t('fields.provinceCode')}</option>
+                {provinces.map((a) => (
+                  <option key={a.code} value={a.code}>
+                    {label(a)}
+                  </option>
+                ))}
+              </Select>
+              <Select value={form.districtCode} onChange={(e) => set({ districtCode: e.target.value, communeCode: '' })} disabled={!editable} aria-label={t('fields.districtCode')}>
+                <option value="">{t('fields.districtCode')}</option>
+                {districts.map((a) => (
+                  <option key={a.code} value={a.code}>
+                    {label(a)}
+                  </option>
+                ))}
+              </Select>
+              <Select value={form.communeCode} onChange={(e) => set({ communeCode: e.target.value })} disabled={!editable} aria-label={t('fields.communeCode')}>
+                <option value="">{t('fields.communeCode')}</option>
+                {communes.map((a) => (
+                  <option key={a.code} value={a.code}>
+                    {label(a)}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          </Field>
+        </div>
+        <Field label={t('fields.motherNid')} issues={forField('motherNid')} locked>
+          <Input value={form.motherNid} readOnly className="font-mono" />
+        </Field>
+        <Field label={t('fields.fatherNid')} issues={forField('fatherNid')} locked={!editable}>
+          <Input value={form.fatherNid ?? ''} onChange={(e) => set({ fatherNid: e.target.value.replace(/\D/g, '').slice(0, 9) })} disabled={!editable} className="font-mono" />
+        </Field>
+      </div>
+
+      {/* Issues not tied to a visible field (e.g. duplicates) */}
+      {issues
+        .filter((i) => !['nameKh', 'nameLatin', 'sex', 'dateOfBirth', 'lunarDateOfBirth', 'placeOfBirthCode', 'communeCode', 'motherNid', 'fatherNid'].includes(i.field))
+        .map((i) => (
+          <IssueLine key={i.code} issue={i} />
+        ))}
+
+      {editable && (
+        <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-4">
+          <Button variant="secondary" icon={<ShieldCheck className="size-4" />} loading={check.isPending} onClick={() => check.mutate(diff(form))}>
+            {t('common.check')}
+          </Button>
+          <Button variant="secondary" icon={<Save className="size-4" />} loading={save.isPending} onClick={() => save.mutate(diff(form))}>
+            {t('common.save')}
+          </Button>
+          <Button icon={<Send className="size-4" />} loading={send.isPending} disabled={errs > 0} onClick={() => send.mutate()}>
+            {t('commune.sendToParents')}
+          </Button>
+          <span className="ml-auto text-sm">
+            {savedState === 'notSaved' && <Badge tone="red">{t('commune.notSaved')}</Badge>}
+            {savedState === 'saved' && <Badge tone="green">{t('commune.saved')}</Badge>}
+            {errs === 0 ? <Badge tone="green">{t('commune.noIssues')}</Badge> : <Badge tone="red">{t('commune.issues', { n: errs })}</Badge>}
+          </span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── Records ─────────────────────────────────────────────────────────────────
+function useRecordSearch(q: string) {
+  const interval = useLiveInterval();
+  return useQuery({
+    queryKey: ['live', 'moi-records', q],
+    queryFn: () => call(inst.GET('/moi/clerk/records', { params: { query: q ? { q } : {} } })),
+    refetchInterval: interval,
+  });
+}
+
+function RecordsTab({ onCorrect }: { onCorrect: (id: string) => void }) {
+  const { t } = useTranslation();
+  const { date } = usePrefs();
+  const [q, setQ] = useState('');
+  const recs = useRecordSearch(q);
+  return (
+    <Card title={t('commune.records')}>
+      <div className="relative mb-3">
+        <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
+        <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('commune.searchPlaceholder')} className="pl-9" />
+      </div>
+      {recs.isLoading ? (
+        <Spinner />
+      ) : !recs.data?.length ? (
+        <Empty />
+      ) : (
+        <ul className="divide-y divide-slate-100">
+          {recs.data.map((r) => (
+            <li key={r.rootRecordId} className="flex flex-wrap items-center gap-3 py-2">
+              <div className="min-w-0 flex-1">
+                <div className="font-semibold">
+                  {r.nameKh} <span className="text-slate-500">· {r.nameLatin}</span>
+                </div>
+                <div className="font-mono text-xs text-slate-500">
+                  {r.rootRecordId} · {date(r.dateOfBirth)} · v{r.version}
+                </div>
+              </div>
+              <StatusBadge status={r.status} />
+              <Link to={`/commune/certificate/${r.rootRecordId}`} className="inline-flex items-center gap-1 text-sm font-semibold text-accent">
+                <FileText className="size-4" /> {t('commune.printCertificate')}
+              </Link>
+              <Button variant="secondary" icon={<PenLine className="size-4" />} onClick={() => onCorrect(r.rootRecordId)}>
+                {t('commune.correct')}
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
+// ── Corrections ─────────────────────────────────────────────────────────────
+type CorrectionResult = I['CorrectionResultDto'];
+interface PendingCorrection {
+  rootRecordId: string;
+  type: CorrectionType;
+  changes: Record<string, string>;
+  resolve: (v: unknown) => void;
+  reject: (e: unknown) => void;
+}
+
+function DiffTable({ result }: { result: CorrectionResult }) {
+  const { t } = useTranslation();
+  const show = (v: unknown) => (typeof v === 'string' ? v : JSON.stringify(v));
+  const internal = Object.entries(result.internalChanges as Record<string, [unknown, unknown]>).filter(
+    ([k]) => !result.changedFields.includes(k) && k !== 'lunarDateOfBirth' && !(k === 'placeOfBirthCode' && result.changedFields.includes('placeOfBirth')),
+  );
+  return (
+    <table className="w-full text-left text-sm">
+      <thead>
+        <tr className="border-b text-slate-500">
+          <th className="py-1">{t('fields.status')}</th>
+          <th className="py-1">{t('commune.before')}</th>
+          <th className="py-1">{t('commune.after')}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {result.changedFields.map((f) => (
+          <tr key={f} className="border-b border-slate-100 align-top">
+            <td className="py-2 font-semibold">{t(`fields.${f}`)}</td>
+            <td className="py-2 text-red-700 line-through">{show(result.before[f])}</td>
+            <td className="py-2 font-semibold text-emerald-700">{show(result.after[f])}</td>
+          </tr>
+        ))}
+        {internal.map(([k, [a, b]]) => (
+          <tr key={k} className="border-b border-slate-100 align-top">
+            <td className="py-2">
+              {t(`fields.${k}`)} <span className="text-xs text-slate-400">({t('commune.internalOnly')})</span>
+            </td>
+            <td className="py-2 text-red-700 line-through">{show(a)}</td>
+            <td className="py-2 text-emerald-700">{show(b)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+function CorrectionsTab({ initialRecord, pending, onPendingDone }: { initialRecord: string | null; pending: PendingCorrection | null; onPendingDone: () => void }) {
+  const { t } = useTranslation();
+  const { prefs, date, time } = usePrefs();
+  const areas = useAdminAreas();
+  const recs = useRecordSearch('');
+  const [recordId, setRecordId] = useState<string>(initialRecord ?? '');
+  const [type, setType] = useState<CorrectionType>('NAME_LATIN_SPELLING');
+  const [changes, setChanges] = useState<Record<string, string>>({});
+  const [reason, setReason] = useState('');
+  const [clerk, setClerk] = useState('CLERK-01');
+  const [outcome, setOutcome] = useState<{ kind: 'preview' | 'applied'; result: CorrectionResult } | { kind: 'error'; error: ApiError } | null>(null);
+
+  useEffect(() => {
+    if (initialRecord) setRecordId(initialRecord);
+  }, [initialRecord]);
+  useEffect(() => {
+    if (!recordId && recs.data?.[0]) setRecordId(recs.data[0].rootRecordId);
+  }, [recs.data, recordId]);
+
+  const record = useQuery({
+    queryKey: ['live', 'moi-record', recordId],
+    queryFn: () => call(inst.GET('/moi/clerk/records/{rootRecordId}', { params: { path: { rootRecordId: recordId } } })),
+    enabled: !!recordId,
+  });
+  const history = useQuery({
+    queryKey: ['live', 'moi-history', recordId],
+    queryFn: () => call(inst.GET('/moi/records/{rootRecordId}/corrections', { params: { path: { rootRecordId: recordId } } })),
+    enabled: !!recordId,
+  });
+
+  const body = (ty: string, ch: Record<string, string>) => ({ type: ty, changes: ch, reason: reason || 'Clerical error on the certificate', requestedBy: clerk });
+  const preview = useMutation({
+    mutationFn: (a: { id: string; ty: string; ch: Record<string, string> }) =>
+      call(inst.POST('/moi/records/{rootRecordId}/corrections/preview', { params: { path: { rootRecordId: a.id } }, body: body(a.ty, a.ch) })),
+    onSuccess: (result) => setOutcome({ kind: 'preview', result }),
+    onError: (e) => {
+      if (isApiError(e)) setOutcome({ kind: 'error', error: e });
+      toastError(e);
+    },
+  });
+  const submit = useMutation({
+    mutationFn: (a: { id: string; ty: string; ch: Record<string, string> }) =>
+      call(inst.POST('/moi/records/{rootRecordId}/corrections', { params: { path: { rootRecordId: a.id } }, body: body(a.ty, a.ch) })),
+    onSuccess: (result) => {
+      setOutcome({ kind: 'applied', result });
+      toast.success(t('commune.applied', { v: result.version }));
+      void record.refetch();
+      void history.refetch();
+    },
+    onError: (e) => {
+      if (isApiError(e)) setOutcome({ kind: 'error', error: e });
+      toastError(e);
+    },
+  });
+
+  // Presenter remote: fill the form, preview the diff, then submit.
+  useEffect(() => {
+    if (!pending) return;
+    const p = pending;
+    onPendingDone();
+    setRecordId(p.rootRecordId);
+    setType(p.type);
+    setChanges(p.changes);
+    setReason('Clerical error on the original certificate');
+    (async () => {
+      const args = { id: p.rootRecordId, ty: p.type, ch: p.changes };
+      try {
+        await preview.mutateAsync(args);
+      } catch (e) {
+        if (errorCode(e) === 'COURT_ORDER_REQUIRED') {
+          // Submitting is what makes the refusal visible on CamDX — do it so the exchange shows it too.
+          await submit.mutateAsync(args).catch(() => undefined);
+        }
+        throw e;
+      }
+      await new Promise((r) => setTimeout(r, 1500)); // let the audience read the diff
+      return submit.mutateAsync(args);
+    })().then(p.resolve, p.reject);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pending]);
+
+  const cur = record.data?.internal;
+  const inputs = CORRECTION_INPUTS[type];
+  const communes = areas.data?.filter((a) => a.level === 'COMMUNE') ?? [];
+  const input = (k: string) => {
+    const v = changes[k] ?? '';
+    const on = (val: string) => setChanges((c) => ({ ...c, [k]: val }));
+    if (k === 'sex')
+      return (
+        <Select value={v} onChange={(e) => on(e.target.value)}>
+          <option value="">—</option>
+          <option value="M">{t('common.sex_M')}</option>
+          <option value="F">{t('common.sex_F')}</option>
+        </Select>
+      );
+    if (k === 'dateOfBirth') return <Input type="date" value={v} onChange={(e) => on(e.target.value)} />;
+    if (k === 'placeOfBirthCode' || k === 'communeCode')
+      return (
+        <Select value={v} onChange={(e) => on(e.target.value)}>
+          <option value="">—</option>
+          {communes.map((a) => (
+            <option key={a.code} value={a.code}>
+              {prefs.lang === 'km' ? a.nameKh : a.nameEn} ({a.code})
+            </option>
+          ))}
+        </Select>
+      );
+    return <Input value={v} onChange={(e) => on(k === 'nameLatin' ? e.target.value.toUpperCase() : e.target.value)} className={k.endsWith('Nid') || k === 'duplicateOf' ? 'font-mono' : ''} />;
+  };
+  const args = { id: recordId, ty: type, ch: Object.fromEntries(Object.entries(changes).filter(([k, v]) => inputs.includes(k) && v)) };
+
+  return (
+    <div className="grid gap-4 lg:grid-cols-[1.2fr_1fr]">
+      <Card title={t('commune.corrections')}>
+        <div className="grid gap-4">
+          <Field label={t('commune.pickRecord')}>
+            <Select
+              value={recordId}
+              onChange={(e) => {
+                setRecordId(e.target.value);
+                setOutcome(null);
+              }}
+            >
+              {recs.data?.map((r) => (
+                <option key={r.rootRecordId} value={r.rootRecordId}>
+                  {r.nameLatin} — {r.rootRecordId}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          {record.data && (
+            <div className="rounded-lg bg-slate-50 p-3 text-sm">
+              <b>{record.data.record.nameKh}</b> · {record.data.record.nameLatin} · {t(`common.sex_${record.data.record.sex}`)} · {date(record.data.record.dateOfBirth)} · v
+              {record.data.version}
+            </div>
+          )}
+          <Field label={t('commune.pickType')}>
+            <Select
+              value={type}
+              onChange={(e) => {
+                setType(e.target.value as CorrectionType);
+                setChanges({});
+                setOutcome(null);
+              }}
+            >
+              {CORRECTION_TYPES.map((c) => (
+                <option key={c} value={c}>
+                  {t(`corrections.${c}`)}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          {inputs.map((k) => (
+            <Field key={k} label={t(`fields.${k}`)} hint={cur && k in cur ? `${t('commune.before')}: ${String((cur as Record<string, unknown>)[k] ?? '—')}` : undefined}>
+              {input(k)}
+            </Field>
+          ))}
+          <div className="grid grid-cols-2 gap-3">
+            <Field label={t('commune.reason')}>
+              <Input value={reason} onChange={(e) => setReason(e.target.value)} />
+            </Field>
+            <Field label={t('commune.clerk')}>
+              <Input value={clerk} onChange={(e) => setClerk(e.target.value)} />
+            </Field>
+          </div>
+          <div className="flex gap-2">
+            <Button variant="secondary" loading={preview.isPending} disabled={!recordId} onClick={() => preview.mutate(args)}>
+              {t('common.preview')}
+            </Button>
+            <Button loading={submit.isPending} disabled={!recordId} onClick={() => submit.mutate(args)}>
+              {t('common.submit')}
+            </Button>
+          </div>
+        </div>
+      </Card>
+
+      <div className="space-y-4">
+        {outcome?.kind === 'error' && outcome.error.code === 'COURT_ORDER_REQUIRED' && (
+          <div className="rounded-xl border-4 border-red-500 bg-red-50 p-5 text-red-900" role="alert">
+            <div className="flex items-center gap-3">
+              <Gavel className="size-10 shrink-0 text-red-600" />
+              <div>
+                <div className="font-display text-2xl font-bold">{t('commune.courtOrder')}</div>
+                <code className="text-sm">COURT_ORDER_REQUIRED</code>
+              </div>
+            </div>
+            <p className="mt-3">{t('commune.courtOrderHint')}</p>
+            <p className="mt-2 text-sm text-red-800">{outcome.error.message}</p>
+          </div>
+        )}
+        {outcome?.kind === 'error' && outcome.error.code !== 'COURT_ORDER_REQUIRED' && <Notice tone="error" title={explain(outcome.error)}>{outcome.error.message}</Notice>}
+        {(outcome?.kind === 'preview' || outcome?.kind === 'applied') && (
+          <Card title={outcome.kind === 'preview' ? t('commune.previewOk') : t('commune.applied', { v: outcome.result.version })}>
+            <DiffTable result={outcome.result} />
+            {outcome.kind === 'applied' && (
+              <Notice tone="success" title={t('commune.pushedTo')}>
+                {outcome.result.eventId && <span className="font-mono text-xs">event {outcome.result.eventId.slice(0, 8)}</span>}
+              </Notice>
+            )}
+          </Card>
+        )}
+        <Card title={t('commune.history')}>
+          {!history.data?.revisions.length ? (
+            <Empty />
+          ) : (
+            <ul className="space-y-2 text-sm">
+              {history.data.revisions.map((rv) => (
+                <li key={rv.id} className="rounded-lg bg-slate-50 p-2">
+                  <div className="flex justify-between">
+                    <b>
+                      v{rv.version} · {t(`corrections.${rv.correctionType}`)}
+                    </b>
+                    <span className="text-slate-500">{time(rv.createdAt)}</span>
+                  </div>
+                  <div className="text-slate-600">{rv.changedFields.map((f) => t(`fields.${f}`)).join(', ') || '—'}</div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+      </div>
+    </div>
+  );
+}
+
+// ── Page ────────────────────────────────────────────────────────────────────
+export default function Commune() {
+  const { t } = useTranslation();
+  const [params, setParams] = useSearchParams();
+  const tab = (params.get('tab') ?? 'inbox') as 'inbox' | 'records' | 'corrections';
+  const regId = params.get('reg');
+  const recordParam = params.get('record');
+  const [pendingEdit, setPendingEdit] = useState<PendingEdit | null>(null);
+  const [pendingCorrection, setPendingCorrection] = useState<PendingCorrection | null>(null);
+
+  const go = (p: Record<string, string | null>) => {
+    const next = new URLSearchParams(params);
+    for (const [k, v] of Object.entries(p)) {
+      if (v === null) next.delete(k);
+      else next.set(k, v);
+    }
+    setParams(next, { replace: true });
+  };
+
+  useRemoteCommand<{ regId: string; patch: Patch }>('commune.editAndSave', ({ regId: id, patch }) => {
+    go({ tab: 'inbox', reg: id });
+    return new Promise((resolve, reject) => setPendingEdit({ regId: id, patch, resolve, reject }));
+  });
+  useRemoteCommand<{ regId: string }>('commune.open', async ({ regId: id }) => go({ tab: 'inbox', reg: id }));
+  useRemoteCommand<{ rootRecordId: string; type: CorrectionType; changes: Record<string, string> }>('commune.correct', (p) => {
+    go({ tab: 'corrections', record: p.rootRecordId });
+    return new Promise((resolve, reject) => setPendingCorrection({ ...p, resolve, reject }));
+  });
+
+  const tabs = useMemo(
+    () => [
+      { key: 'inbox', icon: Inbox, label: t('commune.inbox') },
+      { key: 'records', icon: CheckCircle2, label: t('commune.records') },
+      { key: 'corrections', icon: PenLine, label: t('commune.corrections') },
+    ],
+    [t],
+  );
+
+  return (
+    <Shell inst="commune" wide>
+      <nav className="mb-4 flex gap-1 rounded-xl bg-white p-1 shadow-sm">
+        {tabs.map(({ key, icon: Icon, label }) => (
+          <button
+            key={key}
+            onClick={() => go({ tab: key })}
+            className={cx('flex flex-1 items-center justify-center gap-2 rounded-lg px-3 py-2 font-semibold', tab === key ? 'bg-accent text-accent-ink' : 'text-slate-600 hover:bg-slate-100')}
+          >
+            <Icon className="size-4" /> {label}
+          </button>
+        ))}
+      </nav>
+      {tab === 'inbox' && (
+        <div className="grid gap-4 lg:grid-cols-[320px_1fr]">
+          <Card title={t('commune.inbox')}>
+            <InboxList selected={regId} onSelect={(id) => go({ reg: id })} />
+          </Card>
+          <Card>{regId ? <RegistrationEditor key={regId} id={regId} pending={pendingEdit} onPendingDone={() => setPendingEdit(null)} /> : <Empty>{t('commune.selectDraft')}</Empty>}</Card>
+        </div>
+      )}
+      {tab === 'records' && <RecordsTab onCorrect={(id) => go({ tab: 'corrections', record: id })} />}
+      {tab === 'corrections' && <CorrectionsTab initialRecord={recordParam} pending={pendingCorrection} onPendingDone={() => setPendingCorrection(null)} />}
+    </Shell>
+  );
+}

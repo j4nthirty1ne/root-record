@@ -1,0 +1,214 @@
+import { Body, Controller, Get, HttpCode, Param, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiPropertyOptional, ApiSecurity, ApiTags } from '@nestjs/swagger';
+import { ErrorCode } from '@rr/shared';
+import { IsOptional, IsString } from 'class-validator';
+import { apiError } from '../common/api-error';
+import { RootRecordDto } from '../common/api-docs';
+import { GatewayRequest, GatewayRequestGuard } from '../common/gateway-request.guard';
+import { CorrectionDto, CreateDraftDto, ParentConfirmDto, UpdateDraftDto } from './dto';
+import {
+  AdminAreaDto,
+  CertificateDto,
+  ChildrenDto,
+  CitizenSummaryDto,
+  ClerkRecordDto,
+  ConfirmResultDto,
+  CorrectionResultDto,
+  HistoryDto,
+  RecordSummaryDto,
+  RegistrationDto,
+  ValidateResultDto,
+  VerifyResultDto,
+} from './moi.responses';
+import { MoiService } from './moi.service';
+
+class InboxQuery {
+  @ApiPropertyOptional({ description: 'Comma-separated statuses', example: 'DRAFT,AWAITING_PARENT' })
+  @IsOptional()
+  @IsString()
+  status?: string;
+}
+
+class SearchQuery {
+  @ApiPropertyOptional({ description: 'rootRecordId or name fragment' }) @IsOptional() @IsString() q?: string;
+}
+
+@ApiTags('moi-registry')
+@Controller('moi/registrations')
+export class RegistrationsController {
+  constructor(private readonly moi: MoiService) {}
+
+  @Get()
+  @ApiOperation({ summary: '[clerk] Registrar inbox: registrations created from hospital notifications' })
+  @ApiOkResponse({ type: [RegistrationDto] })
+  inbox(@Query() q: InboxQuery) {
+    return this.moi.listRegistrations((q.status ?? '').split(',').filter(Boolean));
+  }
+
+  @Post('drafts')
+  @UseGuards(GatewayRequestGuard)
+  @ApiSecurity('gateway-signature')
+  @ApiOperation({ summary: '[gateway only] Create a draft registration from a hospital birth notification (MOH → MOI)' })
+  @ApiCreatedResponse({ type: RegistrationDto })
+  createDraft(@Body() dto: CreateDraftDto) {
+    return this.moi.createDraft(dto);
+  }
+
+  @Get(':id')
+  @ApiOperation({ summary: '[clerk] Get a draft/confirmed registration with validation issues' })
+  @ApiOkResponse({ type: RegistrationDto })
+  get(@Param('id') id: string) {
+    return this.moi.getDraft(id);
+  }
+
+  @Patch(':id')
+  @ApiOperation({ summary: '[clerk] Edit a draft. Validation runs first; any ERROR → 422 and nothing is saved' })
+  @ApiOkResponse({ type: RegistrationDto })
+  update(@Param('id') id: string, @Body() dto: UpdateDraftDto) {
+    return this.moi.updateDraft(id, dto, false);
+  }
+
+  @Post(':id/validate')
+  @HttpCode(200)
+  @ApiOperation({ summary: '[clerk] Dry-run validation of proposed edits (never saves)' })
+  @ApiOkResponse({ type: ValidateResultDto })
+  validate(@Param('id') id: string, @Body() dto: UpdateDraftDto) {
+    return this.moi.updateDraft(id, dto, true);
+  }
+
+  @Post(':id/send-to-parents')
+  @HttpCode(200)
+  @ApiOperation({ summary: '[clerk] Validate, set AWAITING_PARENT and ask the parents via CamDigiKey (event)' })
+  @ApiOkResponse({ type: RegistrationDto })
+  sendToParents(@Param('id') id: string) {
+    return this.moi.sendToParents(id);
+  }
+
+  @Post(':id/parent-confirm')
+  @UseGuards(GatewayRequestGuard)
+  @ApiSecurity('gateway-signature')
+  @ApiOperation({ summary: '[gateway only, CamDigiKey] Parent confirms → CONFIRMED, rootRecordId assigned, signed QR issued' })
+  @ApiCreatedResponse({ type: ConfirmResultDto })
+  confirm(@Param('id') id: string, @Body() dto: ParentConfirmDto, @Req() req: GatewayRequest) {
+    // The parent's identity is asserted by CamDigiKey (who authenticated them), never by the browser.
+    if (!req.gateway?.client.includes('/CAMDIGIKEY/')) {
+      throw apiError(403, ErrorCode.ACCESS_DENIED, 'Only CamDigiKey may confirm on behalf of a parent');
+    }
+    return this.moi.parentConfirm(id, dto.confirmedByNid);
+  }
+}
+
+@ApiTags('moi-registry')
+@Controller('moi/records')
+export class RecordsController {
+  constructor(private readonly moi: MoiService) {}
+
+  @Get(':rootRecordId')
+  @UseGuards(GatewayRequestGuard)
+  @ApiSecurity('gateway-signature')
+  @ApiOperation({ summary: '[gateway only] Full root record — the gateway filters fields per ACL ∩ consent' })
+  @ApiOkResponse({ type: RootRecordDto })
+  get(@Param('rootRecordId') id: string) {
+    return this.moi.getRecord(id);
+  }
+
+  @Get(':rootRecordId/guardians')
+  @UseGuards(GatewayRequestGuard)
+  @ApiSecurity('gateway-signature')
+  @ApiOperation({ summary: '[gateway only] Guardian NIDs, name + date of birth (used by CamDigiKey approval rules)' })
+  guardians(@Param('rootRecordId') id: string) {
+    return this.moi.guardians(id);
+  }
+
+  @Post(':rootRecordId/corrections')
+  @ApiOperation({ summary: '[clerk] Apply one of the 9 administrative corrections; pushes record.corrected to holders' })
+  @ApiCreatedResponse({ type: CorrectionResultDto })
+  correct(@Param('rootRecordId') id: string, @Body() dto: CorrectionDto) {
+    return this.moi.correct(id, dto, false);
+  }
+
+  @Post(':rootRecordId/corrections/preview')
+  @HttpCode(200)
+  @ApiOperation({ summary: '[clerk] Dry run: before/after diff, or COURT_ORDER_REQUIRED — nothing is saved' })
+  @ApiOkResponse({ type: CorrectionResultDto })
+  preview(@Param('rootRecordId') id: string, @Body() dto: CorrectionDto) {
+    return this.moi.correct(id, dto, true);
+  }
+
+  @Get(':rootRecordId/corrections')
+  @ApiOperation({ summary: '[clerk] Full correction history (before/after per version)' })
+  @ApiOkResponse({ type: HistoryDto })
+  history(@Param('rootRecordId') id: string) {
+    return this.moi.history(id);
+  }
+}
+
+@ApiTags('moi-registry')
+@Controller('moi/clerk/records')
+export class ClerkRecordsController {
+  constructor(private readonly moi: MoiService) {}
+
+  @Get()
+  @ApiOperation({ summary: '[clerk] Search root records by id or name' })
+  @ApiOkResponse({ type: [RecordSummaryDto] })
+  search(@Query() q: SearchQuery) {
+    return this.moi.searchRecords(q.q);
+  }
+
+  @Get(':rootRecordId')
+  @ApiOkResponse({ type: ClerkRecordDto })
+  get(@Param('rootRecordId') id: string) {
+    return this.moi.clerkRecord(id);
+  }
+
+  @Get(':rootRecordId/certificate')
+  @ApiOperation({ summary: '[clerk] Data for the printable A5 birth certificate incl. signed QR' })
+  @ApiOkResponse({ type: CertificateDto })
+  certificate(@Param('rootRecordId') id: string) {
+    return this.moi.certificate(id);
+  }
+}
+
+@ApiTags('moi-registry')
+@Controller('moi')
+export class MoiPeopleController {
+  constructor(private readonly moi: MoiService) {}
+
+  @Get('citizens/:nid/summary')
+  @UseGuards(GatewayRequestGuard)
+  @ApiSecurity('gateway-signature')
+  @ApiOperation({ summary: '[gateway only] Parent lookup for the hospital — names only' })
+  @ApiOkResponse({ type: CitizenSummaryDto })
+  citizen(@Param('nid') nid: string) {
+    return this.moi.citizenSummary(nid);
+  }
+
+  @Get('parents/:nid/children')
+  @UseGuards(GatewayRequestGuard)
+  @ApiSecurity('gateway-signature')
+  @ApiOperation({ summary: '[gateway only] Children of a parent (CamDigiKey family view)' })
+  @ApiOkResponse({ type: ChildrenDto })
+  children(@Param('nid') nid: string) {
+    return this.moi.children(nid);
+  }
+}
+
+@ApiTags('moi-registry')
+@Controller('moi')
+export class MoiPublicController {
+  constructor(private readonly moi: MoiService) {}
+
+  @Get('verify/:qrToken')
+  @ApiOperation({ summary: '[public] Verify a birth-certificate QR: valid/invalid, issuing commune, issue date — no personal data' })
+  @ApiOkResponse({ type: VerifyResultDto })
+  verify(@Param('qrToken') token: string) {
+    return this.moi.verify(token);
+  }
+
+  @Get('admin-areas')
+  @ApiOperation({ summary: '[public] Province/district/commune code list (no free-text addresses)' })
+  @ApiOkResponse({ type: [AdminAreaDto] })
+  areas() {
+    return this.moi.listAreas();
+  }
+}

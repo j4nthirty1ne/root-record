@@ -1,0 +1,4260 @@
+{
+  "openapi": "3.0.0",
+  "paths": {
+    "/health": {
+      "get": {
+        "operationId": "Health_health",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "health"
+        ]
+      }
+    },
+    "/moh/hospitals": {
+      "get": {
+        "operationId": "Moh_hospitals",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/HospitalDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "summary": "Hospitals",
+        "tags": [
+          "moh"
+        ]
+      }
+    },
+    "/moh/notifications": {
+      "get": {
+        "operationId": "Moh_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/NotificationDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "summary": "Recent birth notifications sent by this hospital system",
+        "tags": [
+          "moh"
+        ]
+      },
+      "post": {
+        "operationId": "Moh_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateNotificationDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateNotificationResultDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Hospital birth notification → creates a MOI draft registration via the gateway",
+        "tags": [
+          "moh"
+        ]
+      }
+    },
+    "/moh/parents/{nid}": {
+      "get": {
+        "operationId": "Moh_lookup",
+        "parameters": [
+          {
+            "name": "nid",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ParentLookupDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Mother/father NID lookup via CamDX (MOI lookupParent, names only)",
+        "tags": [
+          "moh"
+        ]
+      }
+    },
+    "/moh/notifications/{id}": {
+      "get": {
+        "operationId": "Moh_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Get a birth notification",
+        "tags": [
+          "moh"
+        ]
+      }
+    },
+    "/moh/events": {
+      "post": {
+        "operationId": "Moh_onEvent",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GatewayEventDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "[gateway only] Event delivery (record.created)",
+        "tags": [
+          "moh"
+        ]
+      }
+    },
+    "/moi/registrations": {
+      "get": {
+        "operationId": "Registrations_inbox",
+        "parameters": [
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "description": "Comma-separated statuses",
+            "schema": {
+              "example": "DRAFT,AWAITING_PARENT",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RegistrationDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "summary": "[clerk] Registrar inbox: registrations created from hospital notifications",
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
+    "/moi/registrations/drafts": {
+      "post": {
+        "operationId": "Registrations_createDraft",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateDraftDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistrationDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
+        "summary": "[gateway only] Create a draft registration from a hospital birth notification (MOH → MOI)",
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
+    "/moi/registrations/{id}": {
+      "get": {
+        "operationId": "Registrations_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistrationDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "[clerk] Get a draft/confirmed registration with validation issues",
+        "tags": [
+          "moi-registry"
+        ]
+      },
+      "patch": {
+        "operationId": "Registrations_update",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateDraftDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistrationDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "[clerk] Edit a draft. Validation runs first; any ERROR → 422 and nothing is saved",
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
+    "/moi/registrations/{id}/validate": {
+      "post": {
+        "operationId": "Registrations_validate",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateDraftDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidateResultDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "[clerk] Dry-run validation of proposed edits (never saves)",
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
+    "/moi/registrations/{id}/send-to-parents": {
+      "post": {
+        "operationId": "Registrations_sendToParents",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistrationDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "[clerk] Validate, set AWAITING_PARENT and ask the parents via CamDigiKey (event)",
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
+    "/moi/registrations/{id}/parent-confirm": {
+      "post": {
+        "operationId": "Registrations_confirm",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ParentConfirmDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfirmResultDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
+        "summary": "[gateway only, CamDigiKey] Parent confirms → CONFIRMED, rootRecordId assigned, signed QR issued",
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
+    "/moi/records/{rootRecordId}": {
+      "get": {
+        "operationId": "Records_get",
+        "parameters": [
+          {
+            "name": "rootRecordId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RootRecordDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
+        "summary": "[gateway only] Full root record — the gateway filters fields per ACL ∩ consent",
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
+    "/moi/records/{rootRecordId}/guardians": {
+      "get": {
+        "operationId": "Records_guardians",
+        "parameters": [
+          {
+            "name": "rootRecordId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
+        "summary": "[gateway only] Guardian NIDs, name + date of birth (used by CamDigiKey approval rules)",
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
+    "/moi/records/{rootRecordId}/corrections": {
+      "post": {
+        "operationId": "Records_correct",
+        "parameters": [
+          {
+            "name": "rootRecordId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CorrectionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CorrectionResultDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "[clerk] Apply one of the 9 administrative corrections; pushes record.corrected to holders",
+        "tags": [
+          "moi-registry"
+        ]
+      },
+      "get": {
+        "operationId": "Records_history",
+        "parameters": [
+          {
+            "name": "rootRecordId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoryDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "[clerk] Full correction history (before/after per version)",
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
+    "/moi/records/{rootRecordId}/corrections/preview": {
+      "post": {
+        "operationId": "Records_preview",
+        "parameters": [
+          {
+            "name": "rootRecordId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CorrectionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CorrectionResultDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "[clerk] Dry run: before/after diff, or COURT_ORDER_REQUIRED — nothing is saved",
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
+    "/moi/clerk/records": {
+      "get": {
+        "operationId": "ClerkRecords_search",
+        "parameters": [
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "description": "rootRecordId or name fragment",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RecordSummaryDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "summary": "[clerk] Search root records by id or name",
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
+    "/moi/clerk/records/{rootRecordId}": {
+      "get": {
+        "operationId": "ClerkRecords_get",
+        "parameters": [
+          {
+            "name": "rootRecordId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClerkRecordDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
+    "/moi/clerk/records/{rootRecordId}/certificate": {
+      "get": {
+        "operationId": "ClerkRecords_certificate",
+        "parameters": [
+          {
+            "name": "rootRecordId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CertificateDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "[clerk] Data for the printable A5 birth certificate incl. signed QR",
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
+    "/moi/citizens/{nid}/summary": {
+      "get": {
+        "operationId": "MoiPeople_citizen",
+        "parameters": [
+          {
+            "name": "nid",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CitizenSummaryDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
+        "summary": "[gateway only] Parent lookup for the hospital — names only",
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
+    "/moi/parents/{nid}/children": {
+      "get": {
+        "operationId": "MoiPeople_children",
+        "parameters": [
+          {
+            "name": "nid",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChildrenDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
+        "summary": "[gateway only] Children of a parent (CamDigiKey family view)",
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
+    "/moi/verify/{qrToken}": {
+      "get": {
+        "operationId": "MoiPublic_verify",
+        "parameters": [
+          {
+            "name": "qrToken",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VerifyResultDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "[public] Verify a birth-certificate QR: valid/invalid, issuing commune, issue date — no personal data",
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
+    "/moi/admin-areas": {
+      "get": {
+        "operationId": "MoiPublic_areas",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AdminAreaDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "summary": "[public] Province/district/commune code list (no free-text addresses)",
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
+    "/camdigikey/login": {
+      "post": {
+        "operationId": "Camdigikey_login",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginResultDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Mock login → session token (no real authentication in this prototype)",
+        "tags": [
+          "camdigikey"
+        ]
+      }
+    },
+    "/camdigikey/demo-users": {
+      "get": {
+        "operationId": "Camdigikey_demoUsers",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/UserDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "summary": "[demo] Seeded accounts for the login picker",
+        "tags": [
+          "camdigikey"
+        ]
+      }
+    },
+    "/camdigikey/me": {
+      "get": {
+        "operationId": "Camdigikey_me",
+        "parameters": [
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "camdigikey"
+        ]
+      }
+    },
+    "/camdigikey/me/inbox": {
+      "get": {
+        "operationId": "Camdigikey_inbox",
+        "parameters": [
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InboxDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Pending consent requests (with who may approve) and birth registrations to confirm",
+        "tags": [
+          "camdigikey"
+        ]
+      }
+    },
+    "/camdigikey/me/family": {
+      "get": {
+        "operationId": "Camdigikey_family",
+        "parameters": [
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FamilyDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "My children (from MOI via CamDX) or, for a young person, my own record id",
+        "tags": [
+          "camdigikey"
+        ]
+      }
+    },
+    "/camdigikey/me/registrations/{id}/confirm": {
+      "post": {
+        "operationId": "Camdigikey_confirm",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfirmedDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Parent confirms a birth registration → MOI issues the root record (via CamDX)",
+        "tags": [
+          "camdigikey"
+        ]
+      }
+    },
+    "/camdigikey/consent-requests": {
+      "post": {
+        "operationId": "Camdigikey_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateConsentRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsentRequestDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
+        "summary": "[gateway only] An institution asks for consent; the requester is the calling CamDX member",
+        "tags": [
+          "camdigikey"
+        ]
+      }
+    },
+    "/camdigikey/consent-requests/{id}": {
+      "get": {
+        "operationId": "Camdigikey_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsentRequestDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "camdigikey"
+        ]
+      }
+    },
+    "/camdigikey/consent-requests/{id}/token": {
+      "get": {
+        "operationId": "Camdigikey_token",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
+        "summary": "[gateway only] Requester collects the approved consent token (once)",
+        "tags": [
+          "camdigikey"
+        ]
+      }
+    },
+    "/camdigikey/consent-requests/{id}/approve": {
+      "post": {
+        "operationId": "Camdigikey_approve",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApproveResultDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Approve. Under 15: a guardian on the birth record; 15+: only the subject. Token goes to the requester, not the phone",
+        "tags": [
+          "camdigikey"
+        ]
+      }
+    },
+    "/camdigikey/consent-requests/{id}/reject": {
+      "post": {
+        "operationId": "Camdigikey_reject",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsentRequestDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "camdigikey"
+        ]
+      }
+    },
+    "/camdigikey/consents": {
+      "get": {
+        "operationId": "Camdigikey_list",
+        "parameters": [
+          {
+            "name": "subject",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "example": "KH-120101-2020-000001",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ConsentHistoryDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "summary": "Family view: consent requests and decisions for a subject (no tokens)",
+        "tags": [
+          "camdigikey"
+        ]
+      }
+    },
+    "/camdigikey/events": {
+      "post": {
+        "operationId": "Camdigikey_onEvent",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GatewayEventDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "[gateway only] Event delivery (registration.awaiting_parent)",
+        "tags": [
+          "camdigikey"
+        ]
+      }
+    },
+    "/moeys/schools": {
+      "get": {
+        "operationId": "Moeys_schools",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SchoolDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "moeys-school"
+        ]
+      }
+    },
+    "/moeys/access-requests": {
+      "post": {
+        "operationId": "Moeys_requestAccess",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccessRequestDtoIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessRequestDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Ask the family (CamDigiKey, via CamDX) for the fields a school needs",
+        "tags": [
+          "moeys-school"
+        ]
+      },
+      "get": {
+        "operationId": "Moeys_accessRequests",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AccessRequestDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "moeys-school"
+        ]
+      }
+    },
+    "/moeys/access-requests/{id}": {
+      "get": {
+        "operationId": "Moeys_accessRequest",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessRequestDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Status; READY includes the read-only preview received through CamDX",
+        "tags": [
+          "moeys-school"
+        ]
+      }
+    },
+    "/moeys/enrollments": {
+      "post": {
+        "operationId": "Moeys_enroll",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EnrollDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnrollResultDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Enrol from a READY access request (staff add only grade/class)",
+        "tags": [
+          "moeys-school"
+        ]
+      }
+    },
+    "/moeys/students": {
+      "get": {
+        "operationId": "Moeys_students",
+        "parameters": [
+          {
+            "name": "rootRecordId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/StudentDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "moeys-school"
+        ]
+      }
+    },
+    "/moeys/students/{id}": {
+      "get": {
+        "operationId": "Moeys_student",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudentDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "moeys-school"
+        ]
+      }
+    },
+    "/moeys/events": {
+      "post": {
+        "operationId": "Moeys_onEvent",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GatewayEventDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "[gateway only] Event delivery (consent.decided, record.corrected)",
+        "tags": [
+          "moeys-school"
+        ]
+      }
+    },
+    "/moeys/_probe/direct-moi/{rootRecordId}": {
+      "get": {
+        "operationId": "Moeys_probeDirect",
+        "parameters": [
+          {
+            "name": "rootRecordId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProbeDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "[demo] Prove isolation: direct call to MOI without the gateway (must fail)",
+        "tags": [
+          "moeys-school"
+        ]
+      }
+    },
+    "/moeys/_probe/no-consent/{rootRecordId}": {
+      "get": {
+        "operationId": "Moeys_probeNoConsent",
+        "parameters": [
+          {
+            "name": "rootRecordId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProbeDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "[demo] Prove consent enforcement: gateway call without consent (must fail)",
+        "tags": [
+          "moeys-school"
+        ]
+      }
+    },
+    "/gdi/access-requests": {
+      "post": {
+        "operationId": "Gdi_requestAccess",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccessRequestDtoIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GdiAccessRequestDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Request consent for a first ID card; on approval the application is pre-filled automatically",
+        "tags": [
+          "gdi-id"
+        ]
+      },
+      "get": {
+        "operationId": "Gdi_accessRequests",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/GdiAccessRequestDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "gdi-id"
+        ]
+      }
+    },
+    "/gdi/access-requests/{id}": {
+      "get": {
+        "operationId": "Gdi_accessRequest",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GdiAccessRequestDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "gdi-id"
+        ]
+      }
+    },
+    "/gdi/id-applications": {
+      "post": {
+        "operationId": "Gdi_apply",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IdApplicationDtoIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplyResultDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Apply for a first national ID (15+) with a collected consent token (API path)",
+        "tags": [
+          "gdi-id"
+        ]
+      },
+      "get": {
+        "operationId": "Gdi_list",
+        "parameters": [
+          {
+            "name": "rootRecordId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/IdApplicationDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "gdi-id"
+        ]
+      }
+    },
+    "/gdi/id-applications/{id}": {
+      "get": {
+        "operationId": "Gdi_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdApplicationDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "gdi-id"
+        ]
+      }
+    },
+    "/gdi/events": {
+      "post": {
+        "operationId": "Gdi_onEvent",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GatewayEventDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "[gateway only] Event delivery (consent.decided, record.corrected)",
+        "tags": [
+          "gdi-id"
+        ]
+      }
+    },
+    "/passport/applications": {
+      "post": {
+        "operationId": "Passport_apply",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PassportApplicationDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Passport application (18+), pre-filled via CamDX",
+        "tags": [
+          "passport"
+        ]
+      },
+      "get": {
+        "operationId": "Passport_list",
+        "parameters": [
+          {
+            "name": "rootRecordId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "passport"
+        ]
+      }
+    },
+    "/passport/events": {
+      "post": {
+        "operationId": "Passport_onEvent",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GatewayEventDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "[gateway only] Event delivery (record.corrected)",
+        "tags": [
+          "passport"
+        ]
+      }
+    },
+    "/admin/reset": {
+      "post": {
+        "operationId": "Admin_reset",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResetResultDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "[demo] Wipe and reseed all institution data (requires DEMO_ADMIN=true)",
+        "tags": [
+          "admin"
+        ]
+      }
+    }
+  },
+  "info": {
+    "title": "Root Record — institution mocks",
+    "description": "MOH, MOI civil registry (root record owner), CamDigiKey (consent), MOEYS school, GDI national ID, Passport. Endpoints marked [gateway only] reject calls that do not carry a CamDX gateway signature.",
+    "version": "0.2.0",
+    "contact": {}
+  },
+  "tags": [],
+  "servers": [],
+  "components": {
+    "securitySchemes": {
+      "bearer": {
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "type": "http"
+      },
+      "gateway-signature": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-Gateway-Signature"
+      }
+    },
+    "schemas": {
+      "HospitalDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "nameKh": {
+            "type": "string"
+          },
+          "placeCode": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "nameKh",
+          "placeCode"
+        ]
+      },
+      "NotificationDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "hospitalId": {
+            "type": "string"
+          },
+          "motherNid": {
+            "type": "string"
+          },
+          "fatherNid": {
+            "type": "string",
+            "nullable": true
+          },
+          "childSex": {
+            "type": "string"
+          },
+          "birthAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "placeCode": {
+            "type": "string"
+          },
+          "birthWeightGrams": {
+            "type": "number"
+          },
+          "proposedNameKh": {
+            "type": "string"
+          },
+          "proposedNameLatin": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "RECEIVED",
+              "SENT_TO_MOI",
+              "MOI_UNREACHABLE",
+              "REGISTERED"
+            ]
+          },
+          "moiRegistrationId": {
+            "type": "string",
+            "nullable": true
+          },
+          "rootRecordId": {
+            "type": "string",
+            "nullable": true
+          },
+          "lastError": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "hospitalId",
+          "motherNid",
+          "fatherNid",
+          "childSex",
+          "birthAt",
+          "placeCode",
+          "birthWeightGrams",
+          "proposedNameKh",
+          "proposedNameLatin",
+          "status",
+          "moiRegistrationId",
+          "rootRecordId",
+          "lastError",
+          "createdAt"
+        ]
+      },
+      "ParentLookupDto": {
+        "type": "object",
+        "properties": {
+          "nid": {
+            "type": "string"
+          },
+          "nameKh": {
+            "type": "string"
+          },
+          "nameLatin": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "nid",
+          "nameKh",
+          "nameLatin"
+        ]
+      },
+      "CreateNotificationDto": {
+        "type": "object",
+        "properties": {
+          "hospitalId": {
+            "type": "string",
+            "example": "H-PP-001"
+          },
+          "motherNid": {
+            "type": "string",
+            "example": "100000001"
+          },
+          "fatherNid": {
+            "type": "string",
+            "example": "100000002"
+          },
+          "childSex": {
+            "type": "string",
+            "enum": [
+              "M",
+              "F"
+            ]
+          },
+          "birthDatetime": {
+            "type": "string",
+            "example": "2026-11-25T01:30:00.000Z"
+          },
+          "placeCode": {
+            "type": "string",
+            "example": "120202",
+            "description": "Commune code of the place of birth"
+          },
+          "birthWeightGrams": {
+            "type": "number",
+            "example": 3200
+          },
+          "proposedNameKh": {
+            "type": "string",
+            "example": "កែវ សុវណ្ណ"
+          },
+          "proposedNameLatin": {
+            "type": "string",
+            "example": "KEO SOVANN"
+          }
+        },
+        "required": [
+          "hospitalId",
+          "motherNid",
+          "childSex",
+          "birthDatetime",
+          "placeCode",
+          "birthWeightGrams",
+          "proposedNameKh",
+          "proposedNameLatin"
+        ]
+      },
+      "MoiDraftAnswerDto": {
+        "type": "object",
+        "properties": {
+          "registrationId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          }
+        },
+        "required": [
+          "registrationId",
+          "status",
+          "issues"
+        ]
+      },
+      "CreateNotificationResultDto": {
+        "type": "object",
+        "properties": {
+          "notification": {
+            "$ref": "#/components/schemas/NotificationDto"
+          },
+          "moiDraft": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MoiDraftAnswerDto"
+              }
+            ]
+          },
+          "gatewayRequestId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "notification",
+          "moiDraft"
+        ]
+      },
+      "GatewayEventDto": {
+        "type": "object",
+        "properties": {
+          "eventId": {
+            "type": "string"
+          },
+          "eventType": {
+            "type": "string",
+            "enum": [
+              "record.created",
+              "record.corrected",
+              "consent.decided",
+              "registration.awaiting_parent",
+              "correction.rejected"
+            ]
+          },
+          "publisher": {
+            "type": "string"
+          },
+          "subjectRootRecordId": {
+            "type": "string"
+          },
+          "occurredAt": {
+            "type": "string"
+          },
+          "data": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "eventId",
+          "eventType",
+          "publisher",
+          "subjectRootRecordId",
+          "occurredAt",
+          "data"
+        ]
+      },
+      "DraftFieldsDto": {
+        "type": "object",
+        "properties": {
+          "nameKh": {
+            "type": "string"
+          },
+          "nameLatin": {
+            "type": "string"
+          },
+          "sex": {
+            "type": "string"
+          },
+          "dateOfBirth": {
+            "type": "string"
+          },
+          "lunarDateOfBirth": {
+            "type": "string"
+          },
+          "provinceCode": {
+            "type": "string"
+          },
+          "districtCode": {
+            "type": "string"
+          },
+          "communeCode": {
+            "type": "string"
+          },
+          "placeOfBirthCode": {
+            "type": "string"
+          },
+          "motherNid": {
+            "type": "string"
+          },
+          "fatherNid": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "nameKh",
+          "nameLatin",
+          "sex",
+          "dateOfBirth",
+          "lunarDateOfBirth",
+          "provinceCode",
+          "districtCode",
+          "communeCode",
+          "placeOfBirthCode",
+          "motherNid",
+          "fatherNid"
+        ]
+      },
+      "NotifiedDto": {
+        "type": "object",
+        "properties": {
+          "sex": {
+            "type": "string"
+          },
+          "birthDate": {
+            "type": "string"
+          },
+          "placeCode": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "sex",
+          "birthDate",
+          "placeCode"
+        ]
+      },
+      "ValidationIssueDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "SEX_MISMATCH_HOSPITAL"
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "ERROR",
+              "WARNING"
+            ]
+          },
+          "field": {
+            "type": "string",
+            "example": "sex"
+          },
+          "errorType": {
+            "type": "string",
+            "example": "SEX"
+          },
+          "message": {
+            "type": "string"
+          },
+          "details": {
+            "type": "object",
+            "nullable": true
+          }
+        },
+        "required": [
+          "code",
+          "severity",
+          "field",
+          "errorType",
+          "message"
+        ]
+      },
+      "RegistrationDto": {
+        "type": "object",
+        "properties": {
+          "registrationId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "DRAFT",
+              "AWAITING_PARENT",
+              "CONFIRMED"
+            ]
+          },
+          "notificationRef": {
+            "type": "string",
+            "nullable": true
+          },
+          "hospitalId": {
+            "type": "string",
+            "nullable": true
+          },
+          "fields": {
+            "$ref": "#/components/schemas/DraftFieldsDto"
+          },
+          "notified": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/NotifiedDto"
+              }
+            ]
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ValidationIssueDto"
+            }
+          },
+          "rootRecordId": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "registrationId",
+          "status",
+          "notificationRef",
+          "hospitalId",
+          "fields",
+          "notified",
+          "issues",
+          "rootRecordId",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "CreateDraftDto": {
+        "type": "object",
+        "properties": {
+          "notificationId": {
+            "type": "string",
+            "description": "MOH notification id"
+          },
+          "hospitalId": {
+            "type": "string",
+            "example": "H-PP-001"
+          },
+          "motherNid": {
+            "type": "string",
+            "example": "100000001"
+          },
+          "fatherNid": {
+            "type": "string",
+            "example": "100000002"
+          },
+          "childSex": {
+            "type": "string",
+            "enum": [
+              "M",
+              "F"
+            ]
+          },
+          "birthAt": {
+            "type": "string",
+            "example": "2026-11-25T01:30:00.000Z"
+          },
+          "placeCode": {
+            "type": "string",
+            "example": "120202",
+            "description": "Commune code of the place of birth"
+          },
+          "proposedNameKh": {
+            "type": "string",
+            "example": "កែវ សុវណ្ណ"
+          },
+          "proposedNameLatin": {
+            "type": "string",
+            "example": "KEO SOVANN"
+          }
+        },
+        "required": [
+          "notificationId",
+          "hospitalId",
+          "motherNid",
+          "childSex",
+          "birthAt",
+          "placeCode",
+          "proposedNameKh",
+          "proposedNameLatin"
+        ]
+      },
+      "UpdateDraftDto": {
+        "type": "object",
+        "properties": {
+          "nameKh": {
+            "type": "string"
+          },
+          "nameLatin": {
+            "type": "string"
+          },
+          "sex": {
+            "type": "string",
+            "enum": [
+              "M",
+              "F"
+            ]
+          },
+          "dateOfBirth": {
+            "type": "string",
+            "example": "2026-11-25"
+          },
+          "provinceCode": {
+            "type": "string",
+            "example": "12"
+          },
+          "districtCode": {
+            "type": "string",
+            "example": "1201"
+          },
+          "communeCode": {
+            "type": "string",
+            "example": "120101"
+          },
+          "placeOfBirthCode": {
+            "type": "string",
+            "example": "120202"
+          },
+          "fatherNid": {
+            "type": "string"
+          }
+        }
+      },
+      "ValidateResultDto": {
+        "type": "object",
+        "properties": {
+          "valid": {
+            "type": "boolean"
+          },
+          "saved": {
+            "type": "boolean"
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ValidationIssueDto"
+            }
+          }
+        },
+        "required": [
+          "valid",
+          "saved",
+          "issues"
+        ]
+      },
+      "ParentConfirmDto": {
+        "type": "object",
+        "properties": {
+          "confirmedByNid": {
+            "type": "string",
+            "description": "NID of the confirming parent (must be the mother or father on the draft)",
+            "example": "100000001"
+          }
+        },
+        "required": [
+          "confirmedByNid"
+        ]
+      },
+      "PlaceOfBirthDto": {
+        "type": "object",
+        "properties": {
+          "provinceCode": {
+            "type": "string"
+          },
+          "districtCode": {
+            "type": "string"
+          },
+          "communeCode": {
+            "type": "string"
+          },
+          "hospitalId": {
+            "type": "string",
+            "nullable": true
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "provinceCode",
+          "districtCode",
+          "communeCode",
+          "hospitalId",
+          "label"
+        ]
+      },
+      "ParentNameDto": {
+        "type": "object",
+        "properties": {
+          "relationship": {
+            "type": "string",
+            "enum": [
+              "MOTHER",
+              "FATHER"
+            ]
+          },
+          "nameKh": {
+            "type": "string"
+          },
+          "nameLatin": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "relationship",
+          "nameKh",
+          "nameLatin"
+        ]
+      },
+      "ParentNidDto": {
+        "type": "object",
+        "properties": {
+          "relationship": {
+            "type": "string",
+            "enum": [
+              "MOTHER",
+              "FATHER"
+            ]
+          },
+          "nid": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "relationship",
+          "nid"
+        ]
+      },
+      "RootRecordDto": {
+        "type": "object",
+        "properties": {
+          "rootRecordId": {
+            "type": "string"
+          },
+          "nameKh": {
+            "type": "string"
+          },
+          "nameLatin": {
+            "type": "string"
+          },
+          "dateOfBirth": {
+            "type": "string"
+          },
+          "sex": {
+            "type": "string",
+            "enum": [
+              "M",
+              "F"
+            ]
+          },
+          "lunarDateOfBirth": {
+            "type": "string"
+          },
+          "placeOfBirth": {
+            "$ref": "#/components/schemas/PlaceOfBirthDto"
+          },
+          "parents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ParentNameDto"
+            }
+          },
+          "parentNids": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ParentNidDto"
+            }
+          },
+          "nationality": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "rootRecordId",
+          "nameKh",
+          "nameLatin",
+          "dateOfBirth",
+          "sex",
+          "lunarDateOfBirth",
+          "placeOfBirth",
+          "parents",
+          "parentNids",
+          "nationality"
+        ]
+      },
+      "ConfirmResultDto": {
+        "type": "object",
+        "properties": {
+          "rootRecordId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "issuedAt": {
+            "type": "string"
+          },
+          "qrToken": {
+            "type": "string"
+          },
+          "verifyUrl": {
+            "type": "string"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ValidationIssueDto"
+            }
+          },
+          "record": {
+            "$ref": "#/components/schemas/RootRecordDto"
+          }
+        },
+        "required": [
+          "rootRecordId",
+          "status",
+          "issuedAt",
+          "qrToken",
+          "verifyUrl",
+          "warnings",
+          "record"
+        ]
+      },
+      "CorrectionDto": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "description": "One of: NAME_KH_SPELLING, NAME_LATIN_SPELLING, SEX, DATE_OF_BIRTH, LUNAR_DATE_OF_BIRTH, PLACE_OF_BIRTH, REGISTRATION_ADDRESS, PARENT_DETAILS, DUPLICATE_REGISTRATION. Anything else → COURT_ORDER_REQUIRED.",
+            "example": "NAME_LATIN_SPELLING"
+          },
+          "changes": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string",
+              "nullable": true
+            },
+            "example": {
+              "nameLatin": "TEP CHANMONY"
+            }
+          },
+          "reason": {
+            "type": "string",
+            "example": "Spelling error on the original certificate"
+          },
+          "requestedBy": {
+            "type": "string",
+            "example": "CLERK-120202-01"
+          }
+        },
+        "required": [
+          "type",
+          "reason",
+          "requestedBy"
+        ]
+      },
+      "CorrectionResultDto": {
+        "type": "object",
+        "properties": {
+          "dryRun": {
+            "type": "boolean"
+          },
+          "rootRecordId": {
+            "type": "string"
+          },
+          "version": {
+            "type": "number"
+          },
+          "correctionType": {
+            "type": "string"
+          },
+          "changedFields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "before": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "after": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "internalChanges": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "field → [before, after] including internal (non-released) fields"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ValidationIssueDto"
+            }
+          },
+          "eventId": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "dryRun",
+          "rootRecordId",
+          "version",
+          "correctionType",
+          "changedFields",
+          "before",
+          "after",
+          "internalChanges",
+          "warnings",
+          "eventId"
+        ]
+      },
+      "RevisionDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "version": {
+            "type": "number"
+          },
+          "correctionType": {
+            "type": "string"
+          },
+          "changedFields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "before": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "after": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "reason": {
+            "type": "string"
+          },
+          "requestedBy": {
+            "type": "string"
+          },
+          "eventId": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "correctionType",
+          "changedFields",
+          "before",
+          "after",
+          "reason",
+          "requestedBy",
+          "eventId",
+          "createdAt"
+        ]
+      },
+      "HistoryDto": {
+        "type": "object",
+        "properties": {
+          "rootRecordId": {
+            "type": "string"
+          },
+          "currentVersion": {
+            "type": "number"
+          },
+          "status": {
+            "type": "string"
+          },
+          "revisions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RevisionDto"
+            }
+          }
+        },
+        "required": [
+          "rootRecordId",
+          "currentVersion",
+          "status",
+          "revisions"
+        ]
+      },
+      "RecordSummaryDto": {
+        "type": "object",
+        "properties": {
+          "rootRecordId": {
+            "type": "string"
+          },
+          "nameKh": {
+            "type": "string"
+          },
+          "nameLatin": {
+            "type": "string"
+          },
+          "sex": {
+            "type": "string"
+          },
+          "dateOfBirth": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "version": {
+            "type": "number"
+          },
+          "updatedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "rootRecordId",
+          "nameKh",
+          "nameLatin",
+          "sex",
+          "dateOfBirth",
+          "status",
+          "version",
+          "updatedAt"
+        ]
+      },
+      "ClerkRecordDto": {
+        "type": "object",
+        "properties": {
+          "record": {
+            "$ref": "#/components/schemas/RootRecordDto"
+          },
+          "version": {
+            "type": "number"
+          },
+          "status": {
+            "type": "string"
+          },
+          "internal": {
+            "$ref": "#/components/schemas/DraftFieldsDto"
+          }
+        },
+        "required": [
+          "record",
+          "version",
+          "status",
+          "internal"
+        ]
+      },
+      "IssuingCommuneDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "nameKh": {
+            "type": "string"
+          },
+          "nameEn": {
+            "type": "string"
+          },
+          "districtKh": {
+            "type": "string"
+          },
+          "districtEn": {
+            "type": "string"
+          },
+          "provinceKh": {
+            "type": "string"
+          },
+          "provinceEn": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "nameKh",
+          "nameEn",
+          "districtKh",
+          "districtEn",
+          "provinceKh",
+          "provinceEn"
+        ]
+      },
+      "CertificateDto": {
+        "type": "object",
+        "properties": {
+          "record": {
+            "$ref": "#/components/schemas/RootRecordDto"
+          },
+          "version": {
+            "type": "number"
+          },
+          "issuedAt": {
+            "type": "string"
+          },
+          "issueDate": {
+            "type": "string"
+          },
+          "issuingCommune": {
+            "$ref": "#/components/schemas/IssuingCommuneDto"
+          },
+          "qrToken": {
+            "type": "string"
+          },
+          "verifyUrl": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "record",
+          "version",
+          "issuedAt",
+          "issueDate",
+          "issuingCommune",
+          "qrToken",
+          "verifyUrl"
+        ]
+      },
+      "CitizenSummaryDto": {
+        "type": "object",
+        "properties": {
+          "nid": {
+            "type": "string"
+          },
+          "nameKh": {
+            "type": "string"
+          },
+          "nameLatin": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "nid",
+          "nameKh",
+          "nameLatin"
+        ]
+      },
+      "ChildDto": {
+        "type": "object",
+        "properties": {
+          "rootRecordId": {
+            "type": "string"
+          },
+          "nameKh": {
+            "type": "string"
+          },
+          "nameLatin": {
+            "type": "string"
+          },
+          "sex": {
+            "type": "string"
+          },
+          "dateOfBirth": {
+            "type": "string"
+          },
+          "lunarDateOfBirth": {
+            "type": "string"
+          },
+          "relationship": {
+            "type": "string",
+            "enum": [
+              "MOTHER",
+              "FATHER"
+            ]
+          },
+          "issuedAt": {
+            "type": "string"
+          },
+          "qrToken": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "rootRecordId",
+          "nameKh",
+          "nameLatin",
+          "sex",
+          "dateOfBirth",
+          "lunarDateOfBirth",
+          "relationship",
+          "issuedAt",
+          "qrToken"
+        ]
+      },
+      "ChildrenDto": {
+        "type": "object",
+        "properties": {
+          "parentNid": {
+            "type": "string"
+          },
+          "children": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChildDto"
+            }
+          }
+        },
+        "required": [
+          "parentNid",
+          "children"
+        ]
+      },
+      "VerifyCommuneDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "nameKh": {
+            "type": "string",
+            "nullable": true
+          },
+          "nameEn": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "code",
+          "nameKh",
+          "nameEn"
+        ]
+      },
+      "VerifyResultDto": {
+        "type": "object",
+        "properties": {
+          "valid": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string",
+            "example": "SIGNATURE_INVALID"
+          },
+          "document": {
+            "type": "string"
+          },
+          "issuingCommune": {
+            "$ref": "#/components/schemas/VerifyCommuneDto"
+          },
+          "issueDate": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "valid"
+        ]
+      },
+      "AdminAreaDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "level": {
+            "type": "string",
+            "enum": [
+              "PROVINCE",
+              "DISTRICT",
+              "COMMUNE"
+            ]
+          },
+          "nameKh": {
+            "type": "string"
+          },
+          "nameEn": {
+            "type": "string"
+          },
+          "parentCode": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "code",
+          "level",
+          "nameKh",
+          "nameEn",
+          "parentCode"
+        ]
+      },
+      "LoginDto": {
+        "type": "object",
+        "properties": {
+          "nid": {
+            "type": "string",
+            "example": "100000004"
+          },
+          "rootRecordId": {
+            "type": "string",
+            "description": "For a 15+ young person without an NID",
+            "example": "KH-171001-2011-000001"
+          },
+          "userId": {
+            "type": "string",
+            "description": "Demo login picker",
+            "example": "U-100000004"
+          }
+        }
+      },
+      "UserDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "nid": {
+            "type": "string",
+            "nullable": true
+          },
+          "rootRecordId": {
+            "type": "string",
+            "nullable": true
+          },
+          "nameKh": {
+            "type": "string"
+          },
+          "nameLatin": {
+            "type": "string"
+          },
+          "dateOfBirth": {
+            "type": "string"
+          },
+          "age": {
+            "type": "number"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "ADULT",
+              "YOUNG_PERSON"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "nid",
+          "rootRecordId",
+          "nameKh",
+          "nameLatin",
+          "dateOfBirth",
+          "age",
+          "kind"
+        ]
+      },
+      "LoginResultDto": {
+        "type": "object",
+        "properties": {
+          "sessionToken": {
+            "type": "string"
+          },
+          "user": {
+            "$ref": "#/components/schemas/UserDto"
+          }
+        },
+        "required": [
+          "sessionToken",
+          "user"
+        ]
+      },
+      "SubjectDto": {
+        "type": "object",
+        "properties": {
+          "rootRecordId": {
+            "type": "string"
+          },
+          "nameKh": {
+            "type": "string",
+            "nullable": true
+          },
+          "nameLatin": {
+            "type": "string",
+            "nullable": true
+          },
+          "age": {
+            "type": "number",
+            "nullable": true
+          },
+          "isMe": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "rootRecordId",
+          "nameKh",
+          "nameLatin",
+          "age",
+          "isMe"
+        ]
+      },
+      "InboxConsentDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "requesterMember": {
+            "type": "string"
+          },
+          "purpose": {
+            "type": "string"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "subjectRootRecordId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "APPROVED",
+              "REJECTED"
+            ]
+          },
+          "approverRole": {
+            "type": "string",
+            "nullable": true
+          },
+          "approverRule": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "GUARDIAN",
+              "SUBJECT"
+            ]
+          },
+          "decidedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "subject": {
+            "$ref": "#/components/schemas/SubjectDto"
+          },
+          "canApprove": {
+            "type": "boolean"
+          },
+          "blockedReason": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "ONLY_SUBJECT",
+              "NOT_A_GUARDIAN"
+            ]
+          },
+          "validForMinutes": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "requesterMember",
+          "purpose",
+          "fields",
+          "subjectRootRecordId",
+          "status",
+          "approverRole",
+          "approverRule",
+          "decidedAt",
+          "createdAt",
+          "subject",
+          "canApprove",
+          "blockedReason",
+          "validForMinutes"
+        ]
+      },
+      "ChildSummaryDto": {
+        "type": "object",
+        "properties": {
+          "nameKh": {
+            "type": "string"
+          },
+          "nameLatin": {
+            "type": "string"
+          },
+          "sex": {
+            "type": "string"
+          },
+          "dateOfBirth": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "nameKh",
+          "nameLatin",
+          "sex",
+          "dateOfBirth"
+        ]
+      },
+      "InboxRegistrationDto": {
+        "type": "object",
+        "properties": {
+          "registrationId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "CONFIRMED"
+            ]
+          },
+          "child": {
+            "$ref": "#/components/schemas/ChildSummaryDto"
+          },
+          "hospitalName": {
+            "type": "string",
+            "nullable": true
+          },
+          "rootRecordId": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "registrationId",
+          "status",
+          "child",
+          "hospitalName",
+          "rootRecordId",
+          "createdAt"
+        ]
+      },
+      "InboxDto": {
+        "type": "object",
+        "properties": {
+          "consents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InboxConsentDto"
+            }
+          },
+          "recentDecisions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InboxConsentDto"
+            }
+          },
+          "registrations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InboxRegistrationDto"
+            }
+          }
+        },
+        "required": [
+          "consents",
+          "recentDecisions",
+          "registrations"
+        ]
+      },
+      "SelfDto": {
+        "type": "object",
+        "properties": {
+          "rootRecordId": {
+            "type": "string"
+          },
+          "nameKh": {
+            "type": "string"
+          },
+          "nameLatin": {
+            "type": "string"
+          },
+          "dateOfBirth": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "rootRecordId",
+          "nameKh",
+          "nameLatin",
+          "dateOfBirth"
+        ]
+      },
+      "FamilyChildDto": {
+        "type": "object",
+        "properties": {
+          "rootRecordId": {
+            "type": "string"
+          },
+          "nameKh": {
+            "type": "string"
+          },
+          "nameLatin": {
+            "type": "string"
+          },
+          "sex": {
+            "type": "string"
+          },
+          "dateOfBirth": {
+            "type": "string"
+          },
+          "lunarDateOfBirth": {
+            "type": "string"
+          },
+          "relationship": {
+            "type": "string"
+          },
+          "issuedAt": {
+            "type": "string"
+          },
+          "qrToken": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "rootRecordId",
+          "nameKh",
+          "nameLatin",
+          "sex",
+          "dateOfBirth",
+          "lunarDateOfBirth",
+          "relationship",
+          "issuedAt",
+          "qrToken"
+        ]
+      },
+      "FamilyDto": {
+        "type": "object",
+        "properties": {
+          "self": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SelfDto"
+              }
+            ]
+          },
+          "children": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FamilyChildDto"
+            }
+          }
+        },
+        "required": [
+          "self",
+          "children"
+        ]
+      },
+      "ConfirmedDto": {
+        "type": "object",
+        "properties": {
+          "registrationId": {
+            "type": "string"
+          },
+          "rootRecordId": {
+            "type": "string"
+          },
+          "qrToken": {
+            "type": "string"
+          },
+          "issuedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "registrationId",
+          "rootRecordId",
+          "qrToken",
+          "issuedAt"
+        ]
+      },
+      "CreateConsentRequestDto": {
+        "type": "object",
+        "properties": {
+          "purpose": {
+            "type": "string",
+            "example": "SCHOOL_ENROLLMENT"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "rootRecordId",
+                "nameKh",
+                "nameLatin",
+                "dateOfBirth",
+                "sex",
+                "lunarDateOfBirth",
+                "placeOfBirth",
+                "parents",
+                "parentNids",
+                "nationality"
+              ]
+            }
+          },
+          "subjectRootRecordId": {
+            "type": "string",
+            "example": "KH-120101-2020-000001"
+          }
+        },
+        "required": [
+          "purpose",
+          "fields",
+          "subjectRootRecordId"
+        ]
+      },
+      "ConsentRequestDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "requesterMember": {
+            "type": "string"
+          },
+          "purpose": {
+            "type": "string"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "subjectRootRecordId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "APPROVED",
+              "REJECTED"
+            ]
+          },
+          "approverRole": {
+            "type": "string",
+            "nullable": true
+          },
+          "approverRule": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "GUARDIAN",
+              "SUBJECT"
+            ]
+          },
+          "decidedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "requesterMember",
+          "purpose",
+          "fields",
+          "subjectRootRecordId",
+          "status",
+          "approverRole",
+          "approverRule",
+          "decidedAt",
+          "createdAt"
+        ]
+      },
+      "TokenDto": {
+        "type": "object",
+        "properties": {
+          "consentId": {
+            "type": "string"
+          },
+          "consentToken": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "consentId",
+          "consentToken",
+          "expiresAt"
+        ]
+      },
+      "ApproveResultDto": {
+        "type": "object",
+        "properties": {
+          "consentId": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string"
+          },
+          "approverRole": {
+            "type": "string"
+          },
+          "requesterMember": {
+            "type": "string"
+          },
+          "purpose": {
+            "type": "string"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "subjectRootRecordId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "consentId",
+          "expiresAt",
+          "approverRole",
+          "requesterMember",
+          "purpose",
+          "fields",
+          "subjectRootRecordId"
+        ]
+      },
+      "ConsentHistoryDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "requesterMember": {
+            "type": "string"
+          },
+          "purpose": {
+            "type": "string"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "subjectRootRecordId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "APPROVED",
+              "REJECTED"
+            ]
+          },
+          "approverRole": {
+            "type": "string",
+            "nullable": true
+          },
+          "approverRule": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "GUARDIAN",
+              "SUBJECT"
+            ]
+          },
+          "decidedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "approverName": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "requesterMember",
+          "purpose",
+          "fields",
+          "subjectRootRecordId",
+          "status",
+          "approverRole",
+          "approverRule",
+          "decidedAt",
+          "createdAt",
+          "approverName"
+        ]
+      },
+      "SchoolDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "nameKh": {
+            "type": "string"
+          },
+          "communeCode": {
+            "type": "string"
+          },
+          "level": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "nameKh",
+          "communeCode",
+          "level"
+        ]
+      },
+      "AccessRequestDtoIn": {
+        "type": "object",
+        "properties": {
+          "rootRecordId": {
+            "type": "string",
+            "example": "KH-171001-2011-000001"
+          }
+        },
+        "required": [
+          "rootRecordId"
+        ]
+      },
+      "PartialRecordDto": {
+        "type": "object",
+        "properties": {
+          "rootRecordId": {
+            "type": "string"
+          },
+          "nameKh": {
+            "type": "string"
+          },
+          "nameLatin": {
+            "type": "string"
+          },
+          "dateOfBirth": {
+            "type": "string",
+            "example": "2020-10-11"
+          },
+          "sex": {
+            "type": "string",
+            "enum": [
+              "M",
+              "F"
+            ]
+          },
+          "lunarDateOfBirth": {
+            "type": "string"
+          },
+          "placeOfBirth": {
+            "$ref": "#/components/schemas/PlaceOfBirthDto"
+          },
+          "parents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ParentNameDto"
+            }
+          },
+          "parentNids": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ParentNidDto"
+            }
+          },
+          "nationality": {
+            "type": "string"
+          }
+        }
+      },
+      "AccessRequestDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "schoolId": {
+            "type": "string"
+          },
+          "rootRecordId": {
+            "type": "string"
+          },
+          "consentRequestId": {
+            "type": "string",
+            "nullable": true
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "REQUESTED",
+              "READY",
+              "REJECTED",
+              "FAILED",
+              "DONE"
+            ]
+          },
+          "preview": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PartialRecordDto"
+              }
+            ]
+          },
+          "fieldsReceived": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "errorCode": {
+            "type": "string",
+            "nullable": true
+          },
+          "errorMessage": {
+            "type": "string",
+            "nullable": true
+          },
+          "studentId": {
+            "type": "string",
+            "nullable": true
+          },
+          "consentId": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "schoolId",
+          "rootRecordId",
+          "consentRequestId",
+          "status",
+          "preview",
+          "fieldsReceived",
+          "errorCode",
+          "errorMessage",
+          "studentId",
+          "consentId",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "EnrollDto": {
+        "type": "object",
+        "properties": {
+          "accessRequestId": {
+            "type": "string",
+            "description": "Preferred: an access request in status READY"
+          },
+          "schoolId": {
+            "type": "string",
+            "example": "S-PP-001"
+          },
+          "rootRecordId": {
+            "type": "string",
+            "example": "KH-120101-2020-000001"
+          },
+          "consentToken": {
+            "type": "string",
+            "description": "Legacy/API path: consent token collected by the school"
+          },
+          "grade": {
+            "type": "number",
+            "example": 1
+          },
+          "className": {
+            "type": "string",
+            "example": "1A"
+          }
+        }
+      },
+      "FieldChangeDto": {
+        "type": "object",
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "oldValue": {
+            "type": "object",
+            "nullable": true
+          },
+          "newValue": {
+            "type": "object",
+            "nullable": true
+          },
+          "correctionType": {
+            "type": "string"
+          },
+          "sourceEventId": {
+            "type": "string"
+          },
+          "at": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "field",
+          "oldValue",
+          "newValue",
+          "correctionType",
+          "sourceEventId"
+        ]
+      },
+      "StudentDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "schoolId": {
+            "type": "string"
+          },
+          "rootRecordId": {
+            "type": "string"
+          },
+          "nameKh": {
+            "type": "string"
+          },
+          "nameLatin": {
+            "type": "string"
+          },
+          "dateOfBirth": {
+            "type": "string"
+          },
+          "sex": {
+            "type": "string"
+          },
+          "parents": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            },
+            "nullable": true
+          },
+          "grade": {
+            "type": "number",
+            "nullable": true
+          },
+          "className": {
+            "type": "string",
+            "nullable": true
+          },
+          "consentId": {
+            "type": "string",
+            "nullable": true
+          },
+          "enrolledAt": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FieldChangeDto"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "schoolId",
+          "rootRecordId",
+          "nameKh",
+          "nameLatin",
+          "dateOfBirth",
+          "sex",
+          "parents",
+          "grade",
+          "className",
+          "consentId",
+          "enrolledAt",
+          "updatedAt",
+          "changes"
+        ]
+      },
+      "EnrollResultDto": {
+        "type": "object",
+        "properties": {
+          "student": {
+            "$ref": "#/components/schemas/StudentDto"
+          },
+          "fieldsReceived": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "gatewayRequestId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "student",
+          "fieldsReceived"
+        ]
+      },
+      "ProbeDto": {
+        "type": "object",
+        "properties": {
+          "attempted": {
+            "type": "string"
+          },
+          "status": {
+            "type": "number"
+          },
+          "body": {
+            "type": "object",
+            "nullable": true
+          }
+        },
+        "required": [
+          "attempted",
+          "status",
+          "body"
+        ]
+      },
+      "IdApplicationDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "rootRecordId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "example": "AWAITING_BIOMETRICS"
+          },
+          "prefilled": {
+            "$ref": "#/components/schemas/PartialRecordDto"
+          },
+          "changeLog": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FieldChangeDto"
+            }
+          },
+          "consentId": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "rootRecordId",
+          "status",
+          "prefilled",
+          "changeLog",
+          "consentId",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "GdiAccessRequestDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "rootRecordId": {
+            "type": "string"
+          },
+          "consentRequestId": {
+            "type": "string",
+            "nullable": true
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "REQUESTED",
+              "DONE",
+              "REJECTED",
+              "REJECTED_TOO_YOUNG",
+              "FAILED"
+            ]
+          },
+          "fieldsReceived": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "errorCode": {
+            "type": "string",
+            "nullable": true
+          },
+          "errorMessage": {
+            "type": "string",
+            "nullable": true
+          },
+          "consentId": {
+            "type": "string",
+            "nullable": true
+          },
+          "applicationId": {
+            "type": "string",
+            "nullable": true
+          },
+          "application": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/IdApplicationDto"
+              }
+            ]
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "rootRecordId",
+          "consentRequestId",
+          "status",
+          "fieldsReceived",
+          "errorCode",
+          "errorMessage",
+          "consentId",
+          "applicationId",
+          "application",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "IdApplicationDtoIn": {
+        "type": "object",
+        "properties": {
+          "rootRecordId": {
+            "type": "string",
+            "example": "KH-171001-2011-000001"
+          },
+          "consentToken": {
+            "type": "string",
+            "description": "Consent token collected by GDI (API path)"
+          }
+        },
+        "required": [
+          "rootRecordId",
+          "consentToken"
+        ]
+      },
+      "ApplyResultDto": {
+        "type": "object",
+        "properties": {
+          "application": {
+            "$ref": "#/components/schemas/IdApplicationDto"
+          },
+          "fieldsReceived": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "gatewayRequestId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "application",
+          "fieldsReceived"
+        ]
+      },
+      "PassportApplicationDto": {
+        "type": "object",
+        "properties": {
+          "rootRecordId": {
+            "type": "string"
+          },
+          "consentToken": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "rootRecordId",
+          "consentToken"
+        ]
+      },
+      "ResetResultDto": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "seedOutput": {
+            "type": "string"
+          },
+          "ms": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "ok",
+          "seedOutput",
+          "ms"
+        ]
+      }
+    }
+  }
+}

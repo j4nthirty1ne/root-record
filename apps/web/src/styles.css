@@ -1,0 +1,81 @@
+@import 'tailwindcss';
+@import '@fontsource/noto-sans-khmer/400.css';
+@import '@fontsource/noto-sans-khmer/600.css';
+@import '@fontsource/noto-sans-khmer/700.css';
+@import '@fontsource/kantumruy-pro/500.css';
+@import '@fontsource/kantumruy-pro/700.css';
+
+@theme {
+  --font-sans: 'Noto Sans Khmer', system-ui, 'Segoe UI', sans-serif;
+  --font-display: 'Kantumruy Pro', 'Noto Sans Khmer', system-ui, sans-serif;
+  --font-mono: ui-monospace, 'Cascadia Code', Consolas, monospace;
+}
+
+/* `inline` so each screen's --accent (set on its Shell) is used, not the :root value. */
+@theme inline {
+  --color-accent: var(--accent);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-ink: var(--accent-ink);
+}
+
+:root {
+  --accent: #334155;
+  --accent-soft: #f1f5f9;
+  --accent-ink: #ffffff;
+  color-scheme: light;
+}
+
+html,
+body {
+  margin: 0;
+  background: #f8fafc;
+  color: #0f172a;
+  font-family: var(--font-sans);
+  line-height: 1.7; /* Khmer needs ≥ 1.6 for stacked vowels/subscripts */
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3,
+.font-display {
+  font-family: var(--font-display);
+  line-height: 1.6;
+}
+
+/* Projector screens (/exchange, /presenter) use an 18px base. */
+.projector {
+  font-size: 18px;
+}
+
+.dark-surface {
+  background: #0b1120;
+  color: #e2e8f0;
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #fff;
+  }
+}
+
+@page {
+  size: A5 portrait;
+  margin: 8mm;
+}
+
+@keyframes rr-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 45%, transparent);
+  }
+  50% {
+    box-shadow: 0 0 0 8px color-mix(in srgb, var(--accent) 0%, transparent);
+  }
+}
+.rr-pulse {
+  animation: rr-pulse 1.4s ease-in-out 3;
+}

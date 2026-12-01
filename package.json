@@ -1,0 +1,47 @@
+{
+  "name": "root-record",
+  "private": true,
+  "packageManager": "pnpm@10.15.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "turbo run build",
+    "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
+    "keys:gen": "tsx scripts/gen-keys.ts",
+    "db:up": "docker compose up -d db",
+    "db:generate": "turbo run db:generate",
+    "db:reset": "tsx scripts/db-reset.ts",
+    "db:migrate": "tsx scripts/db-reset.ts --migrate-only",
+    "db:seed": "tsx scripts/db-reset.ts --seed-only",
+    "start:gateway": "node apps/gateway/dist/main.js",
+    "start:institutions": "node apps/institutions/dist/main.js",
+    "start": "tsx scripts/start-all.ts",
+    "demo": "tsx scripts/demo.ts",
+    "test:e2e": "jest -c tests/jest.config.js --runInBand",
+    "start:all": "tsx scripts/start-all.ts --web",
+    "web:dev": "pnpm --filter @rr/web dev",
+    "web:gen-api": "pnpm --filter @rr/web gen:api",
+    "rehearse": "pnpm --filter @rr/web rehearse"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.0",
+    "@rr/shared": "workspace:*",
+    "@types/jest": "^30.0.0",
+    "@types/node": "^24.0.0",
+    "@types/pg": "^8.15.0",
+    "@types/supertest": "^6.0.3",
+    "dotenv": "^17.2.0",
+    "eslint": "^9.39.0",
+    "jest": "^30.5.2",
+    "pg": "^8.16.0",
+    "supertest": "^7.1.0",
+    "ts-jest": "^29.4.15",
+    "tsx": "^4.20.0",
+    "turbo": "^2.11.13",
+    "typescript": "5.9.3",
+    "typescript-eslint": "^8.46.0"
+  }
+}

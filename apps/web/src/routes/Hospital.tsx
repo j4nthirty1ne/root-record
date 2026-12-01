@@ -1,0 +1,209 @@
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { CheckCircle2, Search, Send } from 'lucide-react';
+import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { call, inst, type I } from '../api/client';
+import { toastError } from '../lib/errors';
+import { localDateTimeInput } from '../lib/format';
+import { usePrefs } from '../lib/prefs';
+import { areaName, useAdminAreas } from '../lib/queries';
+import { useRemoteCommand } from '../lib/remote';
+import { useLiveInterval } from '../realtime/ExchangeProvider';
+import { Shell } from '../ui/Shell';
+import { Button, Card, Empty, Field, Input, Notice, Select, Spinner, StatusBadge } from '../ui/ui';
+
+export interface NoticeForm {
+  hospitalId: string;
+  motherNid: string;
+  fatherNid: string;
+  childSex: 'M' | 'F';
+  birthLocal: string;
+  birthWeightGrams: number;
+  proposedNameKh: string;
+  proposedNameLatin: string;
+}
+
+export const PRESETS: Record<'A' | 'B', Omit<NoticeForm, 'birthLocal'>> = {
+  A: { hospitalId: 'H-PP-001', motherNid: '100000001', fatherNid: '100000002', childSex: 'M', birthWeightGrams: 3250, proposedNameKh: 'កែវ សុវណ្ណ', proposedNameLatin: 'KEO SOVANN' },
+  B: { hospitalId: 'H-PP-001', motherNid: '100000003', fatherNid: '', childSex: 'F', birthWeightGrams: 2900, proposedNameKh: 'ចាន់ សុភា', proposedNameLatin: 'KHAN SOPHEA' },
+};
+
+const empty = (): NoticeForm => ({ ...PRESETS.A, motherNid: '', fatherNid: '', proposedNameKh: '', proposedNameLatin: '', birthLocal: localDateTimeInput(5) });
+
+function ParentLookup({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
+  const { t } = useTranslation();
+  const lookup = useMutation({
+    mutationFn: (nid: string) => call(inst.GET('/moh/parents/{nid}', { params: { path: { nid } } })),
+    onError: (e) => toastError(e),
+  });
+  return (
+    <Field label={label} hint={lookup.data && <span className="font-semibold text-emerald-700">{t('hospital.lookupOk', { name: `${lookup.data.nameKh} · ${lookup.data.nameLatin}` })}</span>}>
+      <div className="flex gap-2">
+        <Input value={value} onChange={(e) => onChange(e.target.value.replace(/\D/g, '').slice(0, 9))} inputMode="numeric" placeholder="100000001" className="font-mono" />
+        <Button type="button" variant="secondary" icon={<Search className="size-4" />} loading={lookup.isPending} disabled={value.length !== 9} onClick={() => lookup.mutate(value)}>
+          {t('hospital.lookup')}
+        </Button>
+      </div>
+    </Field>
+  );
+}
+
+export default function Hospital() {
+  const { t } = useTranslation();
+  const { prefs, time, n } = usePrefs();
+  const interval = useLiveInterval();
+  const [form, setForm] = useState<NoticeForm>(empty);
+  const set = (p: Partial<NoticeForm>) => setForm((f) => ({ ...f, ...p }));
+
+  const hospitals = useQuery({ queryKey: ['hospitals'], queryFn: () => call(inst.GET('/moh/hospitals')) });
+  const areas = useAdminAreas();
+  const recent = useQuery({ queryKey: ['live', 'moh-notifications'], queryFn: () => call(inst.GET('/moh/notifications')), refetchInterval: interval });
+  const hospital = hospitals.data?.find((h) => h.id === form.hospitalId);
+
+  const send = useMutation({
+    mutationFn: (f: NoticeForm) =>
+      call(
+        inst.POST('/moh/notifications', {
+          body: {
+            hospitalId: f.hospitalId,
+            motherNid: f.motherNid,
+            ...(f.fatherNid ? { fatherNid: f.fatherNid } : {}),
+            childSex: f.childSex,
+            birthDatetime: new Date(f.birthLocal).toISOString(),
+            placeCode: hospitals.data?.find((h) => h.id === f.hospitalId)?.placeCode ?? '',
+            birthWeightGrams: Number(f.birthWeightGrams),
+            proposedNameKh: f.proposedNameKh,
+            proposedNameLatin: f.proposedNameLatin,
+          },
+        }),
+      ),
+    onError: (e) => toastError(e),
+    onSuccess: () => void recent.refetch(),
+  });
+
+  // Presenter remote: fill a preset and submit through this very form.
+  useRemoteCommand<{ preset: 'A' | 'B' }>('hospital.sendPreset', async ({ preset }) => {
+    const f = { ...PRESETS[preset], birthLocal: localDateTimeInput(5) };
+    setForm(f);
+    const res = await send.mutateAsync(f);
+    return { registrationId: res.moiDraft?.registrationId ?? null, issues: res.moiDraft?.issues.length ?? 0 };
+  });
+
+  const result: I['CreateNotificationResultDto'] | undefined = send.data;
+  const valid = form.motherNid.length === 9 && form.proposedNameKh && form.proposedNameLatin && hospital;
+
+  return (
+    <Shell inst="hospital">
+      <div className="grid gap-4 lg:grid-cols-[1.3fr_1fr]">
+        <Card
+          title={t('hospital.title')}
+          actions={
+            <Select className="w-auto text-sm" value="" onChange={(e) => e.target.value && setForm({ ...PRESETS[e.target.value as 'A' | 'B'], birthLocal: localDateTimeInput(5) })} aria-label={t('hospital.presets')}>
+              <option value="">{t('hospital.presets')}</option>
+              <option value="A">{t('hospital.presetA')}</option>
+              <option value="B">{t('hospital.presetB')}</option>
+            </Select>
+          }
+        >
+          <p className="mb-4 text-sm text-slate-600">{t('hospital.subtitle')}</p>
+          <form
+            className="grid gap-4 sm:grid-cols-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (valid) send.mutate(form);
+            }}
+          >
+            <Field label={t('hospital.hospital')}>
+              {hospitals.isLoading ? (
+                <Spinner />
+              ) : (
+                <Select value={form.hospitalId} onChange={(e) => set({ hospitalId: e.target.value })}>
+                  {hospitals.data?.map((h) => (
+                    <option key={h.id} value={h.id}>
+                      {prefs.lang === 'km' ? h.nameKh : h.name}
+                    </option>
+                  ))}
+                </Select>
+              )}
+            </Field>
+            <Field label={t('hospital.place')} locked>
+              <Input readOnly value={hospital ? `${areaName(areas.data, hospital.placeCode, prefs.lang)} (${hospital.placeCode})` : ''} />
+            </Field>
+            <ParentLookup label={t('fields.motherNid')} value={form.motherNid} onChange={(v) => set({ motherNid: v })} />
+            <ParentLookup label={`${t('fields.fatherNid')} (optional)`} value={form.fatherNid} onChange={(v) => set({ fatherNid: v })} />
+            <Field label={t('hospital.childSex')}>
+              <div className="flex gap-2">
+                {(['M', 'F'] as const).map((s) => (
+                  <button
+                    type="button"
+                    key={s}
+                    onClick={() => set({ childSex: s })}
+                    className={`flex-1 rounded-lg border px-3 py-2 font-semibold ${form.childSex === s ? 'border-accent bg-accent-soft text-accent' : 'border-slate-300 bg-white'}`}
+                  >
+                    {t(`common.sex_${s}`)}
+                  </button>
+                ))}
+              </div>
+            </Field>
+            <Field label={t('hospital.birthTime')}>
+              <Input type="datetime-local" value={form.birthLocal} onChange={(e) => set({ birthLocal: e.target.value })} />
+            </Field>
+            <Field label={t('hospital.nameKh')}>
+              <Input value={form.proposedNameKh} onChange={(e) => set({ proposedNameKh: e.target.value })} lang="km" />
+            </Field>
+            <Field label={t('hospital.nameLatin')}>
+              <Input value={form.proposedNameLatin} onChange={(e) => set({ proposedNameLatin: e.target.value.toUpperCase() })} />
+            </Field>
+            <Field label={t('hospital.weight')}>
+              <Input type="number" min={300} max={7000} value={form.birthWeightGrams} onChange={(e) => set({ birthWeightGrams: Number(e.target.value) })} />
+            </Field>
+            <div className="flex items-end">
+              <Button type="submit" className="w-full" icon={<Send className="size-4" />} loading={send.isPending} disabled={!valid}>
+                {t('hospital.send')}
+              </Button>
+            </div>
+          </form>
+          {result && (
+            <div className="mt-4">
+              {result.moiDraft ? (
+                <Notice tone="success" title={t('hospital.sent')}>
+                  {t('hospital.draftCreated', { id: result.moiDraft.registrationId.slice(0, 8), n: n(result.moiDraft.issues.length) })}
+                </Notice>
+              ) : (
+                <Notice tone="error" title={t('status.MOI_UNREACHABLE')} />
+              )}
+            </div>
+          )}
+        </Card>
+
+        <Card title={t('hospital.recent')}>
+          {recent.isLoading ? (
+            <Spinner />
+          ) : !recent.data?.length ? (
+            <Empty />
+          ) : (
+            <ul className="divide-y divide-slate-100">
+              {recent.data.map((r) => (
+                <li key={r.id} className="flex items-center justify-between gap-2 py-2">
+                  <div>
+                    <div className="font-semibold">
+                      {r.proposedNameKh} <span className="text-slate-500">· {r.proposedNameLatin}</span>
+                    </div>
+                    <div className="text-xs text-slate-500">
+                      {time(r.createdAt)} · {t(`common.sex_${r.childSex}`)}
+                      {r.rootRecordId && <span className="ml-1 font-mono text-emerald-700">· {r.rootRecordId}</span>}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    {r.status === 'REGISTERED' && <CheckCircle2 className="size-4 text-emerald-600" />}
+                    <StatusBadge status={r.status} />
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+      </div>
+    </Shell>
+  );
+}

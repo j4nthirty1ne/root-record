@@ -1,0 +1,78 @@
+import {
+  addYears,
+  ageInYears,
+  canonicalRequest,
+  generateEd25519KeyPair,
+  levenshtein,
+  parseClientId,
+  pickFields,
+  signEd25519,
+  signJwt,
+  verifyEd25519,
+  verifyJwt,
+} from './index';
+
+describe('crypto', () => {
+  const keys = generateEd25519KeyPair();
+  const other = generateEd25519KeyPair();
+
+  it('signs and verifies Ed25519', () => {
+    const sig = signEd25519(keys.privateKey, 'hello');
+    expect(verifyEd25519(keys.publicKey, 'hello', sig)).toBe(true);
+    expect(verifyEd25519(keys.publicKey, 'hellO', sig)).toBe(false);
+    expect(verifyEd25519(other.publicKey, 'hello', sig)).toBe(false);
+  });
+
+  it('rejects non-canonical base64url signatures (padding-bit malleability)', () => {
+    const sig = signEd25519(keys.privateKey, 'hello');
+    const last = sig.slice(-1);
+    // 64-byte signature → last char carries 2 data bits + 4 padding bits; flipping a padding bit decodes to the same bytes
+    const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+    const sibling = alphabet[alphabet.indexOf(last) ^ 1]!;
+    expect(Buffer.from(sig.slice(0, -1) + sibling, 'base64url').equals(Buffer.from(sig, 'base64url'))).toBe(true);
+    expect(verifyEd25519(keys.publicKey, 'hello', sig.slice(0, -1) + sibling)).toBe(false);
+  });
+
+  it('canonical request changes with the body', () => {
+    const base = { method: 'get', path: '/x', requestId: 'r', timestamp: 't', client: 'c', body: '' };
+    expect(canonicalRequest(base)).not.toEqual(canonicalRequest({ ...base, body: '{}' }));
+  });
+
+  it('verifies JWT signature and expiry', () => {
+    const now = Math.floor(Date.now() / 1000);
+    const token = signJwt({ sub: 'x', exp: now + 60 }, keys.privateKey);
+    expect(verifyJwt(token, keys.publicKey)).toEqual({ ok: true, claims: { sub: 'x', exp: now + 60 } });
+    expect(verifyJwt(token, other.publicKey)).toEqual({ ok: false, reason: 'BAD_SIGNATURE' });
+    expect(verifyJwt(token, keys.publicKey, now + 61)).toEqual({ ok: false, reason: 'EXPIRED' });
+    const [h, , s] = token.split('.');
+    const forged = `${h}.${Buffer.from(JSON.stringify({ sub: 'y', exp: now + 60 })).toString('base64url')}.${s}`;
+    expect(verifyJwt(forged, keys.publicKey)).toEqual({ ok: false, reason: 'BAD_SIGNATURE' });
+  });
+});
+
+describe('helpers', () => {
+  it('computes ages on birthdays', () => {
+    expect(ageInYears('2011-11-25', '2026-11-25')).toBe(15);
+    expect(ageInYears('2011-11-26', '2026-11-25')).toBe(14);
+    expect(addYears('2024-02-29', -1)).toBe('2023-02-28');
+  });
+
+  it('levenshtein works on Latin and Khmer', () => {
+    expect(levenshtein('TEP CHANMONEY', 'TEP CHANMONY')).toBe(1);
+    expect(levenshtein('សុខ', 'សុខា')).toBe(1);
+  });
+
+  it('pickFields keeps only listed keys', () => {
+    expect(pickFields({ a: 1, b: 2, c: 3 }, ['a', 'c', 'z'])).toEqual({ a: 1, c: 3 });
+  });
+
+  it('parses X-Road client ids', () => {
+    expect(parseClientId('CAMBODIA/GOV/MOEYS/SIS')).toEqual({
+      instance: 'CAMBODIA',
+      memberClass: 'GOV',
+      member: 'MOEYS',
+      subsystem: 'SIS',
+    });
+    expect(parseClientId('CAMBODIA/GOV/MOEYS')).toBeNull();
+  });
+});

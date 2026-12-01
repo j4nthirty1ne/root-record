@@ -1,0 +1,54 @@
+import './styles.css';
+import './i18n';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { StrictMode, Suspense, lazy } from 'react';
+import { createRoot } from 'react-dom/client';
+import { RouterProvider, createBrowserRouter } from 'react-router';
+import { PrefsProvider } from './lib/prefs';
+import { ExchangeProvider } from './realtime/ExchangeProvider';
+import Home from './routes/Home';
+
+const Presenter = lazy(() => import('./routes/Presenter'));
+const Hospital = lazy(() => import('./routes/Hospital'));
+const Commune = lazy(() => import('./routes/Commune'));
+const Certificate = lazy(() => import('./routes/Certificate'));
+const Citizen = lazy(() => import('./routes/Citizen'));
+const School = lazy(() => import('./routes/School'));
+const IdOffice = lazy(() => import('./routes/IdOffice'));
+const Verify = lazy(() => import('./routes/Verify'));
+const Exchange = lazy(() => import('./routes/Exchange'));
+
+const queryClient = new QueryClient({
+  defaultOptions: {
+    // Backend may be slow during a demo: retry once, never crash, keep showing old data.
+    queries: { retry: 1, staleTime: 2_000, refetchOnWindowFocus: false },
+  },
+});
+
+const page = (el: React.ReactNode) => <Suspense fallback={<div className="p-8 text-slate-500">…</div>}>{el}</Suspense>;
+
+const router = createBrowserRouter([
+  { path: '/', element: <Home /> },
+  { path: '/presenter', element: page(<Presenter />) },
+  { path: '/hospital', element: page(<Hospital />) },
+  { path: '/commune', element: page(<Commune />) },
+  { path: '/commune/certificate/:rootRecordId', element: page(<Certificate />) },
+  { path: '/citizen', element: page(<Citizen />) },
+  { path: '/school', element: page(<School />) },
+  { path: '/id-office', element: page(<IdOffice />) },
+  { path: '/verify', element: page(<Verify />) },
+  { path: '/exchange', element: page(<Exchange />) },
+  { path: '*', element: <Home /> },
+]);
+
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <QueryClientProvider client={queryClient}>
+      <PrefsProvider>
+        <ExchangeProvider>
+          <RouterProvider router={router} />
+        </ExchangeProvider>
+      </PrefsProvider>
+    </QueryClientProvider>
+  </StrictMode>,
+);

@@ -1,0 +1,113 @@
+# Root Record — 3-minute demo script
+
+Everything runs **on the presenting laptop**: backends, database and frontend. No internet is needed. You drive the demo from **`/presenter`**. Each press of **→** (a clicker, **PageDown** or **Space** also work) runs the next step. The two panes switch to the right screens by themselves, and every screen updates live.
+
+Rehearsed end to end with a scripted browser (`pnpm rehearse`):
+- **Full run:** 22/22 steps passed, with no broken or slow steps.
+- **Short path (3-minute mode):** 15 presses, about **30 s of machine time**, which leaves about 2½ minutes for talking.
+- **Fallback:** with the live stream blocked, screens still updated by polling within about 3 s.
+
+Screenshots are in [docs/rehearsal/](docs/rehearsal/).
+
+---
+
+## T-15 min: setup checklist
+
+| # | Do | Check |
+|---|---|---|
+| 1 | Start Docker Desktop, then `pnpm db:up` | `docker ps` shows `root-record-db` |
+| 2 | `pnpm start:all` (gateway :4000, institutions :4100, web :5173) | three `[gateway] / [institutions] / [web]` log prefixes, no errors |
+| 3 | Open **http://127.0.0.1:5173/presenter** in Chrome, full screen (F11) | the header pill says **ផ្សាយផ្ទាល់ / Live** (green) |
+| 4 | Optional second screen: **http://127.0.0.1:5173/exchange**, full screen | counters visible |
+| 5 | Press **Reset demo** (red, top right) on the day itself | toast "Demo reset". Teen D must turn 15 *today*, and the reset re-seeds relative to today |
+| 6 | Leave **Short (3 min)** ✓ and **Auto-switch screens** ✓ ticked | optional steps are greyed out |
+| 7 | Language: Khmer by default. **EN** / **123** / **ចន្ទគតិ** in the header switch language, numerals and lunar date for all panes at once | — |
+| 8 | Silence notifications; disable sleep / screen saver | — |
+
+> Do not run any steps after the reset: the story starts from the seeded state. If you do a warm-up run, press **Reset demo** again.
+
+---
+
+## The script (≈ 3:00)
+
+L = left pane, R = right pane. They switch automatically when you press →.
+
+| Time | Press → | Screens (L \| R) | Say (one line) | Audience sees |
+|---|---|---|---|---|
+| 0:00 | — | Hospital \| Commune | “Today a Cambodian child needs paper copies of the birth certificate at every office. Root Record: register once at birth, reuse for life.” | Two separate systems, each with its own colours |
+| 0:12 | **A1** Hospital sends notice | Hospital \| Commune | “A boy is born at Calmette. The hospital notifies the commune through CamDX. His weight stays at the hospital.” | The notice appears in the commune inbox, pre-filled from the parents’ ID records, with the **lunar date computed** and **0 issues** |
+| 0:24 | **A2** Registrar sends to parents | Commune \| Mother’s phone | “One click sends it to the parents.” | Card arrives on the phone: *Confirm your baby’s birth registration* |
+| 0:32 | **A3** Mother confirms | Commune \| Mother’s phone | “The mother confirms, and the root record is issued.” | Commune shows **Registered** and `KH-120101-2026-000001` |
+| 0:40 | **A4** Certificate & QR check | Certificate \| Verify | “Anyone can check the QR: valid, which commune, which date. Nothing personal.” | A5 Khmer certificate on the left; **Valid certificate** on the right |
+| 0:52 | **B1** Notice with a name typo | Hospital \| Commune | “Mistakes are caught before anything is saved.” | Inline under the Latin name: *Latin name does not match the Khmer name* · `NAME_ROMANISATION_MISMATCH` |
+| 1:02 | **B2** Clerk types the wrong sex | Commune \| Exchange | “The hospital said female. Not saved, and the rule says why.” | Red field: *Sex does not match the hospital notice*, plus a toast |
+| 1:12 | **C1** School tries without consent | School \| Exchange | “Six years later, school. Without consent, CamDX refuses.” | **Red dot** bounces at the gateway; *No consent* counter goes up |
+| 1:22 | **C2** School requests access | School \| Mother’s phone | “The school asks for exactly five fields.” | Phone shows who is asking, the purpose, the exact field list and 15-minute validity |
+| 1:34 | **C4** Mother approves | School \| Mother’s phone | “One tap, and the school form fills itself. Read-only, no typing.” | School: *Filled from the root record via CamDX* with locked name, date of birth, sex and parents |
+| 1:46 | **D1** Fast-forward to 15 | ID office \| Father’s phone | “Fifteen years later.” | Full-screen “១៥ ឆ្នាំក្រោយមក…” |
+| 1:52 | **D2** ID office requests consent | ID office \| Father’s phone | “At 15 the young person decides. Even the father can’t approve.” | Father’s phone: 🔒 *Only PICH MAKARA can approve now (age 15)* |
+| 2:04 | **D4** Teen approves | ID office \| Teen’s phone | “Makara approves on his own phone.” | ID application pre-filled; **Awaiting photo & fingerprints** |
+| 2:16 | **E1** Setup: school + ID office | School (high school) \| ID office | “Chanmony’s Latin name was misspelt at birth. Her school and the ID office both have it.” | Both show `TEP CHANMONEY` |
+| 2:26 | **E2** Clerk corrects the spelling | Commune (corrections) \| School | “The commune fixes it once…” | Before/after diff; then the school shows the badge **Updated from root record** with `CHANMONEY → CHANMONY` |
+| 2:40 | **F1** A completely different name | Commune \| Exchange | “…but a new name is not a correction. That needs a court.” | Large red **Court order required** panel; red dot on the exchange |
+| 2:50 | — | (point at /exchange or the R pane) | “Every access is signed, minimised and audited. Families can see who used their data.” | Counters: requests, refused (no consent / under age / court order), corrections pushed |
+| 3:00 | end | | | |
+
+**If you have more time or get Q&A**, untick *Short (3 min)* and run the greyed steps:
+- **B3–B4:** fix and confirm.
+- **C3:** a stranger tries to approve.
+- **C5:** enrol in grade 1.
+- **D3:** the father tries to approve.
+- **D5:** a 6-year-old at the ID office gets nothing released.
+- **E3:** the ID office is updated too.
+
+Good things to show live:
+- **Click any row on /exchange.** It shows the **signed response headers** and the fields **stripped by minimisation**, e.g. the school read: 4 fields struck through.
+- **On a parent’s phone, open “Who used my data”** to see the child’s audit trail.
+- **Commune → Root records → Birth certificate → Print** produces the A5 certificate.
+
+---
+
+## Backup plan
+
+| Problem | What you see | Do this |
+|---|---|---|
+| **Wi-Fi down / no internet** | nothing | Nothing to do. Everything runs on `127.0.0.1`, fonts are bundled, and Supabase is not used. **Don’t use a Vercel URL** for the pitch. |
+| **Realtime / SSE drops** (e.g. a venue proxy kills long connections) | Header pill turns amber, **Polling** | Keep talking. Screens refresh by themselves every 3–4 s (rehearsed: ≈ 3 s). To make one update instantly, press **↻** in that pane’s header. |
+| **A pane looks stale or blank** | old content | **↻** in the pane header, or pick the same screen again in the pane’s drop-down (reloads it). |
+| **A step shows a red ✕** | red message in the step | Press the step again. Scenarios **C–F only need the seed data**. If anything is confused, **Reset demo** and start at the scenario’s first step (A2–A4 need A1, and B2 onward need B1). |
+| **A remote-controlled step doesn’t act in the pane** (A1, B1–B3, E2, F1 type into the hospital or commune pane) | pane didn’t change | Nothing to do. After 6 s the presenter does the same thing through the API and the pane updates live. |
+| **Camera doesn’t work** | — | All QR inputs **default to paste**: the 📷 button is optional. Paste a root record ID (cheat sheet below) into School / ID office, or the verify code into /verify. The code is in the `/verify?code=…` link under the certificate. |
+| **Backend crashed** | toasts “Cannot reach the server” | In the terminal: `Ctrl+C`, then `pnpm start:all` (≈ 5 s). Data is kept in Postgres. Press **Reset demo** if the story is out of order. |
+| **Database down** | errors everywhere | `pnpm db:up`, wait 5 s, then **Reset demo**. |
+| **Everything fails** | — | Show the recorded run instead: the screenshots in `docs/rehearsal/` (in step order) and the CLI demo output `docs/demo-output.txt` (54 checks). Or run `pnpm demo` in a terminal: it tells the whole story in text. |
+
+---
+
+## Cheat sheet
+
+**Keyboard:** **→** / **PageDown** / **Space** = next step. The scenario tabs **A–F** jump between scenarios. Each step’s ▶ re-runs that step.
+
+**Root record IDs.** These are built from the birth year, which the seed computes relative to the reset date. Confirm them under **Commune → Root records** on the day:
+
+| Who | ID (on 25 Nov 2026) | Story |
+|---|---|---|
+| C · HENG DALIN (6) | `KH-120101-2020-000001` | school enrolment |
+| D · PICH MAKARA (turns 15 on reset day) | `KH-171001-2011-000001` | first ID card |
+| E · TEP CHANMONEY → CHANMONY (16) | `KH-120202-2010-000001` | correction |
+
+**Demo accounts (CamDigiKey picker).** In the URL these are `/citizen?as=U-…`:
+
+| Account | Role |
+|---|---|
+| SOK CHANNARY | mother, A |
+| CHAN SREYMOM | mother, B |
+| LIM SOPHAL | mother, C |
+| SAM VEASNA | stranger |
+| PICH SAMBATH | father, D |
+| PICH MAKARA | teen, D (signs in by record ID) |
+| TEP CHANMONY | teen, E |
+
+**URLs:** `/presenter` · `/exchange` · `/hospital` · `/commune` · `/citizen` · `/school` · `/id-office` · `/verify`
+
+**Re-rehearse after any change:** `pnpm build && pnpm start:all`, then in another terminal `pnpm rehearse`. The rehearsal resets the data itself, so press **Reset demo** before presenting.

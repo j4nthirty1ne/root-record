@@ -1,0 +1,219 @@
+import { Body, Controller, Get, HttpCode, Injectable, Logger, Module, OnModuleDestroy, Param, Post, UseGuards } from '@nestjs/common';
+import { ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
+import { OBJ } from '../common/api-docs';
+import { ErrorCode, EventType, MemberCode, ServiceCode } from '@rr/shared';
+import { IsIn, IsInt, IsISO8601, IsNotEmpty, IsOptional, IsString, Matches, Max, Min } from 'class-validator';
+import { apiError } from '../common/api-error';
+import { GatewayEventDto } from '../common/event.dto';
+import { GatewayClient } from '../common/gateway-client';
+import { GatewayRequestGuard } from '../common/gateway-request.guard';
+import { pgAdapter } from '../common/prisma-adapter';
+import { PrismaClient } from './generated/prisma/client';
+
+@Injectable()
+export class MohPrisma extends PrismaClient implements OnModuleDestroy {
+  constructor() {
+    super({ adapter: pgAdapter() });
+  }
+  async onModuleDestroy(): Promise<void> {
+    await this.$disconnect();
+  }
+}
+
+export class CreateNotificationDto {
+  @ApiProperty({ example: 'H-PP-001' }) @IsString() @IsNotEmpty() hospitalId!: string;
+  @ApiProperty({ example: '100000001' }) @Matches(/^\d{9}$/) motherNid!: string;
+  @ApiPropertyOptional({ example: '100000002' }) @IsOptional() @Matches(/^\d{9}$/) fatherNid?: string;
+  @ApiProperty({ enum: ['M', 'F'] }) @IsIn(['M', 'F']) childSex!: 'M' | 'F';
+  @ApiProperty({ example: '2026-11-25T01:30:00.000Z' }) @IsISO8601() birthDatetime!: string;
+  @ApiProperty({ example: '120202', description: 'Commune code of the place of birth' }) @Matches(/^\d{6}$/) placeCode!: string;
+  @ApiProperty({ example: 3200 }) @IsInt() @Min(300) @Max(7000) birthWeightGrams!: number;
+  @ApiProperty({ example: 'កែវ សុវណ្ណ' }) @IsString() @IsNotEmpty() proposedNameKh!: string;
+  @ApiProperty({ example: 'KEO SOVANN' }) @IsString() @IsNotEmpty() proposedNameLatin!: string;
+}
+
+export class HospitalDto {
+  @ApiProperty() id!: string;
+  @ApiProperty() name!: string;
+  @ApiProperty() nameKh!: string;
+  @ApiProperty() placeCode!: string;
+}
+
+export class NotificationDto {
+  @ApiProperty() id!: string;
+  @ApiProperty() hospitalId!: string;
+  @ApiProperty() motherNid!: string;
+  @ApiProperty({ type: String, nullable: true }) fatherNid!: string | null;
+  @ApiProperty() childSex!: string;
+  @ApiProperty({ type: String, format: 'date-time' }) birthAt!: string;
+  @ApiProperty() placeCode!: string;
+  @ApiProperty() birthWeightGrams!: number;
+  @ApiProperty() proposedNameKh!: string;
+  @ApiProperty() proposedNameLatin!: string;
+  @ApiProperty({ enum: ['RECEIVED', 'SENT_TO_MOI', 'MOI_UNREACHABLE', 'REGISTERED'] }) status!: string;
+  @ApiProperty({ type: String, nullable: true }) moiRegistrationId!: string | null;
+  @ApiProperty({ type: String, nullable: true }) rootRecordId!: string | null;
+  @ApiProperty({ type: String, nullable: true }) lastError!: string | null;
+  @ApiProperty({ type: String, format: 'date-time' }) createdAt!: string;
+}
+
+/** What MOI answered (MOH keeps its own minimal view of it). */
+export class MoiDraftAnswerDto {
+  @ApiProperty() registrationId!: string;
+  @ApiProperty() status!: string;
+  @ApiProperty({ type: 'array', items: OBJ }) issues!: Record<string, unknown>[];
+}
+
+export class CreateNotificationResultDto {
+  @ApiProperty({ type: NotificationDto }) notification!: NotificationDto;
+  @ApiProperty({ type: MoiDraftAnswerDto, nullable: true }) moiDraft!: MoiDraftAnswerDto | null;
+  @ApiPropertyOptional() gatewayRequestId?: string;
+}
+
+export class ParentLookupDto {
+  @ApiProperty() nid!: string;
+  @ApiProperty() nameKh!: string;
+  @ApiProperty() nameLatin!: string;
+}
+
+@Injectable()
+export class MohService {
+  private readonly log = new Logger('MOH');
+  private readonly gateway = new GatewayClient(MemberCode.MOH);
+
+  constructor(private readonly db: MohPrisma) {}
+
+  hospitals() {
+    return this.db.hospital.findMany({ orderBy: { id: 'asc' } });
+  }
+
+  async create(dto: CreateNotificationDto) {
+    const hospital = await this.db.hospital.findUnique({ where: { id: dto.hospitalId } });
+    if (!hospital) throw apiError(404, ErrorCode.NOT_FOUND, `Unknown hospital ${dto.hospitalId}`);
+    const n = await this.db.birthNotification.create({
+      data: {
+        hospitalId: dto.hospitalId,
+        motherNid: dto.motherNid,
+        fatherNid: dto.fatherNid ?? null,
+        childSex: dto.childSex,
+        birthAt: new Date(dto.birthDatetime),
+        placeCode: dto.placeCode,
+        birthWeightGrams: dto.birthWeightGrams,
+        proposedNameKh: dto.proposedNameKh,
+        proposedNameLatin: dto.proposedNameLatin,
+      },
+    });
+
+    // Notify the commune through CamDX. Birth weight (clinical) is deliberately NOT sent.
+    try {
+      const res = await this.gateway.call<{ registrationId: string; issues: unknown[] }>({
+        method: 'POST',
+        member: MemberCode.MOI,
+        service: ServiceCode.createDraft,
+        body: {
+          notificationId: n.id,
+          hospitalId: n.hospitalId,
+          motherNid: n.motherNid,
+          ...(n.fatherNid ? { fatherNid: n.fatherNid } : {}),
+          childSex: n.childSex,
+          birthAt: n.birthAt.toISOString(),
+          placeCode: n.placeCode,
+          proposedNameKh: n.proposedNameKh,
+          proposedNameLatin: n.proposedNameLatin,
+        },
+      });
+      const updated = await this.db.birthNotification.update({
+        where: { id: n.id },
+        data: { status: 'SENT_TO_MOI', moiRegistrationId: res.body.registrationId },
+      });
+      return { notification: updated, moiDraft: res.body, gatewayRequestId: res.requestId };
+    } catch (err) {
+      this.log.warn(`MOI draft creation failed: ${String(err)}`);
+      const updated = await this.db.birthNotification.update({
+        where: { id: n.id },
+        data: { status: 'MOI_UNREACHABLE', lastError: String(err).slice(0, 300) },
+      });
+      return { notification: updated, moiDraft: null };
+    }
+  }
+
+  list() {
+    return this.db.birthNotification.findMany({ orderBy: { createdAt: 'desc' }, take: 30 });
+  }
+
+  /** Look up a parent in the national ID register through CamDX (names only — ACL-filtered). */
+  async lookupParent(nid: string) {
+    const res = await this.gateway.call<ParentLookupDto>({ method: 'GET', member: MemberCode.MOI, service: ServiceCode.lookupParent, path: nid });
+    return res.body;
+  }
+
+  async get(id: string) {
+    const n = await this.db.birthNotification.findUnique({ where: { id } });
+    if (!n) throw apiError(404, ErrorCode.NOT_FOUND, `Notification ${id} not found`);
+    return n;
+  }
+
+  /** record.created: link the notification to the new root record. */
+  async onEvent(ev: GatewayEventDto) {
+    if (ev.eventType !== EventType.RecordCreated) return { ignored: true };
+    const ref = ev.data['notificationRef'];
+    if (typeof ref !== 'string') return { ignored: true };
+    const res = await this.db.birthNotification.updateMany({
+      where: { id: ref },
+      data: { status: 'REGISTERED', rootRecordId: ev.subjectRootRecordId },
+    });
+    return { updated: res.count };
+  }
+}
+
+@ApiTags('moh')
+@Controller('moh')
+export class MohController {
+  constructor(private readonly moh: MohService) {}
+
+  @Get('hospitals')
+  @ApiOperation({ summary: 'Hospitals' })
+  @ApiOkResponse({ type: [HospitalDto] })
+  hospitals() {
+    return this.moh.hospitals();
+  }
+
+  @Get('notifications')
+  @ApiOperation({ summary: 'Recent birth notifications sent by this hospital system' })
+  @ApiOkResponse({ type: [NotificationDto] })
+  list() {
+    return this.moh.list();
+  }
+
+  @Get('parents/:nid')
+  @ApiOperation({ summary: 'Mother/father NID lookup via CamDX (MOI lookupParent, names only)' })
+  @ApiOkResponse({ type: ParentLookupDto })
+  lookup(@Param('nid') nid: string) {
+    return this.moh.lookupParent(nid);
+  }
+
+  @Post('notifications')
+  @ApiOperation({ summary: 'Hospital birth notification → creates a MOI draft registration via the gateway' })
+  @ApiCreatedResponse({ type: CreateNotificationResultDto })
+  create(@Body() dto: CreateNotificationDto) {
+    return this.moh.create(dto);
+  }
+
+  @Get('notifications/:id')
+  @ApiOperation({ summary: 'Get a birth notification' })
+  @ApiOkResponse({ type: NotificationDto })
+  get(@Param('id') id: string) {
+    return this.moh.get(id);
+  }
+
+  @Post('events')
+  @HttpCode(200)
+  @UseGuards(GatewayRequestGuard)
+  @ApiOperation({ summary: '[gateway only] Event delivery (record.created)' })
+  onEvent(@Body() ev: GatewayEventDto) {
+    return this.moh.onEvent(ev);
+  }
+}
+
+@Module({ controllers: [MohController], providers: [MohPrisma, MohService] })
+export class MohModule {}
