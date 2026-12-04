@@ -4,12 +4,17 @@ import {
   CorrectionType,
   ErrorCode,
   EventType,
+  GuardianRef,
   GuardiansView,
   MemberCode,
-  ParentName,
-  ParentNid,
+  ParentRecord,
+  Place,
+  RegistrationAwaitingParentData,
+  Residence,
   RootRecordView,
   dateOnly,
+  fullNameEn,
+  fullNameKh,
   isIsoDate,
   normaliseKhmerName,
   normaliseLatinName,
@@ -23,13 +28,13 @@ import { apiError } from '../common/api-error';
 import { instConfig } from '../common/config';
 import { GatewayClient } from '../common/gateway-client';
 import { assessCorrection } from './corrections';
-import { CorrectionDto, CreateDraftDto, UpdateDraftDto } from './dto';
-import type { AdminArea, Prisma, Registration, RootRecord } from './generated/prisma/client';
+import { CorrectionDto, CreateDraftDto, ParentPatchDto, UpdateDraftDto } from './dto';
+import { Prisma, type AdminArea, type NationalIdCitizen, type Registration, type RootRecord } from './generated/prisma/client';
 import { computeLunarDate } from './lunar';
 import { MoiPrisma } from './moi-prisma.service';
 import { signQr, verifyQr } from './qr';
-import { allocateRootRecordId } from './root-record-id';
-import { DraftFields, ValidationIssue, hasErrors, validateDraft } from './validation';
+import { allocateCertificateNo, allocateRootRecordId } from './root-record-id';
+import { CitizenRef, DraftFields, ValidationIssue, hasErrors, validateDraft } from './validation';
 
 const json = (v: unknown) => v as Prisma.InputJsonValue;
 
@@ -62,70 +67,163 @@ export class MoiService {
     return commune && district && province ? { province, district, commune } : null;
   }
 
+  // ── places and parents ──────────────────────────────────────────────────
+  /** Place names (Khmer) for a commune code from the admin-area list + a village. */
+  private async place(communeCode: string, village: string): Promise<Place> {
+    const c = await this.chain(communeCode);
+    return { village, commune: c?.commune.nameKh ?? '', district: c?.district.nameKh ?? '', province: c?.province.nameKh ?? '', country: 'កម្ពុជា' };
+  }
+
+  private async residence(f: Pick<DraftFields, 'communeCode' | 'residenceVillage'>): Promise<Residence> {
+    const { country: _country, ...rest } = await this.place(f.communeCode, f.residenceVillage);
+    return rest;
+  }
+
+  private parentFromRegister(c: NationalIdCitizen): ParentRecord {
+    return {
+      lastNameKh: c.lastNameKh,
+      firstNameKh: c.firstNameKh,
+      lastNameEn: c.lastNameEn,
+      firstNameEn: c.firstNameEn,
+      nationality: c.nationality,
+      dob: dateOnly(c.dob),
+      placeOfBirth: { village: c.pobVillage, commune: c.pobCommune, district: c.pobDistrict, province: c.pobProvince, country: c.pobCountry },
+      idNumber: c.nid,
+    };
+  }
+
+  /** A parent known only by an ID number that is not in the register: validation will flag it. */
+  private unknownParent(idNumber: string | null): ParentRecord {
+    return {
+      lastNameKh: '',
+      firstNameKh: '',
+      lastNameEn: '',
+      firstNameEn: '',
+      nationality: 'KHM',
+      dob: '',
+      placeOfBirth: { village: '', commune: '', district: '', province: '', country: '' },
+      idNumber,
+    };
+  }
+
+  private async parentById(idNumber: string): Promise<ParentRecord> {
+    const c = await this.db.nationalIdCitizen.findUnique({ where: { nid: idNumber } });
+    return c ? this.parentFromRegister(c) : this.unknownParent(idNumber);
+  }
+
+  /** Merge a clerk's patch into a parent; a new ID number re-fills the parent from the register first. */
+  private async patchParent(current: ParentRecord | null, patch: ParentPatchDto | undefined): Promise<ParentRecord | null> {
+    if (!patch) return current;
+    let base = current ?? this.unknownParent(null);
+    if (patch.idNumber && patch.idNumber !== current?.idNumber) base = await this.parentById(patch.idNumber);
+    const { placeOfBirth, idNumber: _id, ...rest } = patch;
+    const defined = Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined));
+    const pob = placeOfBirth ? Object.fromEntries(Object.entries(placeOfBirth).filter(([, v]) => v !== undefined)) : {};
+    return { ...base, ...defined, placeOfBirth: { ...base.placeOfBirth, ...pob } };
+  }
+
+  private citizenRef(c: NationalIdCitizen | null): CitizenRef | null {
+    return c
+      ? { nid: c.nid, lastNameKh: c.lastNameKh, firstNameKh: c.firstNameKh, lastNameEn: c.lastNameEn, firstNameEn: c.firstNameEn, dob: dateOnly(c.dob), gender: c.gender }
+      : null;
+  }
+
   // ── validation ──────────────────────────────────────────────────────────
   private async validate(
     f: DraftFields,
-    opts: { notification: { sex: string; birthDate: string; placeCode: string } | null; hospitalId: string | null; excludeRegistrationId?: string },
+    opts: { notification: { gender: string; birthDate: string; placeCode: string } | null; hospitalId: string | null; excludeRegistrationId?: string },
   ): Promise<ValidationIssue[]> {
+    const motherId = f.mother?.idNumber ?? null;
+    const fatherId = f.father?.idNumber ?? null;
     const [mother, father, hospital, same] = await Promise.all([
-      this.db.nationalIdCitizen.findUnique({ where: { nid: f.motherNid } }),
-      f.fatherNid ? this.db.nationalIdCitizen.findUnique({ where: { nid: f.fatherNid } }) : null,
+      motherId ? this.db.nationalIdCitizen.findUnique({ where: { nid: motherId } }) : null,
+      fatherId ? this.db.nationalIdCitizen.findUnique({ where: { nid: fatherId } }) : null,
       opts.hospitalId ? this.db.hospitalLocation.findUnique({ where: { hospitalId: opts.hospitalId } }) : null,
-      isIsoDate(f.dateOfBirth)
+      motherId && isIsoDate(f.dob)
         ? this.db.registration.findMany({
             where: {
-              motherNid: f.motherNid,
-              dateOfBirth: parseDateOnly(f.dateOfBirth),
+              motherIdNumber: motherId,
+              dob: parseDateOnly(f.dob),
               ...(opts.excludeRegistrationId ? { id: { not: opts.excludeRegistrationId } } : {}),
             },
           })
         : [],
     ]);
-    const cit = (c: typeof mother) => (c ? { nid: c.nid, dateOfBirth: dateOnly(c.dateOfBirth), sex: c.sex } : null);
     return validateDraft(f, {
       today: todayIct(),
       notification: opts.notification,
       hospitalCommuneCode: hospital?.communeCode ?? null,
       areas: await this.areas(),
-      mother: cit(mother),
-      father: cit(father),
-      sameMotherSameDob: same.map((r) => ({ ref: r.rootRecordId ?? `draft ${r.id}`, nameKh: r.nameKh, nameLatin: r.nameLatin })),
-      expectedLunar: isIsoDate(f.dateOfBirth) ? computeLunarDate(f.dateOfBirth) : f.lunarDateOfBirth,
+      mother: this.citizenRef(mother),
+      father: this.citizenRef(father),
+      sameMotherSameDob: same.map((r) => ({ ref: r.rootRecordId ?? `draft ${r.id}`, nameKh: fullNameKh(r), nameEn: fullNameEn(r) })),
+      expectedLunar: isIsoDate(f.dob) ? computeLunarDate(f.dob) : null,
     });
   }
 
   private regFields(r: Registration | RootRecord): DraftFields {
     return {
-      nameKh: r.nameKh,
-      nameLatin: r.nameLatin,
-      sex: r.sex,
-      dateOfBirth: dateOnly(r.dateOfBirth),
-      lunarDateOfBirth: r.lunarDateOfBirth,
+      lastNameKh: r.lastNameKh,
+      firstNameKh: r.firstNameKh,
+      lastNameEn: r.lastNameEn,
+      firstNameEn: r.firstNameEn,
+      gender: r.gender,
+      dob: dateOnly(r.dob),
+      lunarDob: r.lunarDob,
+      nationality: r.nationality,
+      placeOfBirthCode: r.placeOfBirthCode,
+      pobVillage: r.pobVillage,
       provinceCode: r.provinceCode,
       districtCode: r.districtCode,
       communeCode: r.communeCode,
-      placeOfBirthCode: r.placeOfBirthCode,
-      motherNid: r.motherNid,
-      fatherNid: r.fatherNid,
+      residenceVillage: r.residenceVillage,
+      mother: r.mother as unknown as ParentRecord,
+      father: (r.father as unknown as ParentRecord | null) ?? null,
+    };
+  }
+
+  /** DraftFields → columns shared by registration and root_record. */
+  private toDb(f: DraftFields) {
+    return {
+      lastNameKh: f.lastNameKh,
+      firstNameKh: f.firstNameKh,
+      lastNameEn: f.lastNameEn,
+      firstNameEn: f.firstNameEn,
+      gender: f.gender,
+      dob: parseDateOnly(f.dob),
+      lunarDob: f.lunarDob,
+      nationality: f.nationality,
+      placeOfBirthCode: f.placeOfBirthCode,
+      pobVillage: f.pobVillage,
+      provinceCode: f.provinceCode,
+      districtCode: f.districtCode,
+      communeCode: f.communeCode,
+      residenceVillage: f.residenceVillage,
+      mother: json(f.mother),
+      father: f.father ? json(f.father) : Prisma.DbNull,
+      motherIdNumber: f.mother?.idNumber ?? null,
+      fatherIdNumber: f.father?.idNumber ?? null,
     };
   }
 
   private notificationOf(r: Registration) {
-    return r.notifiedSex && r.notifiedBirthAt && r.notifiedPlaceCode
-      ? { sex: r.notifiedSex, birthDate: toIctDateString(r.notifiedBirthAt), placeCode: r.notifiedPlaceCode }
+    return r.notifiedGender && r.notifiedBirthAt && r.notifiedPlaceCode
+      ? { gender: r.notifiedGender, birthDate: toIctDateString(r.notifiedBirthAt), placeCode: r.notifiedPlaceCode }
       : null;
   }
 
-  private present(r: Registration) {
+  private async present(r: Registration) {
+    const fields = this.regFields(r);
     return {
       registrationId: r.id,
       status: r.status,
       notificationRef: r.notificationRef,
-      hospitalId: r.hospitalId,
-      fields: this.regFields(r),
+      fields,
+      placeOfBirth: await this.place(fields.placeOfBirthCode, fields.pobVillage),
+      residenceAtBirth: await this.residence(fields),
       notified: this.notificationOf(r),
       issues: r.issues as unknown as ValidationIssue[],
-      rootRecordId: r.rootRecordId,
+      kidc: r.rootRecordId,
       createdAt: r.createdAt.toISOString(),
       updatedAt: r.updatedAt.toISOString(),
     };
@@ -138,7 +236,7 @@ export class MoiService {
       orderBy: { createdAt: 'desc' },
       take: 50,
     });
-    return rows.map((r) => this.present(r));
+    return Promise.all(rows.map((r) => this.present(r)));
   }
 
   /** Clerk is done: ask the parents (through CamDigiKey) to confirm. */
@@ -149,15 +247,22 @@ export class MoiService {
     const fields = this.regFields(reg);
     const issues = await this.validate(fields, { notification: this.notificationOf(reg), hospitalId: reg.hospitalId, excludeRegistrationId: id });
     if (hasErrors(issues)) throw apiError(422, ErrorCode.VALIDATION_FAILED, 'Fix the errors before sending to the parents', { issues });
-    const hospital = reg.hospitalId ? await this.db.hospitalLocation.findUnique({ where: { hospitalId: reg.hospitalId } }) : null;
     const saved = await this.db.registration.update({ where: { id }, data: { status: 'AWAITING_PARENT', issues: json(issues) } });
-    await this.publishSafe(EventType.RegistrationAwaitingParent, null, {
+    const data: RegistrationAwaitingParentData = {
       registrationId: id,
-      parentNids: [reg.motherNid, ...(reg.fatherNid ? [reg.fatherNid] : [])],
-      child: { nameKh: reg.nameKh, nameLatin: reg.nameLatin, sex: reg.sex, dateOfBirth: fields.dateOfBirth },
-      hospitalName: hospital?.name ?? null,
+      parentIdNumbers: [reg.motherIdNumber, reg.fatherIdNumber].filter((x): x is string => !!x),
+      child: {
+        lastNameKh: fields.lastNameKh,
+        firstNameKh: fields.firstNameKh,
+        lastNameEn: fields.lastNameEn,
+        firstNameEn: fields.firstNameEn,
+        gender: fields.gender,
+        dob: fields.dob,
+      },
+      placeOfBirth: await this.place(fields.placeOfBirthCode, fields.pobVillage),
       communeCode: reg.communeCode,
-    });
+    };
+    await this.publishSafe(EventType.RegistrationAwaitingParent, null, data);
     return this.present(saved);
   }
 
@@ -174,33 +279,35 @@ export class MoiService {
   async citizenSummary(nid: string) {
     const c = await this.db.nationalIdCitizen.findUnique({ where: { nid } });
     if (!c) throw apiError(404, ErrorCode.NOT_FOUND, `NID ${nid} not found in the national ID register`);
-    return { nid: c.nid, nameKh: c.nameKh, nameLatin: c.nameLatin };
+    return { nid: c.nid, lastNameKh: c.lastNameKh, firstNameKh: c.firstNameKh, lastNameEn: c.lastNameEn, firstNameEn: c.firstNameEn };
   }
 
   /** The children of a parent, for the CamDigiKey family view. */
   async children(parentNid: string) {
     const recs = await this.db.rootRecord.findMany({
-      where: { status: 'ACTIVE', OR: [{ motherNid: parentNid }, { fatherNid: parentNid }] },
-      orderBy: { dateOfBirth: 'asc' },
+      where: { status: 'ACTIVE', OR: [{ motherIdNumber: parentNid }, { fatherIdNumber: parentNid }] },
+      orderBy: { dob: 'asc' },
     });
     return {
       parentNid,
       children: recs.map((r) => ({
-        rootRecordId: r.rootRecordId,
-        nameKh: r.nameKh,
-        nameLatin: r.nameLatin,
-        sex: r.sex,
-        dateOfBirth: dateOnly(r.dateOfBirth),
-        lunarDateOfBirth: r.lunarDateOfBirth,
-        relationship: r.motherNid === parentNid ? 'MOTHER' : 'FATHER',
-        issuedAt: r.issuedAt.toISOString(),
+        kidc: r.rootRecordId,
+        lastNameKh: r.lastNameKh,
+        firstNameKh: r.firstNameKh,
+        lastNameEn: r.lastNameEn,
+        firstNameEn: r.firstNameEn,
+        gender: r.gender,
+        dob: dateOnly(r.dob),
+        lunarDob: r.lunarDob,
+        relationship: r.motherIdNumber === parentNid ? 'MOTHER' : 'FATHER',
+        registeredAt: r.registeredAt.toISOString(),
         qrToken: this.qrFor(r),
       })),
     };
   }
 
   private qrFor(r: RootRecord): string {
-    return signQr({ q: r.qrTokenId, c: r.communeCode, d: todayIct(r.issuedAt), v: 1 });
+    return signQr({ q: r.qrTokenId, c: r.communeCode, d: todayIct(r.registeredAt), v: 1 });
   }
 
   // ── clerk console ───────────────────────────────────────────────────────
@@ -210,9 +317,11 @@ export class MoiService {
       where: term
         ? {
             OR: [
-              { rootRecordId: { contains: term, mode: 'insensitive' } },
-              { nameLatin: { contains: term, mode: 'insensitive' } },
-              { nameKh: { contains: term } },
+              { rootRecordId: { contains: term } },
+              { lastNameEn: { contains: term, mode: 'insensitive' } },
+              { firstNameEn: { contains: term, mode: 'insensitive' } },
+              { lastNameKh: { contains: term } },
+              { firstNameKh: { contains: term } },
             ],
           }
         : {},
@@ -220,44 +329,42 @@ export class MoiService {
       take: 50,
     });
     return recs.map((r) => ({
-      rootRecordId: r.rootRecordId,
-      nameKh: r.nameKh,
-      nameLatin: r.nameLatin,
-      sex: r.sex,
-      dateOfBirth: dateOnly(r.dateOfBirth),
+      kidc: r.rootRecordId,
+      lastNameKh: r.lastNameKh,
+      firstNameKh: r.firstNameKh,
+      lastNameEn: r.lastNameEn,
+      firstNameEn: r.firstNameEn,
+      gender: r.gender,
+      dob: dateOnly(r.dob),
       status: r.status,
       version: r.version,
       updatedAt: r.updatedAt.toISOString(),
     }));
   }
 
-  async clerkRecord(rootRecordId: string) {
-    const rec = await this.db.rootRecord.findUnique({ where: { rootRecordId } });
-    if (!rec) throw apiError(404, ErrorCode.NOT_FOUND, `Root record ${rootRecordId} not found`);
+  async clerkRecord(kidc: string) {
+    const rec = await this.db.rootRecord.findUnique({ where: { rootRecordId: kidc } });
+    if (!rec) throw apiError(404, ErrorCode.NOT_FOUND, `Root record ${kidc} not found`);
     return { record: await this.view(rec), version: rec.version, status: rec.status, internal: this.regFields(rec) };
   }
 
-  /** Data for the printable A5 certificate, incl. the signed QR (Ed25519 is deterministic → same token). */
-  async certificate(rootRecordId: string) {
-    const rec = await this.activeRecord(rootRecordId);
-    const areas = await this.areas();
-    const commune = areas.get(rec.communeCode);
-    const district = commune?.parentCode ? areas.get(commune.parentCode) : undefined;
-    const province = district?.parentCode ? areas.get(district.parentCode) : undefined;
+  /** Data for the printable certificate copy, incl. the signed QR (Ed25519 is deterministic → same token). */
+  async certificate(kidc: string) {
+    const rec = await this.activeRecord(kidc);
+    const c = await this.chain(rec.communeCode);
     const qrToken = this.qrFor(rec);
     return {
       record: await this.view(rec),
       version: rec.version,
-      issuedAt: rec.issuedAt.toISOString(),
-      issueDate: todayIct(rec.issuedAt),
+      issueDate: todayIct(rec.registeredAt),
       issuingCommune: {
         code: rec.communeCode,
-        nameKh: commune?.nameKh ?? '',
-        nameEn: commune?.nameEn ?? '',
-        districtKh: district?.nameKh ?? '',
-        districtEn: district?.nameEn ?? '',
-        provinceKh: province?.nameKh ?? '',
-        provinceEn: province?.nameEn ?? '',
+        nameKh: c?.commune.nameKh ?? '',
+        nameEn: c?.commune.nameEn ?? '',
+        districtKh: c?.district.nameKh ?? '',
+        districtEn: c?.district.nameEn ?? '',
+        provinceKh: c?.province.nameKh ?? '',
+        provinceEn: c?.province.nameEn ?? '',
       },
       qrToken,
       verifyUrl: `${instConfig.institutionsUrl()}/moi/verify/${qrToken}`,
@@ -269,35 +376,43 @@ export class MoiService {
     const existing = await this.db.registration.findUnique({ where: { notificationRef: dto.notificationId } });
     if (existing) return this.present(existing);
 
-    const mother = await this.db.nationalIdCitizen.findUnique({ where: { nid: dto.motherNid } });
+    const [motherRow, father] = await Promise.all([
+      this.db.nationalIdCitizen.findUnique({ where: { nid: dto.motherIdNumber } }),
+      dto.fatherIdNumber ? this.parentById(dto.fatherIdNumber) : Promise.resolve(null),
+    ]);
     const dob = toIctDateString(dto.birthAt);
-    const regCommune = mother?.communeCode ?? dto.placeCode;
+    // Residence at birth = the mother's registered residence (else the place of birth).
+    const regCommune = motherRow?.communeCode ?? dto.placeCode;
     const chain = await this.chain(regCommune);
     const fields: DraftFields = {
-      nameKh: normaliseKhmerName(dto.proposedNameKh),
-      nameLatin: normaliseLatinName(dto.proposedNameLatin),
-      sex: dto.childSex,
-      dateOfBirth: dob,
-      lunarDateOfBirth: computeLunarDate(dob),
+      lastNameKh: normaliseKhmerName(dto.lastNameKh),
+      firstNameKh: normaliseKhmerName(dto.firstNameKh),
+      lastNameEn: normaliseLatinName(dto.lastNameEn),
+      firstNameEn: normaliseLatinName(dto.firstNameEn),
+      gender: dto.gender,
+      dob,
+      lunarDob: computeLunarDate(dob),
+      nationality: 'KHM',
+      placeOfBirthCode: dto.placeCode,
+      pobVillage: dto.placeVillage ?? '',
       provinceCode: chain?.province.code ?? '',
       districtCode: chain?.district.code ?? '',
       communeCode: regCommune,
-      placeOfBirthCode: dto.placeCode,
-      motherNid: dto.motherNid,
-      fatherNid: dto.fatherNid ?? null,
+      residenceVillage: motherRow?.residenceVillage ?? '',
+      mother: motherRow ? this.parentFromRegister(motherRow) : this.unknownParent(dto.motherIdNumber),
+      father,
     };
     const issues = await this.validate(fields, {
-      notification: { sex: dto.childSex, birthDate: dob, placeCode: dto.placeCode },
+      notification: { gender: dto.gender, birthDate: dob, placeCode: dto.placeCode },
       hospitalId: dto.hospitalId,
     });
     const reg = await this.db.registration.create({
       data: {
-        ...fields,
-        dateOfBirth: parseDateOnly(dob),
+        ...this.toDb(fields),
         birthAt: new Date(dto.birthAt),
         notificationRef: dto.notificationId,
         hospitalId: dto.hospitalId,
-        notifiedSex: dto.childSex,
+        notifiedGender: dto.gender,
         notifiedBirthAt: new Date(dto.birthAt),
         notifiedPlaceCode: dto.placeCode,
         issues: json(issues),
@@ -317,65 +432,66 @@ export class MoiService {
     const reg = await this.db.registration.findUnique({ where: { id } });
     if (!reg) throw apiError(404, ErrorCode.NOT_FOUND, `Registration ${id} not found`);
     if (reg.status !== 'DRAFT') throw apiError(409, 'NOT_A_DRAFT', `Registration is ${reg.status}`);
-    const patch = Object.fromEntries(Object.entries(dto).filter(([, v]) => v !== undefined)) as Partial<DraftFields>;
-    const next: DraftFields = { ...this.regFields(reg), ...patch };
-    next.nameKh = normaliseKhmerName(next.nameKh);
-    next.nameLatin = normaliseLatinName(next.nameLatin);
-    if (isIsoDate(next.dateOfBirth)) next.lunarDateOfBirth = computeLunarDate(next.dateOfBirth);
+    const { mother, father, ...scalars } = dto;
+    const patch = Object.fromEntries(Object.entries(scalars).filter(([, v]) => v !== undefined)) as Partial<DraftFields>;
+    const current = this.regFields(reg);
+    const next: DraftFields = { ...current, ...patch };
+    next.mother = (await this.patchParent(current.mother, mother)) ?? current.mother;
+    next.father = await this.patchParent(current.father, father);
+    for (const k of ['lastNameKh', 'firstNameKh'] as const) next[k] = normaliseKhmerName(next[k]);
+    for (const k of ['lastNameEn', 'firstNameEn'] as const) next[k] = normaliseLatinName(next[k]);
+    next.lunarDob = isIsoDate(next.dob) ? computeLunarDate(next.dob) : null;
     const issues = await this.validate(next, { notification: this.notificationOf(reg), hospitalId: reg.hospitalId, excludeRegistrationId: id });
     if (dryRun) return { valid: !hasErrors(issues), saved: false, issues };
     if (hasErrors(issues)) {
-      throw apiError(422, ErrorCode.VALIDATION_FAILED, 'Draft NOT saved: fix the errors below', {
-        issues,
-        attempted: patch,
-      });
+      throw apiError(422, ErrorCode.VALIDATION_FAILED, 'Draft NOT saved: fix the errors below', { issues, attempted: dto });
     }
-    const saved = await this.db.registration.update({
-      where: { id },
-      data: { ...next, dateOfBirth: parseDateOnly(next.dateOfBirth), issues: json(issues) },
-    });
+    const saved = await this.db.registration.update({ where: { id }, data: { ...this.toDb(next), issues: json(issues) } });
     return this.present(saved);
   }
 
-  /** Parent confirms the draft → CONFIRMED → root record + signed QR. */
+  /** Parent confirms the draft → CONFIRMED → KIDC + register entry + signed QR. */
   async parentConfirm(id: string, confirmedByNid: string) {
     const reg = await this.db.registration.findUnique({ where: { id } });
     if (!reg) throw apiError(404, ErrorCode.NOT_FOUND, `Registration ${id} not found`);
     if (reg.status !== 'DRAFT' && reg.status !== 'AWAITING_PARENT') throw apiError(409, 'NOT_A_DRAFT', `Registration is already ${reg.status}`);
-    if (confirmedByNid !== reg.motherNid && confirmedByNid !== reg.fatherNid) {
+    if (confirmedByNid !== reg.motherIdNumber && confirmedByNid !== reg.fatherIdNumber) {
       throw apiError(403, ErrorCode.NOT_A_PARENT, 'Only the mother or father named on the draft can confirm it');
     }
     const fields = this.regFields(reg);
     const issues = await this.validate(fields, { notification: this.notificationOf(reg), hospitalId: reg.hospitalId, excludeRegistrationId: id });
     if (hasErrors(issues)) throw apiError(422, ErrorCode.VALIDATION_FAILED, 'Draft has unresolved errors', { issues });
 
-    const issuedAt = new Date();
+    const registeredAt = new Date();
+    const commune = (await this.areas()).get(reg.communeCode);
     const rec = await this.db.$transaction(async (tx) => {
-      const rootRecordId = await allocateRootRecordId(tx, reg.communeCode, Number(todayIct(issuedAt).slice(0, 4)));
+      const kidc = await allocateRootRecordId(tx); // KIDC, assigned only now that the parent has confirmed
+      const entry = await allocateCertificateNo(tx, reg.communeCode, Number(todayIct(registeredAt).slice(0, 4)));
       const created = await tx.rootRecord.create({
         data: {
-          ...fields,
-          dateOfBirth: reg.dateOfBirth,
-          rootRecordId,
+          ...this.toDb(fields),
+          rootRecordId: kidc,
           registrationId: reg.id,
-          hospitalId: reg.hospitalId,
+          ...entry,
+          registeredAt,
+          issuedAtPlace: commune?.nameKh ?? '',
+          registrarName: commune?.registrarName ?? 'មន្ត្រីអត្រានុកូលដ្ឋាន',
           qrTokenId: randomToken(12),
-          issuedAt,
         },
       });
       await tx.registration.update({
         where: { id },
-        data: { status: 'CONFIRMED', rootRecordId, confirmedByNid, confirmedAt: issuedAt, issues: json(issues) },
+        data: { status: 'CONFIRMED', rootRecordId: kidc, confirmedByNid, confirmedAt: registeredAt, issues: json(issues) },
       });
       return created;
     });
 
     const qrToken = this.qrFor(rec);
-    await this.publishSafe(EventType.RecordCreated, rec.rootRecordId, { rootRecordId: rec.rootRecordId, notificationRef: reg.notificationRef });
+    await this.publishSafe(EventType.RecordCreated, rec.rootRecordId, { kidc: rec.rootRecordId, notificationRef: reg.notificationRef });
     return {
-      rootRecordId: rec.rootRecordId,
+      kidc: rec.rootRecordId,
       status: 'CONFIRMED',
-      issuedAt: rec.issuedAt,
+      registeredAt: rec.registeredAt.toISOString(),
       qrToken,
       verifyUrl: `${instConfig.institutionsUrl()}/moi/verify/${qrToken}`,
       warnings: issues,
@@ -384,69 +500,72 @@ export class MoiService {
   }
 
   // ── root records ────────────────────────────────────────────────────────
-  private async activeRecord(rootRecordId: string): Promise<RootRecord> {
-    const rec = await this.db.rootRecord.findUnique({ where: { rootRecordId } });
-    if (!rec || rec.status !== 'ACTIVE') throw apiError(404, ErrorCode.NOT_FOUND, `Root record ${rootRecordId} not found`);
+  private async activeRecord(kidc: string): Promise<RootRecord> {
+    const rec = await this.db.rootRecord.findUnique({ where: { rootRecordId: kidc } });
+    if (!rec || rec.status !== 'ACTIVE') throw apiError(404, ErrorCode.NOT_FOUND, `Root record ${kidc} not found`);
     return rec;
   }
 
-  /** Canonical record (the gateway strips fields per ACL ∩ consent). */
+  /** Canonical record (the gateway strips paths per ACL ∩ consent). */
   async view(rec: RootRecord): Promise<RootRecordView> {
-    const [mother, father, hospital, pob] = await Promise.all([
-      this.db.nationalIdCitizen.findUnique({ where: { nid: rec.motherNid } }),
-      rec.fatherNid ? this.db.nationalIdCitizen.findUnique({ where: { nid: rec.fatherNid } }) : null,
-      rec.hospitalId ? this.db.hospitalLocation.findUnique({ where: { hospitalId: rec.hospitalId } }) : null,
-      this.chain(rec.placeOfBirthCode),
-    ]);
-    const parents: ParentName[] = [];
-    const parentNids: ParentNid[] = [];
-    for (const [relationship, c] of [
-      ['MOTHER', mother],
-      ['FATHER', father],
-    ] as const) {
-      if (!c) continue;
-      parents.push({ relationship, nameKh: c.nameKh, nameLatin: c.nameLatin });
-      parentNids.push({ relationship, nid: c.nid });
-    }
+    const f = this.regFields(rec);
     return {
-      rootRecordId: rec.rootRecordId,
-      nameKh: rec.nameKh,
-      nameLatin: rec.nameLatin,
-      dateOfBirth: dateOnly(rec.dateOfBirth),
-      sex: rec.sex as 'M' | 'F',
-      lunarDateOfBirth: rec.lunarDateOfBirth,
-      placeOfBirth: {
-        provinceCode: pob?.province.code ?? '',
-        districtCode: pob?.district.code ?? '',
-        communeCode: rec.placeOfBirthCode,
-        hospitalId: rec.hospitalId,
-        label: [hospital?.name, pob?.commune.nameEn, pob?.district.nameEn, pob?.province.nameEn].filter(Boolean).join(', '),
-      },
-      parents,
-      parentNids,
-      nationality: rec.nationality,
+      kidc: rec.rootRecordId,
+      lastNameKh: f.lastNameKh,
+      firstNameKh: f.firstNameKh,
+      lastNameEn: f.lastNameEn,
+      firstNameEn: f.firstNameEn,
+      gender: f.gender as 'M' | 'F',
+      dob: f.dob,
+      lunarDob: f.lunarDob,
+      nationality: f.nationality,
+      placeOfBirth: await this.place(f.placeOfBirthCode, f.pobVillage),
+      father: f.father,
+      mother: f.mother,
+      residenceAtBirth: await this.residence(f),
+      registerBookNo: rec.registerBookNo,
+      certificateNo: rec.certificateNo,
+      registeredAt: rec.registeredAt.toISOString(),
+      issuedAtPlace: rec.issuedAtPlace,
+      registrarName: rec.registrarName,
     };
   }
 
-  async getRecord(rootRecordId: string): Promise<RootRecordView> {
-    return this.view(await this.activeRecord(rootRecordId));
+  async getRecord(kidc: string): Promise<RootRecordView> {
+    return this.view(await this.activeRecord(kidc));
   }
 
-  async guardians(rootRecordId: string): Promise<GuardiansView> {
-    const v = await this.getRecord(rootRecordId);
-    return { rootRecordId: v.rootRecordId, nameKh: v.nameKh, nameLatin: v.nameLatin, dateOfBirth: v.dateOfBirth, parentNids: v.parentNids };
+  async guardians(kidc: string): Promise<GuardiansView> {
+    const rec = await this.activeRecord(kidc);
+    const guardians: GuardianRef[] = [
+      ...(rec.motherIdNumber ? [{ relationship: 'MOTHER' as const, idNumber: rec.motherIdNumber }] : []),
+      ...(rec.fatherIdNumber ? [{ relationship: 'FATHER' as const, idNumber: rec.fatherIdNumber }] : []),
+    ];
+    return {
+      kidc,
+      lastNameKh: rec.lastNameKh,
+      firstNameKh: rec.firstNameKh,
+      lastNameEn: rec.lastNameEn,
+      firstNameEn: rec.firstNameEn,
+      dob: dateOnly(rec.dob),
+      guardians,
+    };
   }
 
   // ── corrections ─────────────────────────────────────────────────────────
   /** Apply (or, with dryRun, preview) one of the 9 administrative corrections. */
-  async correct(rootRecordId: string, dto: CorrectionDto, dryRun = false) {
-    const rec = await this.activeRecord(rootRecordId);
+  async correct(kidc: string, dto: CorrectionDto, dryRun = false) {
+    const rec = await this.activeRecord(kidc);
     const current = this.regFields(rec);
-    const a = assessCorrection(dto.type, current, dto.changes ?? {});
+    const a = assessCorrection(
+      dto.type,
+      { ...current, motherIdNumber: rec.motherIdNumber, fatherIdNumber: rec.fatherIdNumber },
+      dto.changes ?? {},
+    );
     if (!a.ok) {
       if (!dryRun && a.error === ErrorCode.COURT_ORDER_REQUIRED) {
         // Make the refusal visible on the CamDX exchange (audit only, no subscribers).
-        await this.publishSafe(EventType.CorrectionRejected, rootRecordId, { type: dto.type, reason: a.message });
+        await this.publishSafe(EventType.CorrectionRejected, kidc, { type: dto.type, reason: a.message });
       }
       throw apiError(422, a.error, a.message, { type: dto.type, changes: dto.changes ?? {} });
     }
@@ -455,7 +574,7 @@ export class MoiService {
       if (dryRun) {
         return {
           dryRun: true,
-          rootRecordId,
+          kidc,
           version: rec.version + 1,
           correctionType: a.type,
           changedFields: [],
@@ -470,9 +589,13 @@ export class MoiService {
     }
 
     const next: DraftFields = { ...current };
-    for (const [k, v] of Object.entries(a.changes)) (next as unknown as Record<string, unknown>)[k] = v;
+    for (const [k, v] of Object.entries(a.changes)) {
+      if (k === 'motherIdNumber') next.mother = await this.parentById(v as string);
+      else if (k === 'fatherIdNumber') next.father = await this.parentById(v as string);
+      else (next as unknown as Record<string, unknown>)[k] = v ?? '';
+    }
     if (a.type === CorrectionType.DATE_OF_BIRTH || a.type === CorrectionType.LUNAR_DATE_OF_BIRTH) {
-      next.lunarDateOfBirth = computeLunarDate(next.dateOfBirth);
+      next.lunarDob = computeLunarDate(next.dob);
     }
     if (JSON.stringify(next) === JSON.stringify(current)) {
       throw apiError(422, ErrorCode.VALIDATION_FAILED, 'Nothing to correct: the record already has these values');
@@ -482,16 +605,19 @@ export class MoiService {
 
     const before = await this.view(rec);
     const internalChanges = Object.fromEntries(
-      (Object.keys(next) as (keyof DraftFields)[]).filter((k) => next[k] !== current[k]).map((k) => [k, [current[k], next[k]]]),
+      (Object.keys(next) as (keyof DraftFields)[])
+        .filter((k) => JSON.stringify(next[k]) !== JSON.stringify(current[k]))
+        .map((k) => [k, [current[k], next[k]]]),
     );
+    const changedOf = (after: RootRecordView) =>
+      CORRECTION_FIELDS[a.type].filter((f) => JSON.stringify(before[f as keyof RootRecordView]) !== JSON.stringify(after[f as keyof RootRecordView]));
     if (dryRun) {
-      const after = await this.view({ ...rec, ...next, dateOfBirth: parseDateOnly(next.dateOfBirth) });
-      const changedFields = CORRECTION_FIELDS[a.type].filter(
-        (f) => JSON.stringify(before[f as keyof RootRecordView]) !== JSON.stringify(after[f as keyof RootRecordView]),
-      );
+      const db = this.toDb(next);
+      const after = await this.view({ ...rec, ...db, mother: db.mother as Prisma.JsonValue, father: next.father as unknown as Prisma.JsonValue });
+      const changedFields = changedOf(after);
       return {
         dryRun: true,
-        rootRecordId,
+        kidc,
         version: rec.version + 1,
         correctionType: a.type,
         changedFields,
@@ -502,17 +628,12 @@ export class MoiService {
         eventId: null,
       };
     }
-    const updated = await this.db.rootRecord.update({
-      where: { rootRecordId },
-      data: { ...next, dateOfBirth: parseDateOnly(next.dateOfBirth), version: rec.version + 1 },
-    });
+    const updated = await this.db.rootRecord.update({ where: { rootRecordId: kidc }, data: { ...this.toDb(next), version: rec.version + 1 } });
     const after = await this.view(updated);
-    const changedFields = CORRECTION_FIELDS[a.type].filter(
-      (f) => JSON.stringify(before[f as keyof RootRecordView]) !== JSON.stringify(after[f as keyof RootRecordView]),
-    );
+    const changedFields = changedOf(after);
     const revision = await this.db.recordRevision.create({
       data: {
-        rootRecordId,
+        rootRecordId: kidc,
         version: updated.version,
         correctionType: a.type,
         changedFields,
@@ -525,7 +646,7 @@ export class MoiService {
 
     let eventId: string | null = null;
     if (changedFields.length > 0) {
-      eventId = await this.publishSafe(EventType.RecordCorrected, rootRecordId, {
+      eventId = await this.publishSafe(EventType.RecordCorrected, kidc, {
         version: updated.version,
         correctionType: a.type,
         changedFields,
@@ -536,7 +657,7 @@ export class MoiService {
     return {
       dryRun: false,
       internalChanges,
-      rootRecordId,
+      kidc,
       version: updated.version,
       correctionType: a.type,
       changedFields,
@@ -550,7 +671,7 @@ export class MoiService {
   private async cancelDuplicate(rec: RootRecord, duplicateOf: string, dto: CorrectionDto) {
     if (duplicateOf === rec.rootRecordId) throw apiError(422, ErrorCode.VALIDATION_FAILED, 'A record cannot duplicate itself');
     const survivor = await this.activeRecord(duplicateOf);
-    if (survivor.motherNid !== rec.motherNid || dateOnly(survivor.dateOfBirth) !== dateOnly(rec.dateOfBirth)) {
+    if (survivor.motherIdNumber !== rec.motherIdNumber || dateOnly(survivor.dob) !== dateOnly(rec.dob)) {
       throw apiError(422, ErrorCode.COURT_ORDER_REQUIRED, 'Records do not share mother and date of birth — not an administrative duplicate');
     }
     const updated = await this.db.rootRecord.update({
@@ -569,13 +690,13 @@ export class MoiService {
         requestedBy: dto.requestedBy,
       },
     });
-    return { rootRecordId: rec.rootRecordId, version: updated.version, correctionType: CorrectionType.DUPLICATE_REGISTRATION, status: updated.status, duplicateOf };
+    return { kidc: rec.rootRecordId, version: updated.version, correctionType: CorrectionType.DUPLICATE_REGISTRATION, status: updated.status, duplicateOf };
   }
 
-  async history(rootRecordId: string) {
-    const rec = await this.db.rootRecord.findUnique({ where: { rootRecordId }, include: { revisions: { orderBy: { version: 'asc' } } } });
-    if (!rec) throw apiError(404, ErrorCode.NOT_FOUND, `Root record ${rootRecordId} not found`);
-    return { rootRecordId, currentVersion: rec.version, status: rec.status, revisions: rec.revisions };
+  async history(kidc: string) {
+    const rec = await this.db.rootRecord.findUnique({ where: { rootRecordId: kidc }, include: { revisions: { orderBy: { version: 'asc' } } } });
+    if (!rec) throw apiError(404, ErrorCode.NOT_FOUND, `Root record ${kidc} not found`);
+    return { kidc, currentVersion: rec.version, status: rec.status, revisions: rec.revisions };
   }
 
   // ── public verification (like verify.gov.kh) ────────────────────────────

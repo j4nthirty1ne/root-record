@@ -1,0 +1,500 @@
+{
+  "openapi": "3.0.0",
+  "paths": {
+    "/moh/hospitals": {
+      "get": {
+        "operationId": "Moh_hospitals",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/HospitalDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "summary": "Hospitals",
+        "tags": [
+          "moh"
+        ]
+      }
+    },
+    "/moh/notifications": {
+      "get": {
+        "operationId": "Moh_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/NotificationDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "summary": "Recent birth notifications sent by this hospital system",
+        "tags": [
+          "moh"
+        ]
+      },
+      "post": {
+        "operationId": "Moh_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateNotificationDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateNotificationResultDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Hospital birth notification → creates a MOI draft registration via the gateway",
+        "tags": [
+          "moh"
+        ]
+      }
+    },
+    "/moh/parents/{nid}": {
+      "get": {
+        "operationId": "Moh_lookup",
+        "parameters": [
+          {
+            "name": "nid",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ParentLookupDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Mother/father NID lookup via CamDX (MOI lookupParent, names only)",
+        "tags": [
+          "moh"
+        ]
+      }
+    },
+    "/moh/notifications/{id}": {
+      "get": {
+        "operationId": "Moh_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Get a birth notification",
+        "tags": [
+          "moh"
+        ]
+      }
+    },
+    "/moh/events": {
+      "post": {
+        "operationId": "Moh_onEvent",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GatewayEventDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "[gateway only] Event delivery (record.created)",
+        "tags": [
+          "moh"
+        ]
+      }
+    }
+  },
+  "info": {
+    "title": "MoH birth notifications (mock)",
+    "description": "Assumed contract — to confirm with the ministry. This contract is what the Root Record prototype assumes; no public specification exists. Field names and paths may change once confirmed.",
+    "version": "0.3.0",
+    "contact": {},
+    "x-contract-status": "assumed"
+  },
+  "tags": [
+    {
+      "name": "moh",
+      "description": "MoH birth notifications. Assumed contract — to confirm with the ministry."
+    }
+  ],
+  "servers": [],
+  "components": {
+    "securitySchemes": {
+      "bearer": {
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "type": "http"
+      },
+      "gateway-signature": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-Gateway-Signature"
+      }
+    },
+    "schemas": {
+      "CreateNotificationDto": {
+        "type": "object",
+        "properties": {
+          "hospitalId": {
+            "type": "string",
+            "example": "H-PP-001"
+          },
+          "motherNid": {
+            "type": "string",
+            "example": "100000001"
+          },
+          "fatherNid": {
+            "type": "string",
+            "example": "100000002"
+          },
+          "childGender": {
+            "type": "string",
+            "enum": [
+              "M",
+              "F"
+            ]
+          },
+          "birthDatetime": {
+            "type": "string",
+            "example": "2026-11-25T01:30:00.000Z"
+          },
+          "placeCode": {
+            "type": "string",
+            "example": "120202",
+            "description": "Commune code of the place of birth"
+          },
+          "birthWeightGrams": {
+            "type": "number",
+            "example": 3200
+          },
+          "proposedLastNameKh": {
+            "type": "string",
+            "example": "កែវ",
+            "description": "Family name (Khmer)"
+          },
+          "proposedFirstNameKh": {
+            "type": "string",
+            "example": "សុវណ្ណ",
+            "description": "Given name (Khmer)"
+          },
+          "proposedLastNameEn": {
+            "type": "string",
+            "example": "KEO"
+          },
+          "proposedFirstNameEn": {
+            "type": "string",
+            "example": "SOVANN"
+          }
+        },
+        "required": [
+          "hospitalId",
+          "motherNid",
+          "childGender",
+          "birthDatetime",
+          "placeCode",
+          "birthWeightGrams",
+          "proposedLastNameKh",
+          "proposedFirstNameKh",
+          "proposedLastNameEn",
+          "proposedFirstNameEn"
+        ]
+      },
+      "CreateNotificationResultDto": {
+        "type": "object",
+        "properties": {
+          "notification": {
+            "$ref": "#/components/schemas/NotificationDto"
+          },
+          "moiDraft": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MoiDraftAnswerDto"
+              }
+            ]
+          },
+          "gatewayRequestId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "notification",
+          "moiDraft"
+        ]
+      },
+      "GatewayEventDto": {
+        "type": "object",
+        "properties": {
+          "eventId": {
+            "type": "string"
+          },
+          "eventType": {
+            "type": "string",
+            "enum": [
+              "record.created",
+              "record.corrected",
+              "consent.decided",
+              "registration.awaiting_parent",
+              "correction.rejected"
+            ]
+          },
+          "publisher": {
+            "type": "string"
+          },
+          "subjectRootRecordId": {
+            "type": "string"
+          },
+          "occurredAt": {
+            "type": "string"
+          },
+          "data": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "eventId",
+          "eventType",
+          "publisher",
+          "subjectRootRecordId",
+          "occurredAt",
+          "data"
+        ]
+      },
+      "HospitalDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "nameKh": {
+            "type": "string"
+          },
+          "placeCode": {
+            "type": "string"
+          },
+          "village": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "nameKh",
+          "placeCode",
+          "village"
+        ]
+      },
+      "MoiDraftAnswerDto": {
+        "type": "object",
+        "properties": {
+          "registrationId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          }
+        },
+        "required": [
+          "registrationId",
+          "status",
+          "issues"
+        ]
+      },
+      "NotificationDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "hospitalId": {
+            "type": "string"
+          },
+          "hospitalName": {
+            "type": "string",
+            "description": "Hospital name: kept by MoH only, never sent to the civil registry"
+          },
+          "motherNid": {
+            "type": "string"
+          },
+          "fatherNid": {
+            "type": "string",
+            "nullable": true
+          },
+          "childGender": {
+            "type": "string"
+          },
+          "birthAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "placeCode": {
+            "type": "string"
+          },
+          "birthWeightGrams": {
+            "type": "number"
+          },
+          "proposedLastNameKh": {
+            "type": "string"
+          },
+          "proposedFirstNameKh": {
+            "type": "string"
+          },
+          "proposedLastNameEn": {
+            "type": "string"
+          },
+          "proposedFirstNameEn": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "RECEIVED",
+              "SENT_TO_MOI",
+              "MOI_UNREACHABLE",
+              "REGISTERED"
+            ]
+          },
+          "moiRegistrationId": {
+            "type": "string",
+            "nullable": true
+          },
+          "rootRecordId": {
+            "type": "string",
+            "nullable": true
+          },
+          "lastError": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "hospitalId",
+          "hospitalName",
+          "motherNid",
+          "fatherNid",
+          "childGender",
+          "birthAt",
+          "placeCode",
+          "birthWeightGrams",
+          "proposedLastNameKh",
+          "proposedFirstNameKh",
+          "proposedLastNameEn",
+          "proposedFirstNameEn",
+          "status",
+          "moiRegistrationId",
+          "rootRecordId",
+          "lastError",
+          "createdAt"
+        ]
+      },
+      "ParentLookupDto": {
+        "type": "object",
+        "properties": {
+          "nid": {
+            "type": "string"
+          },
+          "lastNameKh": {
+            "type": "string"
+          },
+          "firstNameKh": {
+            "type": "string"
+          },
+          "lastNameEn": {
+            "type": "string"
+          },
+          "firstNameEn": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "nid",
+          "lastNameKh",
+          "firstNameKh",
+          "lastNameEn",
+          "firstNameEn"
+        ]
+      }
+    }
+  }
+}

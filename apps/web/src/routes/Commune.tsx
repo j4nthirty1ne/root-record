@@ -5,19 +5,34 @@ import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router';
 import { ApiError, call, inst, isApiError, type I } from '../api/client';
 import { errorCode, explain, toastError } from '../lib/errors';
+import { fullNameEn, fullNameKh, placeText, useFieldLabel } from '../lib/fields';
 import { usePrefs } from '../lib/prefs';
 import { CORRECTION_INPUTS, CORRECTION_TYPES, areaName, useAdminAreas, type CorrectionType } from '../lib/queries';
 import { useRemoteCommand } from '../lib/remote';
 import { useLiveInterval } from '../realtime/ExchangeProvider';
 import { Shell } from '../ui/Shell';
-import { KhDate } from '../ui/widgets';
+import { KhDate, Kidc } from '../ui/widgets';
 import { Badge, Button, Card, Empty, Field, Input, IssueLine, Notice, Select, Spinner, StatusBadge, cx } from '../ui/ui';
 import { toast } from 'sonner';
 
 type Fields = I['DraftFieldsDto'];
 type Issue = I['ValidationIssueDto'];
 type Patch = I['UpdateDraftDto'];
-const EDITABLE = ['nameKh', 'nameLatin', 'sex', 'dateOfBirth', 'provinceCode', 'districtCode', 'communeCode', 'placeOfBirthCode', 'fatherNid'] as const;
+const EDITABLE = [
+  'lastNameKh',
+  'firstNameKh',
+  'lastNameEn',
+  'firstNameEn',
+  'gender',
+  'dob',
+  'nationality',
+  'placeOfBirthCode',
+  'pobVillage',
+  'provinceCode',
+  'districtCode',
+  'communeCode',
+  'residenceVillage',
+] as const;
 
 function issuesOf(e: unknown): Issue[] | null {
   if (!isApiError(e)) return null;
@@ -55,10 +70,10 @@ function InboxList({ selected, onSelect }: { selected: string | null; onSelect: 
               )}
             >
               <div className="flex items-center justify-between gap-2">
-                <div className="font-semibold">{r.fields.nameKh}</div>
+                <div className="font-semibold">{fullNameKh(r.fields)}</div>
                 <StatusBadge status={r.status} />
               </div>
-              <div className="text-sm text-slate-600">{r.fields.nameLatin}</div>
+              <div className="text-sm text-slate-600">{fullNameEn(r.fields)}</div>
               <div className="mt-1 flex items-center gap-2 text-xs text-slate-500">
                 <span>{time(r.createdAt)}</span>
                 {r.status !== 'CONFIRMED' &&
@@ -73,9 +88,104 @@ function InboxList({ selected, onSelect }: { selected: string | null; onSelect: 
 }
 
 // ── Registration editor ─────────────────────────────────────────────────────
+type Parent = I['ParentRecordDto'];
+type Role = 'mother' | 'father';
+const PARENT_KEYS = ['lastNameKh', 'firstNameKh', 'lastNameEn', 'firstNameEn', 'nationality', 'dob', 'idNumber'] as const;
+
+/** Parent edits as a PATCH: only what changed (place of birth is sent whole when any part changed). */
+function parentPatch(next: Parent | null, prev: Parent | null): I['ParentPatchDto'] | undefined {
+  if (!next) return undefined;
+  const out: Record<string, unknown> = {};
+  for (const k of PARENT_KEYS) if ((next[k] ?? '') !== (prev?.[k] ?? '') && next[k]) out[k] = next[k];
+  if (JSON.stringify(next.placeOfBirth) !== JSON.stringify(prev?.placeOfBirth ?? null)) out.placeOfBirth = next.placeOfBirth;
+  return Object.keys(out).length ? (out as I['ParentPatchDto']) : undefined;
+}
+
+const blankParent = (): Parent => ({
+  lastNameKh: '',
+  firstNameKh: '',
+  lastNameEn: '',
+  firstNameEn: '',
+  nationality: 'KHM',
+  dob: '',
+  placeOfBirth: { village: '', commune: '', district: '', province: '', country: 'កម្ពុជា' },
+  idNumber: null,
+});
+
+function ParentColumn({
+  role,
+  value,
+  onChange,
+  issues,
+  editable,
+}: {
+  role: Role;
+  value: Parent | null;
+  onChange: (p: Parent | null) => void;
+  issues: Issue[];
+  editable: boolean;
+}) {
+  const { t } = useTranslation();
+  const label = useFieldLabel();
+  const forField = (...fs: string[]) => issues.filter((i) => fs.some((f) => i.field === `${role}.${f}`));
+  if (!value) {
+    return (
+      <div className="rounded-lg border border-dashed border-slate-300 p-3 text-sm">
+        <div className="mb-2 font-bold">{t(`fields.${role}`)}</div>
+        <p className="text-slate-500">{t('commune.noParent')}</p>
+        {editable && (
+          <Button variant="secondary" className="mt-2" onClick={() => onChange(blankParent())}>
+            {t('commune.addParent')}
+          </Button>
+        )}
+      </div>
+    );
+  }
+  const set = (p: Partial<Parent>) => onChange({ ...value, ...p });
+  const setPob = (k: keyof Parent['placeOfBirth'], v: string) => onChange({ ...value, placeOfBirth: { ...value.placeOfBirth, [k]: v } });
+  return (
+    <div className="space-y-3 rounded-lg border border-slate-200 p-3">
+      <div className="font-bold">{t(`fields.${role}`)}</div>
+      <Field label={label('idNumber')} issues={forField('idNumber')} hint={t('commune.idRefills')} locked={!editable}>
+        <Input value={value.idNumber ?? ''} onChange={(e) => set({ idNumber: e.target.value.replace(/\D/g, '').slice(0, 9) || null })} disabled={!editable} className="font-mono" />
+      </Field>
+      <div className="grid grid-cols-2 gap-2">
+        <Field label={label('lastNameKh')} issues={forField('lastNameKh')} locked={!editable}>
+          <Input value={value.lastNameKh} onChange={(e) => set({ lastNameKh: e.target.value })} disabled={!editable} lang="km" />
+        </Field>
+        <Field label={label('firstNameKh')} issues={forField('firstNameKh')} locked={!editable}>
+          <Input value={value.firstNameKh} onChange={(e) => set({ firstNameKh: e.target.value })} disabled={!editable} lang="km" />
+        </Field>
+        <Field label={label('lastNameEn')} issues={forField('lastNameEn')} locked={!editable}>
+          <Input value={value.lastNameEn} onChange={(e) => set({ lastNameEn: e.target.value.toUpperCase() })} disabled={!editable} />
+        </Field>
+        <Field label={label('firstNameEn')} issues={forField('firstNameEn')} locked={!editable}>
+          <Input value={value.firstNameEn} onChange={(e) => set({ firstNameEn: e.target.value.toUpperCase() })} disabled={!editable} />
+        </Field>
+        <Field label={label('nationality')} issues={forField('nationality')} locked={!editable}>
+          <Input value={value.nationality} onChange={(e) => set({ nationality: e.target.value.toUpperCase() })} disabled={!editable} />
+        </Field>
+        <Field label={label('dob')} issues={forField('dob')} locked={!editable}>
+          <Input type="date" value={value.dob} onChange={(e) => set({ dob: e.target.value })} disabled={!editable} />
+        </Field>
+      </div>
+      <Field label={label('placeOfBirth')} issues={forField('placeOfBirth')} locked={!editable}>
+        <div className="grid grid-cols-2 gap-2">
+          {(['village', 'commune', 'district', 'province', 'country'] as const).map((k) => (
+            <Input key={k} value={value.placeOfBirth[k]} onChange={(e) => setPob(k, e.target.value)} disabled={!editable} placeholder={t(`fields.${k}`)} aria-label={t(`fields.${k}`)} lang="km" />
+          ))}
+        </div>
+      </Field>
+    </div>
+  );
+}
+
+const CHILD_FIELDS = ['lastNameKh', 'firstNameKh', 'lastNameEn', 'firstNameEn', 'gender', 'dob', 'lunarDob', 'nationality', 'placeOfBirth', 'residenceAtBirth'];
+
 function RegistrationEditor({ id, pending, onPendingDone }: { id: string; pending: PendingEdit | null; onPendingDone: () => void }) {
   const { t } = useTranslation();
   const { prefs } = usePrefs();
+  const label = useFieldLabel();
   const interval = useLiveInterval();
   const areas = useAdminAreas();
   const reg = useQuery({
@@ -98,13 +208,18 @@ function RegistrationEditor({ id, pending, onPendingDone }: { id: string; pendin
   }, [reg.data]);
 
   const diff = (f: Fields): Patch => {
-    const out: Patch = {};
+    const out: Record<string, unknown> = {};
     if (!reg.data) return out;
+    const stored = reg.data.fields;
     for (const k of EDITABLE) {
       const v = f[k];
-      if (v !== reg.data.fields[k] && v !== null && v !== '') (out as Record<string, unknown>)[k] = v;
+      if (v !== stored[k] && v !== null && v !== '') out[k] = v;
     }
-    return out;
+    const mother = parentPatch(f.mother, stored.mother);
+    const father = parentPatch(f.father, stored.father);
+    if (mother) out.mother = mother;
+    if (father) out.father = father;
+    return out as Patch;
   };
 
   const save = useMutation({
@@ -162,7 +277,8 @@ function RegistrationEditor({ id, pending, onPendingDone }: { id: string; pendin
   const districts = areas.data?.filter((a) => a.level === 'DISTRICT' && a.parentCode === form.provinceCode) ?? [];
   const communes = areas.data?.filter((a) => a.level === 'COMMUNE' && a.parentCode === form.districtCode) ?? [];
   const allCommunes = areas.data?.filter((a) => a.level === 'COMMUNE') ?? [];
-  const label = (a: I['AdminAreaDto']) => `${prefs.lang === 'km' ? a.nameKh : a.nameEn} (${a.code})`;
+  const areaLabel = (a: I['AdminAreaDto']) => `${prefs.lang === 'km' ? a.nameKh : a.nameEn} (${a.code})`;
+  const shown = (i: Issue) => CHILD_FIELDS.includes(i.field) || i.field.startsWith('mother.') || i.field.startsWith('father.');
 
   return (
     <div className="space-y-4">
@@ -171,11 +287,11 @@ function RegistrationEditor({ id, pending, onPendingDone }: { id: string; pendin
           <Hourglass className="inline size-4 animate-pulse" /> CamDigiKey
         </Notice>
       )}
-      {r.status === 'CONFIRMED' && r.rootRecordId && (
+      {r.status === 'CONFIRMED' && r.kidc && (
         <Notice tone="success" title={t('commune.confirmed')}>
           <div className="flex flex-wrap items-center gap-3">
-            <span className="font-mono text-base font-bold">{r.rootRecordId}</span>
-            <Link to={`/commune/certificate/${r.rootRecordId}`} className="inline-flex items-center gap-1 font-semibold text-accent underline">
+            <Kidc id={r.kidc} className="text-base" />
+            <Link to={`/commune/certificate/${r.kidc}`} className="inline-flex items-center gap-1 font-semibold text-accent underline">
               <FileText className="size-4" /> {t('commune.printCertificate')}
             </Link>
           </div>
@@ -187,10 +303,10 @@ function RegistrationEditor({ id, pending, onPendingDone }: { id: string; pendin
           <div className="font-bold">{t('commune.hospitalNotice')}</div>
           <div className="mt-1 flex flex-wrap gap-x-4">
             <span>
-              {t('fields.sex')}: <b>{t(`common.sex_${r.notified.sex}`)}</b>
+              {t('fields.gender')}: <b>{t(`common.sex_${r.notified.gender}`)}</b>
             </span>
             <span>
-              {t('fields.dateOfBirth')}: <b><KhDate date={r.notified.birthDate} /></b>
+              {t('fields.dob')}: <b><KhDate date={r.notified.birthDate} /></b>
             </span>
             <span>
               {t('fields.placeOfBirth')}: <b>{areaName(areas.data, r.notified.placeCode, prefs.lang)}</b>
@@ -199,42 +315,55 @@ function RegistrationEditor({ id, pending, onPendingDone }: { id: string; pendin
         </div>
       )}
 
+      <h3 className="font-display text-lg font-bold">{t('commune.child')}</h3>
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label={t('fields.nameKh')} issues={forField('nameKh')} locked={!editable}>
-          <Input value={form.nameKh} onChange={(e) => set({ nameKh: e.target.value })} disabled={!editable} lang="km" />
+        <Field label={label('lastNameKh')} issues={forField('lastNameKh')} locked={!editable}>
+          <Input value={form.lastNameKh} onChange={(e) => set({ lastNameKh: e.target.value })} disabled={!editable} lang="km" />
         </Field>
-        <Field label={t('fields.nameLatin')} issues={forField('nameLatin')} locked={!editable}>
-          <Input value={form.nameLatin} onChange={(e) => set({ nameLatin: e.target.value.toUpperCase() })} disabled={!editable} />
+        <Field label={label('firstNameKh')} issues={forField('firstNameKh')} locked={!editable}>
+          <Input value={form.firstNameKh} onChange={(e) => set({ firstNameKh: e.target.value })} disabled={!editable} lang="km" />
         </Field>
-        <Field label={t('fields.sex')} issues={forField('sex')} locked={!editable}>
-          <Select value={form.sex} onChange={(e) => set({ sex: e.target.value })} disabled={!editable}>
+        <Field label={label('lastNameEn')} issues={forField('lastNameEn')} locked={!editable}>
+          <Input value={form.lastNameEn} onChange={(e) => set({ lastNameEn: e.target.value.toUpperCase() })} disabled={!editable} />
+        </Field>
+        <Field label={label('firstNameEn')} issues={forField('firstNameEn')} locked={!editable}>
+          <Input value={form.firstNameEn} onChange={(e) => set({ firstNameEn: e.target.value.toUpperCase() })} disabled={!editable} />
+        </Field>
+        <Field label={label('gender')} issues={forField('gender')} locked={!editable}>
+          <Select value={form.gender} onChange={(e) => set({ gender: e.target.value as Fields['gender'] })} disabled={!editable}>
             <option value="M">{t('common.sex_M')}</option>
             <option value="F">{t('common.sex_F')}</option>
           </Select>
         </Field>
-        <Field label={t('fields.dateOfBirth')} issues={forField('dateOfBirth')} locked={!editable}>
-          <Input type="date" value={form.dateOfBirth} onChange={(e) => set({ dateOfBirth: e.target.value })} disabled={!editable} />
+        <Field label={label('dob')} issues={forField('dob')} locked={!editable}>
+          <Input type="date" value={form.dob} onChange={(e) => set({ dob: e.target.value })} disabled={!editable} />
         </Field>
-        <Field label={t('fields.lunarDateOfBirth')} issues={forField('lunarDateOfBirth')} hint={t('commune.lunarAuto')} locked>
-          <Input value={form.lunarDateOfBirth} readOnly lang="km" />
+        <Field label={label('lunarDob')} issues={forField('lunarDob')} hint={t('commune.lunarAuto')} locked>
+          <Input value={form.lunarDob ?? ''} readOnly lang="km" />
         </Field>
-        <Field label={t('fields.placeOfBirthCode')} issues={forField('placeOfBirthCode')} locked={!editable}>
-          <Select value={form.placeOfBirthCode} onChange={(e) => set({ placeOfBirthCode: e.target.value })} disabled={!editable}>
-            {allCommunes.map((a) => (
-              <option key={a.code} value={a.code}>
-                {label(a)}
-              </option>
-            ))}
-          </Select>
+        <Field label={label('nationality')} issues={forField('nationality')} locked={!editable}>
+          <Input value={form.nationality} onChange={(e) => set({ nationality: e.target.value.toUpperCase() })} disabled={!editable} />
+        </Field>
+        <Field label={label('placeOfBirth')} issues={forField('placeOfBirth')} hint={placeText(r.placeOfBirth, true)} locked={!editable}>
+          <div className="grid grid-cols-2 gap-2">
+            <Select value={form.placeOfBirthCode} onChange={(e) => set({ placeOfBirthCode: e.target.value })} disabled={!editable} aria-label={label('placeOfBirthCode')}>
+              {allCommunes.map((a) => (
+                <option key={a.code} value={a.code}>
+                  {areaLabel(a)}
+                </option>
+              ))}
+            </Select>
+            <Input value={form.pobVillage} onChange={(e) => set({ pobVillage: e.target.value })} disabled={!editable} placeholder={t('fields.village')} aria-label={label('pobVillage')} lang="km" />
+          </div>
         </Field>
         <div className="sm:col-span-2">
-          <Field label={t('fields.communeCode')} issues={forField('communeCode', 'provinceCode', 'districtCode')} locked={!editable}>
-            <div className="grid grid-cols-3 gap-2">
+          <Field label={label('residenceAtBirth')} issues={forField('residenceAtBirth')} locked={!editable}>
+            <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
               <Select value={form.provinceCode} onChange={(e) => set({ provinceCode: e.target.value, districtCode: '', communeCode: '' })} disabled={!editable} aria-label={t('fields.provinceCode')}>
                 <option value="">{t('fields.provinceCode')}</option>
                 {provinces.map((a) => (
                   <option key={a.code} value={a.code}>
-                    {label(a)}
+                    {areaLabel(a)}
                   </option>
                 ))}
               </Select>
@@ -242,32 +371,34 @@ function RegistrationEditor({ id, pending, onPendingDone }: { id: string; pendin
                 <option value="">{t('fields.districtCode')}</option>
                 {districts.map((a) => (
                   <option key={a.code} value={a.code}>
-                    {label(a)}
+                    {areaLabel(a)}
                   </option>
                 ))}
               </Select>
-              <Select value={form.communeCode} onChange={(e) => set({ communeCode: e.target.value })} disabled={!editable} aria-label={t('fields.communeCode')}>
-                <option value="">{t('fields.communeCode')}</option>
+              <Select value={form.communeCode} onChange={(e) => set({ communeCode: e.target.value })} disabled={!editable} aria-label={t('fields.commune')}>
+                <option value="">{t('fields.commune')}</option>
                 {communes.map((a) => (
                   <option key={a.code} value={a.code}>
-                    {label(a)}
+                    {areaLabel(a)}
                   </option>
                 ))}
               </Select>
+              <Input value={form.residenceVillage} onChange={(e) => set({ residenceVillage: e.target.value })} disabled={!editable} placeholder={t('fields.village')} aria-label={t('fields.residenceVillage')} lang="km" />
             </div>
           </Field>
         </div>
-        <Field label={t('fields.motherNid')} issues={forField('motherNid')} locked>
-          <Input value={form.motherNid} readOnly className="font-mono" />
-        </Field>
-        <Field label={t('fields.fatherNid')} issues={forField('fatherNid')} locked={!editable}>
-          <Input value={form.fatherNid ?? ''} onChange={(e) => set({ fatherNid: e.target.value.replace(/\D/g, '').slice(0, 9) })} disabled={!editable} className="font-mono" />
-        </Field>
       </div>
 
-      {/* Issues not tied to a visible field (e.g. duplicates) */}
+      <h3 className="font-display text-lg font-bold">{t('fields.parents')}</h3>
+      <div className="grid gap-4 md:grid-cols-2">
+        {(['father', 'mother'] as const).map((role) => (
+          <ParentColumn key={role} role={role} value={form[role]} onChange={(p) => set({ [role]: p } as Partial<Fields>)} issues={issues} editable={editable} />
+        ))}
+      </div>
+
+      {/* Issues not tied to a visible field (e.g. missing mother) */}
       {issues
-        .filter((i) => !['nameKh', 'nameLatin', 'sex', 'dateOfBirth', 'lunarDateOfBirth', 'placeOfBirthCode', 'communeCode', 'motherNid', 'fatherNid'].includes(i.field))
+        .filter((i) => !shown(i))
         .map((i) => (
           <IssueLine key={i.code} issue={i} />
         ))}
@@ -322,20 +453,20 @@ function RecordsTab({ onCorrect }: { onCorrect: (id: string) => void }) {
       ) : (
         <ul className="divide-y divide-slate-100">
           {recs.data.map((r) => (
-            <li key={r.rootRecordId} className="flex flex-wrap items-center gap-3 py-2">
+            <li key={r.kidc} className="flex flex-wrap items-center gap-3 py-2">
               <div className="min-w-0 flex-1">
                 <div className="font-semibold">
-                  {r.nameKh} <span className="text-slate-500">· {r.nameLatin}</span>
+                  {fullNameKh(r)} <span className="text-slate-500">· {fullNameEn(r)}</span>
                 </div>
                 <div className="font-mono text-xs text-slate-500">
-                  {r.rootRecordId} · {date(r.dateOfBirth)} · v{r.version}
+                  {r.kidc} · {date(r.dob)} · v{r.version}
                 </div>
               </div>
               <StatusBadge status={r.status} />
-              <Link to={`/commune/certificate/${r.rootRecordId}`} className="inline-flex items-center gap-1 text-sm font-semibold text-accent">
+              <Link to={`/commune/certificate/${r.kidc}`} className="inline-flex items-center gap-1 text-sm font-semibold text-accent">
                 <FileText className="size-4" /> {t('commune.printCertificate')}
               </Link>
-              <Button variant="secondary" icon={<PenLine className="size-4" />} onClick={() => onCorrect(r.rootRecordId)}>
+              <Button variant="secondary" icon={<PenLine className="size-4" />} onClick={() => onCorrect(r.kidc)}>
                 {t('commune.correct')}
               </Button>
             </li>
@@ -356,11 +487,27 @@ interface PendingCorrection {
   reject: (e: unknown) => void;
 }
 
+/** Values in the diff: names of a parent rather than raw JSON; places as one line. */
+function showValue(v: unknown): string {
+  if (v === null || v === undefined || v === '') return '—';
+  if (typeof v !== 'object') return String(v);
+  const o = v as Record<string, unknown>;
+  if ('lastNameKh' in o) return `${fullNameKh(o as never)} · ${fullNameEn(o as never)}${o.idNumber ? ` (${String(o.idNumber)})` : ''}`;
+  if ('province' in o) return placeText(o as never, true);
+  return JSON.stringify(v);
+}
+
 function DiffTable({ result }: { result: CorrectionResult }) {
   const { t } = useTranslation();
-  const show = (v: unknown) => (typeof v === 'string' ? v : JSON.stringify(v));
+  const label = useFieldLabel();
+  const show = showValue;
   const internal = Object.entries(result.internalChanges as Record<string, [unknown, unknown]>).filter(
-    ([k]) => !result.changedFields.includes(k) && k !== 'lunarDateOfBirth' && !(k === 'placeOfBirthCode' && result.changedFields.includes('placeOfBirth')),
+    ([k]) =>
+      !result.changedFields.includes(k) &&
+      k !== 'lunarDob' &&
+      !(['placeOfBirthCode', 'pobVillage'].includes(k) && result.changedFields.includes('placeOfBirth')) &&
+      !(['provinceCode', 'districtCode', 'communeCode', 'residenceVillage'].includes(k) && result.changedFields.includes('residenceAtBirth')) &&
+      !(['motherIdNumber', 'fatherIdNumber'].includes(k) && (result.changedFields.includes('mother') || result.changedFields.includes('father'))),
   );
   return (
     <table className="w-full text-left text-sm">
@@ -374,7 +521,7 @@ function DiffTable({ result }: { result: CorrectionResult }) {
       <tbody>
         {result.changedFields.map((f) => (
           <tr key={f} className="border-b border-slate-100 align-top">
-            <td className="py-2 font-semibold">{t(`fields.${f}`)}</td>
+            <td className="py-2 font-semibold">{label(f)}</td>
             <td className="py-2 text-red-700 line-through">{show(result.before[f])}</td>
             <td className="py-2 font-semibold text-emerald-700">{show(result.after[f])}</td>
           </tr>
@@ -382,7 +529,7 @@ function DiffTable({ result }: { result: CorrectionResult }) {
         {internal.map(([k, [a, b]]) => (
           <tr key={k} className="border-b border-slate-100 align-top">
             <td className="py-2">
-              {t(`fields.${k}`)} <span className="text-xs text-slate-400">({t('commune.internalOnly')})</span>
+              {label(k)} <span className="text-xs text-slate-400">({t('commune.internalOnly')})</span>
             </td>
             <td className="py-2 text-red-700 line-through">{show(a)}</td>
             <td className="py-2 text-emerald-700">{show(b)}</td>
@@ -409,7 +556,7 @@ function CorrectionsTab({ initialRecord, pending, onPendingDone }: { initialReco
     if (initialRecord) setRecordId(initialRecord);
   }, [initialRecord]);
   useEffect(() => {
-    if (!recordId && recs.data?.[0]) setRecordId(recs.data[0].rootRecordId);
+    if (!recordId && recs.data?.[0]) setRecordId(recs.data[0].kidc);
   }, [recs.data, recordId]);
 
   const record = useQuery({
@@ -475,12 +622,20 @@ function CorrectionsTab({ initialRecord, pending, onPendingDone }: { initialReco
   }, [pending]);
 
   const cur = record.data?.internal;
+  const label = useFieldLabel();
+  /** Current value of a correction input (parent ID numbers live inside mother / father). */
+  const before = (k: string): string | null | undefined => {
+    if (!cur) return undefined;
+    if (k === 'motherIdNumber') return cur.mother?.idNumber ?? null;
+    if (k === 'fatherIdNumber') return cur.father?.idNumber ?? null;
+    return k in cur ? String((cur as Record<string, unknown>)[k] ?? '') || null : undefined;
+  };
   const inputs = CORRECTION_INPUTS[type];
   const communes = areas.data?.filter((a) => a.level === 'COMMUNE') ?? [];
   const input = (k: string) => {
     const v = changes[k] ?? '';
     const on = (val: string) => setChanges((c) => ({ ...c, [k]: val }));
-    if (k === 'sex')
+    if (k === 'gender')
       return (
         <Select value={v} onChange={(e) => on(e.target.value)}>
           <option value="">—</option>
@@ -488,7 +643,7 @@ function CorrectionsTab({ initialRecord, pending, onPendingDone }: { initialReco
           <option value="F">{t('common.sex_F')}</option>
         </Select>
       );
-    if (k === 'dateOfBirth') return <Input type="date" value={v} onChange={(e) => on(e.target.value)} />;
+    if (k === 'dob') return <Input type="date" value={v} onChange={(e) => on(e.target.value)} />;
     if (k === 'placeOfBirthCode' || k === 'communeCode')
       return (
         <Select value={v} onChange={(e) => on(e.target.value)}>
@@ -500,7 +655,14 @@ function CorrectionsTab({ initialRecord, pending, onPendingDone }: { initialReco
           ))}
         </Select>
       );
-    return <Input value={v} onChange={(e) => on(k === 'nameLatin' ? e.target.value.toUpperCase() : e.target.value)} className={k.endsWith('Nid') || k === 'duplicateOf' ? 'font-mono' : ''} />;
+    return (
+      <Input
+        value={v}
+        onChange={(e) => on(k.endsWith('En') ? e.target.value.toUpperCase() : e.target.value)}
+        className={k.endsWith('IdNumber') || k === 'duplicateOf' ? 'font-mono' : ''}
+        lang={k.endsWith('Kh') || k.endsWith('Village') ? 'km' : undefined}
+      />
+    );
   };
   const args = { id: recordId, ty: type, ch: Object.fromEntries(Object.entries(changes).filter(([k, v]) => inputs.includes(k) && v)) };
 
@@ -517,15 +679,15 @@ function CorrectionsTab({ initialRecord, pending, onPendingDone }: { initialReco
               }}
             >
               {recs.data?.map((r) => (
-                <option key={r.rootRecordId} value={r.rootRecordId}>
-                  {r.nameLatin} — {r.rootRecordId}
+                <option key={r.kidc} value={r.kidc}>
+                  {fullNameEn(r)} — {r.kidc}
                 </option>
               ))}
             </Select>
           </Field>
           {record.data && (
             <div className="rounded-lg bg-slate-50 p-3 text-sm">
-              <b>{record.data.record.nameKh}</b> · {record.data.record.nameLatin} · {t(`common.sex_${record.data.record.sex}`)} · {date(record.data.record.dateOfBirth)} · v
+              <b>{fullNameKh(record.data.record)}</b> · {fullNameEn(record.data.record)} · {t(`common.sex_${record.data.record.gender}`)} · {date(record.data.record.dob)} · v
               {record.data.version}
             </div>
           )}
@@ -546,7 +708,7 @@ function CorrectionsTab({ initialRecord, pending, onPendingDone }: { initialReco
             </Select>
           </Field>
           {inputs.map((k) => (
-            <Field key={k} label={t(`fields.${k}`)} hint={cur && k in cur ? `${t('commune.before')}: ${String((cur as Record<string, unknown>)[k] ?? '—')}` : undefined}>
+            <Field key={k} label={label(k)} hint={before(k) !== undefined ? `${t('commune.before')}: ${before(k) ?? '—'}` : undefined}>
               {input(k)}
             </Field>
           ))}
@@ -607,7 +769,7 @@ function CorrectionsTab({ initialRecord, pending, onPendingDone }: { initialReco
                     </b>
                     <span className="text-slate-500">{time(rv.createdAt)}</span>
                   </div>
-                  <div className="text-slate-600">{rv.changedFields.map((f) => t(`fields.${f}`)).join(', ') || '—'}</div>
+                  <div className="text-slate-600">{rv.changedFields.map(label).join(', ') || '—'}</div>
                 </li>
               ))}
             </ul>

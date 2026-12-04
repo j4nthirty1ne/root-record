@@ -1,0 +1,112 @@
+{
+  "openapi": "3.0.0",
+  "paths": {
+    "/moi/verify/{qrToken}": {
+      "get": {
+        "operationId": "MoiPublic_verify",
+        "parameters": [
+          {
+            "name": "qrToken",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VerifyResultDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "[public] Verify a birth-certificate QR: valid/invalid, issuing commune, issue date — no personal data",
+        "tags": [
+          "MoiPublic",
+          "verify"
+        ]
+      }
+    }
+  },
+  "info": {
+    "title": "Certificate verification (mock)",
+    "description": "Assumed contract — to confirm with the ministry. This contract is what the Root Record prototype assumes; no public specification exists. Field names and paths may change once confirmed.",
+    "version": "0.3.0",
+    "contact": {},
+    "x-contract-status": "assumed"
+  },
+  "tags": [
+    {
+      "name": "verify",
+      "description": "Public certificate check (QR). Assumed contract — to confirm with the ministry."
+    }
+  ],
+  "servers": [],
+  "components": {
+    "securitySchemes": {
+      "bearer": {
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "type": "http"
+      },
+      "gateway-signature": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-Gateway-Signature"
+      }
+    },
+    "schemas": {
+      "VerifyCommuneDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "nameKh": {
+            "type": "string",
+            "nullable": true
+          },
+          "nameEn": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "code",
+          "nameKh",
+          "nameEn"
+        ]
+      },
+      "VerifyResultDto": {
+        "type": "object",
+        "properties": {
+          "valid": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string",
+            "example": "SIGNATURE_INVALID"
+          },
+          "document": {
+            "type": "string"
+          },
+          "issuingCommune": {
+            "$ref": "#/components/schemas/VerifyCommuneDto"
+          },
+          "issueDate": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "valid"
+        ]
+      }
+    }
+  }
+}

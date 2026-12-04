@@ -1,31 +1,36 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { OBJ, RootRecordDto } from '../common/api-docs';
+import { OBJ, ParentRecordDto, PlaceDto, ResidenceDto, RootRecordDto } from '../common/api-docs';
 
 export class ValidationIssueDto {
-  @ApiProperty({ example: 'SEX_MISMATCH_HOSPITAL' }) code!: string;
+  @ApiProperty({ example: 'GENDER_MISMATCH_HOSPITAL' }) code!: string;
   @ApiProperty({ enum: ['ERROR', 'WARNING'] }) severity!: 'ERROR' | 'WARNING';
-  @ApiProperty({ example: 'sex' }) field!: string;
-  @ApiProperty({ example: 'SEX' }) errorType!: string;
+  @ApiProperty({ example: 'gender', description: 'Field path, e.g. firstNameEn or mother.dob' }) field!: string;
+  @ApiProperty({ example: 'GENDER' }) errorType!: string;
   @ApiProperty() message!: string;
   @ApiPropertyOptional({ nullable: true }) details?: unknown;
 }
 
 export class DraftFieldsDto {
-  @ApiProperty() nameKh!: string;
-  @ApiProperty() nameLatin!: string;
-  @ApiProperty() sex!: string;
-  @ApiProperty() dateOfBirth!: string;
-  @ApiProperty() lunarDateOfBirth!: string;
+  @ApiProperty() lastNameKh!: string;
+  @ApiProperty() firstNameKh!: string;
+  @ApiProperty() lastNameEn!: string;
+  @ApiProperty() firstNameEn!: string;
+  @ApiProperty({ enum: ['M', 'F'] }) gender!: string;
+  @ApiProperty() dob!: string;
+  @ApiProperty({ type: String, nullable: true }) lunarDob!: string | null;
+  @ApiProperty() nationality!: string;
+  @ApiProperty({ description: 'Commune code of the place of birth' }) placeOfBirthCode!: string;
+  @ApiProperty() pobVillage!: string;
   @ApiProperty() provinceCode!: string;
   @ApiProperty() districtCode!: string;
   @ApiProperty() communeCode!: string;
-  @ApiProperty() placeOfBirthCode!: string;
-  @ApiProperty() motherNid!: string;
-  @ApiProperty({ type: String, nullable: true }) fatherNid!: string | null;
+  @ApiProperty() residenceVillage!: string;
+  @ApiProperty({ type: ParentRecordDto }) mother!: ParentRecordDto;
+  @ApiProperty({ type: ParentRecordDto, nullable: true }) father!: ParentRecordDto | null;
 }
 
 export class NotifiedDto {
-  @ApiProperty() sex!: string;
+  @ApiProperty() gender!: string;
   @ApiProperty() birthDate!: string;
   @ApiProperty() placeCode!: string;
 }
@@ -34,11 +39,12 @@ export class RegistrationDto {
   @ApiProperty() registrationId!: string;
   @ApiProperty({ enum: ['DRAFT', 'AWAITING_PARENT', 'CONFIRMED'] }) status!: string;
   @ApiProperty({ type: String, nullable: true }) notificationRef!: string | null;
-  @ApiProperty({ type: String, nullable: true }) hospitalId!: string | null;
   @ApiProperty({ type: DraftFieldsDto }) fields!: DraftFieldsDto;
+  @ApiProperty({ type: PlaceDto, description: 'Place of birth resolved to names' }) placeOfBirth!: PlaceDto;
+  @ApiProperty({ type: ResidenceDto, description: 'Residence at birth resolved to names' }) residenceAtBirth!: ResidenceDto;
   @ApiProperty({ type: NotifiedDto, nullable: true }) notified!: NotifiedDto | null;
   @ApiProperty({ type: [ValidationIssueDto] }) issues!: ValidationIssueDto[];
-  @ApiProperty({ type: String, nullable: true }) rootRecordId!: string | null;
+  @ApiProperty({ type: String, nullable: true, description: 'KIDC, once confirmed' }) kidc!: string | null;
   @ApiProperty() createdAt!: string;
   @ApiProperty() updatedAt!: string;
 }
@@ -50,9 +56,9 @@ export class ValidateResultDto {
 }
 
 export class ConfirmResultDto {
-  @ApiProperty() rootRecordId!: string;
+  @ApiProperty({ description: 'KIDC (prototype)' }) kidc!: string;
   @ApiProperty() status!: string;
-  @ApiProperty() issuedAt!: string;
+  @ApiProperty() registeredAt!: string;
   @ApiProperty() qrToken!: string;
   @ApiProperty() verifyUrl!: string;
   @ApiProperty({ type: [ValidationIssueDto] }) warnings!: ValidationIssueDto[];
@@ -60,11 +66,13 @@ export class ConfirmResultDto {
 }
 
 export class RecordSummaryDto {
-  @ApiProperty() rootRecordId!: string;
-  @ApiProperty() nameKh!: string;
-  @ApiProperty() nameLatin!: string;
-  @ApiProperty() sex!: string;
-  @ApiProperty() dateOfBirth!: string;
+  @ApiProperty() kidc!: string;
+  @ApiProperty() lastNameKh!: string;
+  @ApiProperty() firstNameKh!: string;
+  @ApiProperty() lastNameEn!: string;
+  @ApiProperty() firstNameEn!: string;
+  @ApiProperty() gender!: string;
+  @ApiProperty() dob!: string;
   @ApiProperty() status!: string;
   @ApiProperty() version!: number;
   @ApiProperty() updatedAt!: string;
@@ -90,7 +98,6 @@ export class IssuingCommuneDto {
 export class CertificateDto {
   @ApiProperty({ type: RootRecordDto }) record!: RootRecordDto;
   @ApiProperty() version!: number;
-  @ApiProperty() issuedAt!: string;
   @ApiProperty() issueDate!: string;
   @ApiProperty({ type: IssuingCommuneDto }) issuingCommune!: IssuingCommuneDto;
   @ApiProperty() qrToken!: string;
@@ -99,7 +106,7 @@ export class CertificateDto {
 
 export class CorrectionResultDto {
   @ApiProperty() dryRun!: boolean;
-  @ApiProperty() rootRecordId!: string;
+  @ApiProperty() kidc!: string;
   @ApiProperty() version!: number;
   @ApiProperty() correctionType!: string;
   @ApiProperty({ type: [String] }) changedFields!: string[];
@@ -124,7 +131,7 @@ export class RevisionDto {
 }
 
 export class HistoryDto {
-  @ApiProperty() rootRecordId!: string;
+  @ApiProperty() kidc!: string;
   @ApiProperty() currentVersion!: number;
   @ApiProperty() status!: string;
   @ApiProperty({ type: [RevisionDto] }) revisions!: RevisionDto[];
@@ -150,23 +157,28 @@ export class AdminAreaDto {
   @ApiProperty() nameKh!: string;
   @ApiProperty() nameEn!: string;
   @ApiProperty({ type: String, nullable: true }) parentCode!: string | null;
+  @ApiProperty({ type: String, nullable: true }) registrarName!: string | null;
 }
 
 export class CitizenSummaryDto {
   @ApiProperty() nid!: string;
-  @ApiProperty() nameKh!: string;
-  @ApiProperty() nameLatin!: string;
+  @ApiProperty() lastNameKh!: string;
+  @ApiProperty() firstNameKh!: string;
+  @ApiProperty() lastNameEn!: string;
+  @ApiProperty() firstNameEn!: string;
 }
 
 export class ChildDto {
-  @ApiProperty() rootRecordId!: string;
-  @ApiProperty() nameKh!: string;
-  @ApiProperty() nameLatin!: string;
-  @ApiProperty() sex!: string;
-  @ApiProperty() dateOfBirth!: string;
-  @ApiProperty() lunarDateOfBirth!: string;
+  @ApiProperty() kidc!: string;
+  @ApiProperty() lastNameKh!: string;
+  @ApiProperty() firstNameKh!: string;
+  @ApiProperty() lastNameEn!: string;
+  @ApiProperty() firstNameEn!: string;
+  @ApiProperty() gender!: string;
+  @ApiProperty() dob!: string;
+  @ApiProperty({ type: String, nullable: true }) lunarDob!: string | null;
   @ApiProperty({ enum: ['MOTHER', 'FATHER'] }) relationship!: string;
-  @ApiProperty() issuedAt!: string;
+  @ApiProperty() registeredAt!: string;
   @ApiProperty() qrToken!: string;
 }
 

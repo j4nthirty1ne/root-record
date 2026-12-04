@@ -9,6 +9,7 @@ import {
   H,
   MEMBER_SUBSYSTEM,
   MemberCode,
+  PARENT_NAME_PATHS,
   RecordCorrectedData,
   RecordField,
   RootRecordView,
@@ -18,9 +19,9 @@ import {
   formatClientId,
   parseDateOnly,
 } from '@rr/shared';
-import { IsInt, IsNotEmpty, IsOptional, IsString, Matches, Max, MaxLength, Min } from 'class-validator';
+import { IsInt, IsNotEmpty, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 import { apiError } from '../common/api-error';
-import { FieldChangeDto, OBJ, PartialRecordDto } from '../common/api-docs';
+import { FieldChangeDto, PartialParentDto, PartialRecordDto } from '../common/api-docs';
 import { instConfig } from '../common/config';
 import { GatewayEventDto } from '../common/event.dto';
 import { GatewayClient } from '../common/gateway-client';
@@ -28,6 +29,7 @@ import { GatewayRequestGuard } from '../common/gateway-request.guard';
 import { pgAdapter } from '../common/prisma-adapter';
 import { applyCorrection } from '../common/record-sync';
 import { AccessRequest, Prisma, PrismaClient, Student } from './generated/prisma/client';
+import { IsKidc, KIDC_DESCRIPTION, KIDC_EXAMPLE } from '../common/is-kidc';
 
 @Injectable()
 export class MoeysPrisma extends PrismaClient implements OnModuleDestroy {
@@ -39,17 +41,15 @@ export class MoeysPrisma extends PrismaClient implements OnModuleDestroy {
   }
 }
 
-const RID = /^KH-\d{6}-\d{4}-\d{6}$/;
-
 class AccessRequestDtoIn {
   @ApiProperty({ example: 'S-PP-001' }) @IsString() @IsNotEmpty() schoolId!: string;
-  @ApiProperty({ example: 'KH-120101-2020-000001' }) @Matches(RID) rootRecordId!: string;
+  @ApiProperty({ example: KIDC_EXAMPLE, description: KIDC_DESCRIPTION }) @IsKidc() rootRecordId!: string;
 }
 
 class EnrollDto {
   @ApiPropertyOptional({ description: 'Preferred: an access request in status READY' }) @IsOptional() @IsString() accessRequestId?: string;
   @ApiPropertyOptional({ example: 'S-PP-001' }) @IsOptional() @IsString() schoolId?: string;
-  @ApiPropertyOptional({ example: 'KH-120101-2020-000001' }) @IsOptional() @Matches(RID) rootRecordId?: string;
+  @ApiPropertyOptional({ example: KIDC_EXAMPLE, description: KIDC_DESCRIPTION }) @IsOptional() @IsKidc() rootRecordId?: string;
   @ApiPropertyOptional({ description: 'Legacy/API path: consent token collected by the school' }) @IsOptional() @IsString() consentToken?: string;
   @ApiPropertyOptional({ example: 1 }) @IsOptional() @IsInt() @Min(0) @Max(12) grade?: number;
   @ApiPropertyOptional({ example: '1A' }) @IsOptional() @IsString() @MaxLength(20) className?: string;
@@ -88,11 +88,14 @@ class StudentDto {
   @ApiProperty() id!: string;
   @ApiProperty() schoolId!: string;
   @ApiProperty() rootRecordId!: string;
-  @ApiProperty() nameKh!: string;
-  @ApiProperty() nameLatin!: string;
-  @ApiProperty() dateOfBirth!: string;
-  @ApiProperty() sex!: string;
-  @ApiProperty({ type: 'array', items: OBJ, nullable: true }) parents!: unknown;
+  @ApiProperty() lastNameKh!: string;
+  @ApiProperty() firstNameKh!: string;
+  @ApiProperty() lastNameEn!: string;
+  @ApiProperty() firstNameEn!: string;
+  @ApiProperty() dob!: string;
+  @ApiProperty() gender!: string;
+  @ApiProperty({ type: PartialParentDto, nullable: true, description: 'Names only (school ACL)' }) father!: PartialParentDto | null;
+  @ApiProperty({ type: PartialParentDto, nullable: true, description: 'Names only (school ACL)' }) mother!: PartialParentDto | null;
   @ApiProperty({ type: Number, nullable: true }) grade!: number | null;
   @ApiProperty({ type: String, nullable: true }) className!: string | null;
   @ApiProperty({ type: String, nullable: true }) consentId!: string | null;
@@ -113,8 +116,16 @@ class ProbeDto {
   @ApiProperty({ nullable: true }) body!: unknown;
 }
 
-/** Fields of the root record a school needs — and the only ones it asks for. */
-export const SCHOOL_FIELDS: RecordField[] = [RecordField.nameKh, RecordField.nameLatin, RecordField.dateOfBirth, RecordField.sex, RecordField.parents];
+/** Fields of the birth record a school needs — and the only ones it asks for: the child, and the parents' names. */
+export const SCHOOL_FIELDS: string[] = [
+  RecordField.lastNameKh,
+  RecordField.firstNameKh,
+  RecordField.lastNameEn,
+  RecordField.firstNameEn,
+  RecordField.dob,
+  RecordField.gender,
+  ...PARENT_NAME_PATHS,
+];
 
 @Injectable()
 export class MoeysService {
@@ -225,7 +236,7 @@ export class MoeysService {
     if (!school) throw apiError(404, ErrorCode.NOT_FOUND, `Unknown school ${schoolId}`);
     const existing = await this.db.student.findUnique({ where: { schoolId_rootRecordId: { schoolId, rootRecordId } } });
     if (existing) throw apiError(409, ErrorCode.ALREADY_EXISTS, 'Already enrolled at this school', { studentId: existing.id });
-    const missing = ['nameKh', 'nameLatin', 'dateOfBirth', 'sex'].filter((f) => !(f in r));
+    const missing = ['lastNameKh', 'firstNameKh', 'lastNameEn', 'firstNameEn', 'dob', 'gender'].filter((f) => !(f in r));
     if (missing.length) {
       throw apiError(422, 'INSUFFICIENT_DATA', `Consent did not cover required fields: ${missing.join(', ')}`, { fieldsReceived: Object.keys(r) });
     }
@@ -233,11 +244,14 @@ export class MoeysService {
       data: {
         schoolId,
         rootRecordId,
-        nameKh: r.nameKh!,
-        nameLatin: r.nameLatin!,
-        dateOfBirth: parseDateOnly(r.dateOfBirth!),
-        sex: r.sex!,
-        parents: (r.parents ?? undefined) as Prisma.InputJsonValue | undefined,
+        lastNameKh: r.lastNameKh!,
+        firstNameKh: r.firstNameKh!,
+        lastNameEn: r.lastNameEn!,
+        firstNameEn: r.firstNameEn!,
+        dob: parseDateOnly(r.dob!),
+        gender: r.gender!,
+        father: r.father ? (r.father as unknown as Prisma.InputJsonValue) : Prisma.DbNull,
+        mother: r.mother ? (r.mother as unknown as Prisma.InputJsonValue) : Prisma.DbNull,
         grade: grade ?? null,
         className: className ?? null,
         consentId,
@@ -247,7 +261,7 @@ export class MoeysService {
   }
 
   private present(s: Student) {
-    return { ...s, dateOfBirth: dateOnly(s.dateOfBirth), enrolledAt: s.enrolledAt.toISOString(), updatedAt: s.updatedAt.toISOString() };
+    return { ...s, dob: dateOnly(s.dob), father: s.father as PartialParentDto | null, mother: s.mother as PartialParentDto | null, enrolledAt: s.enrolledAt.toISOString(), updatedAt: s.updatedAt.toISOString() };
   }
 
   async student(id: string) {
@@ -273,11 +287,14 @@ export class MoeysService {
     let updated = 0;
     for (const s of students) {
       const held: Record<string, unknown> = {
-        nameKh: s.nameKh,
-        nameLatin: s.nameLatin,
-        dateOfBirth: dateOnly(s.dateOfBirth),
-        sex: s.sex,
-        parents: s.parents,
+        lastNameKh: s.lastNameKh,
+        firstNameKh: s.firstNameKh,
+        lastNameEn: s.lastNameEn,
+        firstNameEn: s.firstNameEn,
+        dob: dateOnly(s.dob),
+        gender: s.gender,
+        father: s.father,
+        mother: s.mother,
       };
       const { next, changes } = applyCorrection(held, event);
       const already = await this.db.studentChangeLog.count({ where: { studentId: s.id, sourceEventId: ev.eventId } });
@@ -286,11 +303,14 @@ export class MoeysService {
         this.db.student.update({
           where: { id: s.id },
           data: {
-            nameKh: next.nameKh as string,
-            nameLatin: next.nameLatin as string,
-            dateOfBirth: parseDateOnly(next.dateOfBirth as string),
-            sex: next.sex as string,
-            parents: (next.parents ?? undefined) as Prisma.InputJsonValue | undefined,
+            lastNameKh: next.lastNameKh as string,
+            firstNameKh: next.firstNameKh as string,
+            lastNameEn: next.lastNameEn as string,
+            firstNameEn: next.firstNameEn as string,
+            dob: parseDateOnly(next.dob as string),
+            gender: next.gender as string,
+            father: next.father ? (next.father as Prisma.InputJsonValue) : Prisma.DbNull,
+            mother: next.mother ? (next.mother as Prisma.InputJsonValue) : Prisma.DbNull,
           },
         }),
         ...changes.map((c) =>

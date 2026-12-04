@@ -24,6 +24,7 @@
     "start:all": "tsx scripts/start-all.ts --web",
     "web:dev": "pnpm --filter @rr/web dev",
     "web:gen-api": "pnpm --filter @rr/web gen:api",
+    "openapi:split": "node apps/institutions/dist/main.js --openapi-split docs/openapi",
     "rehearse": "pnpm --filter @rr/web rehearse"
   },
   "devDependencies": {

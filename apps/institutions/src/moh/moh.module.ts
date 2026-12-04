@@ -24,12 +24,14 @@ export class CreateNotificationDto {
   @ApiProperty({ example: 'H-PP-001' }) @IsString() @IsNotEmpty() hospitalId!: string;
   @ApiProperty({ example: '100000001' }) @Matches(/^\d{9}$/) motherNid!: string;
   @ApiPropertyOptional({ example: '100000002' }) @IsOptional() @Matches(/^\d{9}$/) fatherNid?: string;
-  @ApiProperty({ enum: ['M', 'F'] }) @IsIn(['M', 'F']) childSex!: 'M' | 'F';
+  @ApiProperty({ enum: ['M', 'F'] }) @IsIn(['M', 'F']) childGender!: 'M' | 'F';
   @ApiProperty({ example: '2026-11-25T01:30:00.000Z' }) @IsISO8601() birthDatetime!: string;
   @ApiProperty({ example: '120202', description: 'Commune code of the place of birth' }) @Matches(/^\d{6}$/) placeCode!: string;
   @ApiProperty({ example: 3200 }) @IsInt() @Min(300) @Max(7000) birthWeightGrams!: number;
-  @ApiProperty({ example: 'កែវ សុវណ្ណ' }) @IsString() @IsNotEmpty() proposedNameKh!: string;
-  @ApiProperty({ example: 'KEO SOVANN' }) @IsString() @IsNotEmpty() proposedNameLatin!: string;
+  @ApiProperty({ example: 'កែវ', description: 'Family name (Khmer)' }) @IsString() @IsNotEmpty() proposedLastNameKh!: string;
+  @ApiProperty({ example: 'សុវណ្ណ', description: 'Given name (Khmer)' }) @IsString() @IsNotEmpty() proposedFirstNameKh!: string;
+  @ApiProperty({ example: 'KEO' }) @IsString() @IsNotEmpty() proposedLastNameEn!: string;
+  @ApiProperty({ example: 'SOVANN' }) @IsString() @IsNotEmpty() proposedFirstNameEn!: string;
 }
 
 export class HospitalDto {
@@ -37,19 +39,23 @@ export class HospitalDto {
   @ApiProperty() name!: string;
   @ApiProperty() nameKh!: string;
   @ApiProperty() placeCode!: string;
+  @ApiProperty() village!: string;
 }
 
 export class NotificationDto {
   @ApiProperty() id!: string;
   @ApiProperty() hospitalId!: string;
+  @ApiProperty({ description: 'Hospital name: kept by MoH only, never sent to the civil registry' }) hospitalName!: string;
   @ApiProperty() motherNid!: string;
   @ApiProperty({ type: String, nullable: true }) fatherNid!: string | null;
-  @ApiProperty() childSex!: string;
+  @ApiProperty() childGender!: string;
   @ApiProperty({ type: String, format: 'date-time' }) birthAt!: string;
   @ApiProperty() placeCode!: string;
   @ApiProperty() birthWeightGrams!: number;
-  @ApiProperty() proposedNameKh!: string;
-  @ApiProperty() proposedNameLatin!: string;
+  @ApiProperty() proposedLastNameKh!: string;
+  @ApiProperty() proposedFirstNameKh!: string;
+  @ApiProperty() proposedLastNameEn!: string;
+  @ApiProperty() proposedFirstNameEn!: string;
   @ApiProperty({ enum: ['RECEIVED', 'SENT_TO_MOI', 'MOI_UNREACHABLE', 'REGISTERED'] }) status!: string;
   @ApiProperty({ type: String, nullable: true }) moiRegistrationId!: string | null;
   @ApiProperty({ type: String, nullable: true }) rootRecordId!: string | null;
@@ -72,8 +78,16 @@ export class CreateNotificationResultDto {
 
 export class ParentLookupDto {
   @ApiProperty() nid!: string;
-  @ApiProperty() nameKh!: string;
-  @ApiProperty() nameLatin!: string;
+  @ApiProperty() lastNameKh!: string;
+  @ApiProperty() firstNameKh!: string;
+  @ApiProperty() lastNameEn!: string;
+  @ApiProperty() firstNameEn!: string;
+}
+
+/** The notification as MoH shows it (with the hospital name, which only MoH keeps). */
+function present<T extends object>(n: T, hospitalName: string) {
+  const { hospital: _hospital, ...rest } = n as T & { hospital?: unknown };
+  return { ...rest, hospitalName };
 }
 
 @Injectable()
@@ -95,16 +109,18 @@ export class MohService {
         hospitalId: dto.hospitalId,
         motherNid: dto.motherNid,
         fatherNid: dto.fatherNid ?? null,
-        childSex: dto.childSex,
+        childGender: dto.childGender,
         birthAt: new Date(dto.birthDatetime),
         placeCode: dto.placeCode,
         birthWeightGrams: dto.birthWeightGrams,
-        proposedNameKh: dto.proposedNameKh,
-        proposedNameLatin: dto.proposedNameLatin,
+        proposedLastNameKh: dto.proposedLastNameKh,
+        proposedFirstNameKh: dto.proposedFirstNameKh,
+        proposedLastNameEn: dto.proposedLastNameEn,
+        proposedFirstNameEn: dto.proposedFirstNameEn,
       },
     });
 
-    // Notify the commune through CamDX. Birth weight (clinical) is deliberately NOT sent.
+    // Notify the commune through CamDX. Birth weight (clinical) and the hospital name are deliberately NOT sent.
     try {
       const res = await this.gateway.call<{ registrationId: string; issues: unknown[] }>({
         method: 'POST',
@@ -113,32 +129,36 @@ export class MohService {
         body: {
           notificationId: n.id,
           hospitalId: n.hospitalId,
-          motherNid: n.motherNid,
-          ...(n.fatherNid ? { fatherNid: n.fatherNid } : {}),
-          childSex: n.childSex,
+          motherIdNumber: n.motherNid,
+          ...(n.fatherNid ? { fatherIdNumber: n.fatherNid } : {}),
+          gender: n.childGender,
           birthAt: n.birthAt.toISOString(),
           placeCode: n.placeCode,
-          proposedNameKh: n.proposedNameKh,
-          proposedNameLatin: n.proposedNameLatin,
+          placeVillage: hospital.village,
+          lastNameKh: n.proposedLastNameKh,
+          firstNameKh: n.proposedFirstNameKh,
+          lastNameEn: n.proposedLastNameEn,
+          firstNameEn: n.proposedFirstNameEn,
         },
       });
       const updated = await this.db.birthNotification.update({
         where: { id: n.id },
         data: { status: 'SENT_TO_MOI', moiRegistrationId: res.body.registrationId },
       });
-      return { notification: updated, moiDraft: res.body, gatewayRequestId: res.requestId };
+      return { notification: present(updated, hospital.name), moiDraft: res.body, gatewayRequestId: res.requestId };
     } catch (err) {
       this.log.warn(`MOI draft creation failed: ${String(err)}`);
       const updated = await this.db.birthNotification.update({
         where: { id: n.id },
         data: { status: 'MOI_UNREACHABLE', lastError: String(err).slice(0, 300) },
       });
-      return { notification: updated, moiDraft: null };
+      return { notification: present(updated, hospital.name), moiDraft: null };
     }
   }
 
-  list() {
-    return this.db.birthNotification.findMany({ orderBy: { createdAt: 'desc' }, take: 30 });
+  async list() {
+    const rows = await this.db.birthNotification.findMany({ orderBy: { createdAt: 'desc' }, take: 30, include: { hospital: true } });
+    return rows.map((n) => present(n, n.hospital.name));
   }
 
   /** Look up a parent in the national ID register through CamDX (names only — ACL-filtered). */
@@ -148,15 +168,16 @@ export class MohService {
   }
 
   async get(id: string) {
-    const n = await this.db.birthNotification.findUnique({ where: { id } });
+    const n = await this.db.birthNotification.findUnique({ where: { id }, include: { hospital: true } });
     if (!n) throw apiError(404, ErrorCode.NOT_FOUND, `Notification ${id} not found`);
-    return n;
+    return present(n, n.hospital.name);
   }
 
   /** record.created: link the notification to the new root record. */
   async onEvent(ev: GatewayEventDto) {
     if (ev.eventType !== EventType.RecordCreated) return { ignored: true };
     const ref = ev.data['notificationRef'];
+    // record.created carries { kidc, notificationRef }
     if (typeof ref !== 'string') return { ignored: true };
     const res = await this.db.birthNotification.updateMany({
       where: { id: ref },

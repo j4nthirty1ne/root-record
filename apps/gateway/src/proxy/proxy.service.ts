@@ -7,6 +7,8 @@ import {
   ageInYears,
   canonicalRequest,
   canonicalResponse,
+  describePick,
+  isValidKidc,
   signEd25519,
 } from '@rr/shared';
 import { randomUUID } from 'node:crypto';
@@ -100,6 +102,9 @@ export class ProxyService {
         if (!input.path || input.path.includes('/')) {
           throw new GatewayError(400, ErrorCode.INVALID_PATH, 'Expected exactly one path segment: the rootRecordId', 'BAD_REQUEST');
         }
+        if (!isValidKidc(input.path)) {
+          throw new GatewayError(400, ErrorCode.INVALID_SUBJECT, 'The subject in the path must be a valid KIDC (10 digits, Mod 11 check digit)', 'BAD_REQUEST');
+        }
         subject = input.path;
         entry.subjectRootRecordId = subject;
       } else if (input.body && typeof input.body === 'object' && typeof (input.body as Record<string, unknown>).subjectRootRecordId === 'string') {
@@ -181,7 +186,7 @@ export class ProxyService {
 
       // 6. Service-level age policy, checked on the provider's answer BEFORE anything is released.
       if (acl.minSubjectAge !== null) {
-        const dob = json && typeof json === 'object' ? (json as { dateOfBirth?: unknown }).dateOfBirth : undefined;
+        const dob = json && typeof json === 'object' ? (json as { dob?: unknown }).dob : undefined;
         const age = typeof dob === 'string' ? ageInYears(dob) : -1;
         if (age < acl.minSubjectAge) {
           throw new GatewayError(
@@ -195,9 +200,13 @@ export class ProxyService {
       // 7. Field-level minimisation.
       let out = json;
       if (allowed) {
-        out = filterBody(json, allowed);
-        entry.fieldsReturned = Object.keys(out as object);
-        entry.fieldsStripped = json && typeof json === 'object' ? Object.keys(json).filter((k) => !(k in (out as object))) : [];
+        const picked = filterBody(json, allowed);
+        out = picked;
+        // Audit at path level: a school that gets the parents' names shows `mother.lastNameKh`, … returned
+        // and `mother.idNumber`, `mother.dob`, … stripped.
+        const { returned, stripped } = describePick(json, picked);
+        entry.fieldsReturned = returned;
+        entry.fieldsStripped = stripped;
       }
       if (svc.returnsPersonalData && subject) {
         await this.rememberHolder(client.member, subject, entry.fieldsReturned ?? []);

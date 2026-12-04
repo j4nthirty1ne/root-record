@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { call, inst, type I } from '../api/client';
 import { toastError } from '../lib/errors';
+import { fullNameEn, fullNameKh } from '../lib/fields';
 import { localDateTimeInput } from '../lib/format';
 import { usePrefs } from '../lib/prefs';
 import { areaName, useAdminAreas } from '../lib/queries';
@@ -16,19 +17,51 @@ export interface NoticeForm {
   hospitalId: string;
   motherNid: string;
   fatherNid: string;
-  childSex: 'M' | 'F';
+  childGender: 'M' | 'F';
   birthLocal: string;
   birthWeightGrams: number;
-  proposedNameKh: string;
-  proposedNameLatin: string;
+  proposedLastNameKh: string;
+  proposedFirstNameKh: string;
+  proposedLastNameEn: string;
+  proposedFirstNameEn: string;
 }
 
 export const PRESETS: Record<'A' | 'B', Omit<NoticeForm, 'birthLocal'>> = {
-  A: { hospitalId: 'H-PP-001', motherNid: '100000001', fatherNid: '100000002', childSex: 'M', birthWeightGrams: 3250, proposedNameKh: 'កែវ សុវណ្ណ', proposedNameLatin: 'KEO SOVANN' },
-  B: { hospitalId: 'H-PP-001', motherNid: '100000003', fatherNid: '', childSex: 'F', birthWeightGrams: 2900, proposedNameKh: 'ចាន់ សុភា', proposedNameLatin: 'KHAN SOPHEA' },
+  A: {
+    hospitalId: 'H-PP-001',
+    motherNid: '100000001',
+    fatherNid: '100000002',
+    childGender: 'M',
+    birthWeightGrams: 3250,
+    proposedLastNameKh: 'កែវ',
+    proposedFirstNameKh: 'សុវណ្ណ',
+    proposedLastNameEn: 'KEO',
+    proposedFirstNameEn: 'SOVANN',
+  },
+  // Scenario B: the Latin family name was typed inconsistently (KHAN for ចាន់)
+  B: {
+    hospitalId: 'H-PP-001',
+    motherNid: '100000003',
+    fatherNid: '',
+    childGender: 'F',
+    birthWeightGrams: 2900,
+    proposedLastNameKh: 'ចាន់',
+    proposedFirstNameKh: 'សុភា',
+    proposedLastNameEn: 'KHAN',
+    proposedFirstNameEn: 'SOPHEA',
+  },
 };
 
-const empty = (): NoticeForm => ({ ...PRESETS.A, motherNid: '', fatherNid: '', proposedNameKh: '', proposedNameLatin: '', birthLocal: localDateTimeInput(5) });
+const empty = (): NoticeForm => ({
+  ...PRESETS.A,
+  motherNid: '',
+  fatherNid: '',
+  proposedLastNameKh: '',
+  proposedFirstNameKh: '',
+  proposedLastNameEn: '',
+  proposedFirstNameEn: '',
+  birthLocal: localDateTimeInput(5),
+});
 
 function ParentLookup({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
   const { t } = useTranslation();
@@ -37,7 +70,7 @@ function ParentLookup({ label, value, onChange }: { label: string; value: string
     onError: (e) => toastError(e),
   });
   return (
-    <Field label={label} hint={lookup.data && <span className="font-semibold text-emerald-700">{t('hospital.lookupOk', { name: `${lookup.data.nameKh} · ${lookup.data.nameLatin}` })}</span>}>
+    <Field label={label} hint={lookup.data && <span className="font-semibold text-emerald-700">{t('hospital.lookupOk', { name: `${fullNameKh(lookup.data)} · ${fullNameEn(lookup.data)}` })}</span>}>
       <div className="flex gap-2">
         <Input value={value} onChange={(e) => onChange(e.target.value.replace(/\D/g, '').slice(0, 9))} inputMode="numeric" placeholder="100000001" className="font-mono" />
         <Button type="button" variant="secondary" icon={<Search className="size-4" />} loading={lookup.isPending} disabled={value.length !== 9} onClick={() => lookup.mutate(value)}>
@@ -68,12 +101,14 @@ export default function Hospital() {
             hospitalId: f.hospitalId,
             motherNid: f.motherNid,
             ...(f.fatherNid ? { fatherNid: f.fatherNid } : {}),
-            childSex: f.childSex,
+            childGender: f.childGender,
             birthDatetime: new Date(f.birthLocal).toISOString(),
             placeCode: hospitals.data?.find((h) => h.id === f.hospitalId)?.placeCode ?? '',
             birthWeightGrams: Number(f.birthWeightGrams),
-            proposedNameKh: f.proposedNameKh,
-            proposedNameLatin: f.proposedNameLatin,
+            proposedLastNameKh: f.proposedLastNameKh,
+            proposedFirstNameKh: f.proposedFirstNameKh,
+            proposedLastNameEn: f.proposedLastNameEn,
+            proposedFirstNameEn: f.proposedFirstNameEn,
           },
         }),
       ),
@@ -90,7 +125,7 @@ export default function Hospital() {
   });
 
   const result: I['CreateNotificationResultDto'] | undefined = send.data;
-  const valid = form.motherNid.length === 9 && form.proposedNameKh && form.proposedNameLatin && hospital;
+  const valid = form.motherNid.length === 9 && form.proposedLastNameKh && form.proposedFirstNameKh && form.proposedLastNameEn && form.proposedFirstNameEn && hospital;
 
   return (
     <Shell inst="hospital">
@@ -137,8 +172,8 @@ export default function Hospital() {
                   <button
                     type="button"
                     key={s}
-                    onClick={() => set({ childSex: s })}
-                    className={`flex-1 rounded-lg border px-3 py-2 font-semibold ${form.childSex === s ? 'border-accent bg-accent-soft text-accent' : 'border-slate-300 bg-white'}`}
+                    onClick={() => set({ childGender: s })}
+                    className={`flex-1 rounded-lg border px-3 py-2 font-semibold ${form.childGender === s ? 'border-accent bg-accent-soft text-accent' : 'border-slate-300 bg-white'}`}
                   >
                     {t(`common.sex_${s}`)}
                   </button>
@@ -148,11 +183,17 @@ export default function Hospital() {
             <Field label={t('hospital.birthTime')}>
               <Input type="datetime-local" value={form.birthLocal} onChange={(e) => set({ birthLocal: e.target.value })} />
             </Field>
-            <Field label={t('hospital.nameKh')}>
-              <Input value={form.proposedNameKh} onChange={(e) => set({ proposedNameKh: e.target.value })} lang="km" />
+            <Field label={t('fields.lastNameKh')}>
+              <Input value={form.proposedLastNameKh} onChange={(e) => set({ proposedLastNameKh: e.target.value })} lang="km" />
             </Field>
-            <Field label={t('hospital.nameLatin')}>
-              <Input value={form.proposedNameLatin} onChange={(e) => set({ proposedNameLatin: e.target.value.toUpperCase() })} />
+            <Field label={t('fields.firstNameKh')}>
+              <Input value={form.proposedFirstNameKh} onChange={(e) => set({ proposedFirstNameKh: e.target.value })} lang="km" />
+            </Field>
+            <Field label={t('fields.lastNameEn')}>
+              <Input value={form.proposedLastNameEn} onChange={(e) => set({ proposedLastNameEn: e.target.value.toUpperCase() })} />
+            </Field>
+            <Field label={t('fields.firstNameEn')}>
+              <Input value={form.proposedFirstNameEn} onChange={(e) => set({ proposedFirstNameEn: e.target.value.toUpperCase() })} />
             </Field>
             <Field label={t('hospital.weight')}>
               <Input type="number" min={300} max={7000} value={form.birthWeightGrams} onChange={(e) => set({ birthWeightGrams: Number(e.target.value) })} />
@@ -187,10 +228,11 @@ export default function Hospital() {
                 <li key={r.id} className="flex items-center justify-between gap-2 py-2">
                   <div>
                     <div className="font-semibold">
-                      {r.proposedNameKh} <span className="text-slate-500">· {r.proposedNameLatin}</span>
+                      {fullNameKh({ lastNameKh: r.proposedLastNameKh, firstNameKh: r.proposedFirstNameKh })}{' '}
+                      <span className="text-slate-500">· {fullNameEn({ lastNameEn: r.proposedLastNameEn, firstNameEn: r.proposedFirstNameEn })}</span>
                     </div>
                     <div className="text-xs text-slate-500">
-                      {time(r.createdAt)} · {t(`common.sex_${r.childSex}`)}
+                      {time(r.createdAt)} · {t(`common.sex_${r.childGender}`)}
                       {r.rootRecordId && <span className="ml-1 font-mono text-emerald-700">· {r.rootRecordId}</span>}
                     </div>
                   </div>

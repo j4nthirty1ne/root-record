@@ -4,6 +4,18 @@ import { useTranslation } from 'react-i18next';
 import { usePrefs } from '../lib/prefs';
 import { Button, Input, cx } from './ui';
 
+/** A KIDC with its "KIDC (prototype)" label; the NSPI 2017–2026 note is shown below or as a tooltip. */
+export function Kidc({ id, note = true, className }: { id: string; note?: boolean; className?: string }) {
+  const { t } = useTranslation();
+  return (
+    <span className={cx('inline-flex flex-col leading-tight', className)} title={t('common.kidcNote')}>
+      <span className="text-[0.7em] font-semibold tracking-wide text-slate-500">{t('common.rootRecordId')}</span>
+      <span className="font-mono font-bold">{id}</span>
+      {note && <span className="text-[0.65em] font-normal text-slate-500">{t('common.kidcNote')}</span>}
+    </span>
+  );
+}
+
 /** Mobile phone frame (max 390px) for the CamDigiKey app. */
 export function PhoneFrame({ children }: { children: ReactNode }) {
   return (

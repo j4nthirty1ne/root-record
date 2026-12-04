@@ -48,7 +48,7 @@
             "in": "query",
             "description": "Subject rootRecordId (family view)",
             "schema": {
-              "example": "KH-120101-2020-000001",
+              "example": "1760895687",
               "type": "string"
             }
           },
@@ -1224,7 +1224,7 @@
           "subjectMasked": {
             "type": "string",
             "nullable": true,
-            "example": "KH-1201••-2020-••••01"
+            "example": "1••••••687"
           },
           "fieldsReturned": {
             "type": "array",
@@ -1445,7 +1445,8 @@
           },
           "subjectRootRecordId": {
             "type": "object",
-            "example": "KH-120101-2026-000001",
+            "example": "1760895687",
+            "description": "KIDC (prototype, NSPI 2017–2026): 10 digits, reserved digit 1 or 9, 8 random digits, Mod 11 check digit",
             "nullable": true
           },
           "data": {

@@ -12,7 +12,7 @@ import {
   ageInYears,
   decodeJwtUnsafe,
 } from '@rr/shared';
-import { IsNotEmpty, IsOptional, IsString, Matches } from 'class-validator';
+import { IsNotEmpty, IsOptional, IsString } from 'class-validator';
 import { apiError } from '../common/api-error';
 import { GatewayEventDto } from '../common/event.dto';
 import { GatewayClient } from '../common/gateway-client';
@@ -20,6 +20,7 @@ import { GatewayRequestGuard } from '../common/gateway-request.guard';
 import { pgAdapter } from '../common/prisma-adapter';
 import { FieldChange, applyCorrection } from '../common/record-sync';
 import { Prisma, PrismaClient } from './generated/prisma/client';
+import { IsKidc, KIDC_DESCRIPTION, KIDC_EXAMPLE } from '../common/is-kidc';
 
 @Injectable()
 export class PassportPrisma extends PrismaClient implements OnModuleDestroy {
@@ -32,7 +33,7 @@ export class PassportPrisma extends PrismaClient implements OnModuleDestroy {
 }
 
 class PassportApplicationDto {
-  @ApiProperty() @Matches(/^KH-\d{6}-\d{4}-\d{6}$/) rootRecordId!: string;
+  @ApiProperty({ example: KIDC_EXAMPLE, description: KIDC_DESCRIPTION }) @IsKidc() rootRecordId!: string;
   @ApiProperty() @IsString() @IsNotEmpty() consentToken!: string;
 }
 
@@ -57,8 +58,8 @@ export class PassportService {
       consentToken: dto.consentToken,
     });
     const r = res.body;
-    if (!r.dateOfBirth) throw apiError(422, 'INSUFFICIENT_DATA', 'Consent must include dateOfBirth');
-    const age = ageInYears(r.dateOfBirth);
+    if (!r.dob) throw apiError(422, 'INSUFFICIENT_DATA', 'Consent must include dob');
+    const age = ageInYears(r.dob);
     if (age < PASSPORT_MIN_AGE) throw apiError(422, ErrorCode.SUBJECT_TOO_YOUNG, `Passport applications require age ${PASSPORT_MIN_AGE}+; subject is ${age}`);
     const app = await this.db.passportApplication.create({
       data: {

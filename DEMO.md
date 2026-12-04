@@ -37,13 +37,13 @@ L = left pane, R = right pane. They switch automatically when you press →.
 | 0:00 | — | Hospital \| Commune | “Today a Cambodian child needs paper copies of the birth certificate at every office. Root Record: register once at birth, reuse for life.” | Two separate systems, each with its own colours |
 | 0:12 | **A1** Hospital sends notice | Hospital \| Commune | “A boy is born at Calmette. The hospital notifies the commune through CamDX. His weight stays at the hospital.” | The notice appears in the commune inbox, pre-filled from the parents’ ID records, with the **lunar date computed** and **0 issues** |
 | 0:24 | **A2** Registrar sends to parents | Commune \| Mother’s phone | “One click sends it to the parents.” | Card arrives on the phone: *Confirm your baby’s birth registration* |
-| 0:32 | **A3** Mother confirms | Commune \| Mother’s phone | “The mother confirms, and the root record is issued.” | Commune shows **Registered** and `KH-120101-2026-000001` |
-| 0:40 | **A4** Certificate & QR check | Certificate \| Verify | “Anyone can check the QR: valid, which commune, which date. Nothing personal.” | A5 Khmer certificate on the left; **Valid certificate** on the right |
-| 0:52 | **B1** Notice with a name typo | Hospital \| Commune | “Mistakes are caught before anything is saved.” | Inline under the Latin name: *Latin name does not match the Khmer name* · `NAME_ROMANISATION_MISMATCH` |
-| 1:02 | **B2** Clerk types the wrong sex | Commune \| Exchange | “The hospital said female. Not saved, and the rule says why.” | Red field: *Sex does not match the hospital notice*, plus a toast |
+| 0:32 | **A3** Mother confirms | Commune \| Mother’s phone | “The mother confirms, and the birth record is issued.” | Commune shows **Registered — birth record issued** and a new 10-digit **KIDC (prototype)**, e.g. `1xxxxxxxxx` |
+| 0:40 | **A4** Certificate & QR check | Certificate \| Verify | “Anyone can check the QR: valid, which commune, which date. Nothing personal.” | Left: the certificate copy in the layout of the official form (សេចក្តីចម្លងសំបុត្រកំណើត): register book `01/<year>`, certificate no. and date, child, father \| mother side by side, residence at birth, “ធ្វើនៅ … ថ្ងៃទី …”, registrar and signature box, KIDC + QR, *Prototype — not an official document* watermark. Right: **Valid certificate** |
+| 0:52 | **B1** Notice with a name typo | Hospital \| Commune | “Mistakes are caught before anything is saved.” | Inline under the Latin family name (`KHAN` for `ចាន់`): *Latin name does not match the Khmer name* · `NAME_ROMANISATION_MISMATCH` |
+| 1:02 | **B2** Clerk types the wrong gender | Commune \| Exchange | “The hospital said female. Not saved, and the rule says why.” | Red field: *Gender M does not match the hospital birth notification* · `GENDER_MISMATCH_HOSPITAL`, plus a toast |
 | 1:12 | **C1** School tries without consent | School \| Exchange | “Six years later, school. Without consent, CamDX refuses.” | **Red dot** bounces at the gateway; *No consent* counter goes up |
-| 1:22 | **C2** School requests access | School \| Mother’s phone | “The school asks for exactly five fields.” | Phone shows who is asking, the purpose, the exact field list and 15-minute validity |
-| 1:34 | **C4** Mother approves | School \| Mother’s phone | “One tap, and the school form fills itself. Read-only, no typing.” | School: *Filled from the root record via CamDX* with locked name, date of birth, sex and parents |
+| 1:22 | **C2** School requests access | School \| Mother’s phone | “The school asks for the child’s names, date of birth and gender, and the parents’ names — not their ID numbers.” | Phone shows who is asking, the purpose, the exact field list and 15-minute validity |
+| 1:34 | **C4** Mother approves | School \| Mother’s phone | “One tap, and the school form fills itself. Read-only, no typing.” | School: *Filled from the root record via CamDX* with locked names, date of birth, gender and the parents’ names (no ID numbers) |
 | 1:46 | **D1** Fast-forward to 15 | ID office \| Father’s phone | “Fifteen years later.” | Full-screen “១៥ ឆ្នាំក្រោយមក…” |
 | 1:52 | **D2** ID office requests consent | ID office \| Father’s phone | “At 15 the young person decides. Even the father can’t approve.” | Father’s phone: 🔒 *Only PICH MAKARA can approve now (age 15)* |
 | 2:04 | **D4** Teen approves | ID office \| Teen’s phone | “Makara approves on his own phone.” | ID application pre-filled; **Awaiting photo & fingerprints** |
@@ -64,7 +64,7 @@ L = left pane, R = right pane. They switch automatically when you press →.
 Good things to show live:
 - **Click any row on /exchange.** It shows the **signed response headers** and the fields **stripped by minimisation**, e.g. the school read: 4 fields struck through.
 - **On a parent’s phone, open “Who used my data”** to see the child’s audit trail.
-- **Commune → Root records → Birth certificate → Print** produces the A5 certificate.
+- **Commune → Root records → Birth certificate → Print** produces the A4 certificate copy (official form layout).
 
 ---
 
@@ -77,10 +77,10 @@ Good things to show live:
 | **A pane looks stale or blank** | old content | **↻** in the pane header, or pick the same screen again in the pane’s drop-down (reloads it). |
 | **A step shows a red ✕** | red message in the step | Press the step again. Scenarios **C–F only need the seed data**. If anything is confused, **Reset demo** and start at the scenario’s first step (A2–A4 need A1, and B2 onward need B1). |
 | **A remote-controlled step doesn’t act in the pane** (A1, B1–B3, E2, F1 type into the hospital or commune pane) | pane didn’t change | Nothing to do. After 6 s the presenter does the same thing through the API and the pane updates live. |
-| **Camera doesn’t work** | — | All QR inputs **default to paste**: the 📷 button is optional. Paste a root record ID (cheat sheet below) into School / ID office, or the verify code into /verify. The code is in the `/verify?code=…` link under the certificate. |
+| **Camera doesn’t work** | — | All QR inputs **default to paste**: the 📷 button is optional. Paste a KIDC (cheat sheet below) into School / ID office, or the verify code into /verify. The code is in the `/verify?code=…` link under the certificate. |
 | **Backend crashed** | toasts “Cannot reach the server” | In the terminal: `Ctrl+C`, then `pnpm start:all` (≈ 5 s). Data is kept in Postgres. Press **Reset demo** if the story is out of order. |
 | **Database down** | errors everywhere | `pnpm db:up`, wait 5 s, then **Reset demo**. |
-| **Everything fails** | — | Show the recorded run instead: the screenshots in `docs/rehearsal/` (in step order) and the CLI demo output `docs/demo-output.txt` (54 checks). Or run `pnpm demo` in a terminal: it tells the whole story in text. |
+| **Everything fails** | — | Show the recorded run instead: the screenshots in `docs/rehearsal/` (in step order) and the CLI demo output `docs/demo-output.txt` (62 checks). Or run `pnpm demo` in a terminal: it tells the whole story in text. |
 
 ---
 
@@ -88,13 +88,15 @@ Good things to show live:
 
 **Keyboard:** **→** / **PageDown** / **Space** = next step. The scenario tabs **A–F** jump between scenarios. Each step’s ▶ re-runs that step.
 
-**Root record IDs.** These are built from the birth year, which the seed computes relative to the reset date. Confirm them under **Commune → Root records** on the day:
+**KIDCs (prototype, NSPI 2017–2026).** Root record IDs are KIDCs: 10 digits = reserved digit 1 (citizen) + 8 random digits + Mod 11 check digit. The seeded people keep the same KIDC after every reset; new births get a random one. If a judge asks: no commune, year or sequence is inside the ID, and a mistyped digit is rejected by the check digit.
 
-| Who | ID (on 25 Nov 2026) | Story |
+| Who | KIDC | Story |
 |---|---|---|
-| C · HENG DALIN (6) | `KH-120101-2020-000001` | school enrolment |
-| D · PICH MAKARA (turns 15 on reset day) | `KH-171001-2011-000001` | first ID card |
-| E · TEP CHANMONEY → CHANMONY (16) | `KH-120202-2010-000001` | correction |
+| C · HENG DALIN (6) | `1760895687` | school enrolment |
+| D · PICH MAKARA (turns 15 on reset day) | `1155679172` | first ID card |
+| E · TEP CHANMONEY → CHANMONY (16) | `1479837113` | correction |
+
+**If a judge asks "is this the real CamDigiKey / MoI API?"** The CamDigiKey KYC endpoints (`info-v2.1`, `info-face-v2.1`, `ocr-idcard-v2.1` under `/r1/CAMBODIA/GOV/CAMDX-20201222/CAMDIGIKEY_KYC/`) mirror the published API: same paths, request fields and `{ error, message, data: { idNumber, score, incorrectFields } }` response (`pnpm demo` section G). Consent requests and tokens are our extension and are labelled *Root Record extension (not part of the real CamDigiKey API)*. MoI civil registry, MoH, MoEYS and verify have no public spec: their contracts are in `docs/openapi/`, each marked *Assumed contract — to confirm with the ministry*. The birth record follows the official certificate copy form (child, father, mother, residence at birth, register book, certificate no., registrar).
 
 **Demo accounts (CamDigiKey picker).** In the URL these are `/citizen?as=U-…`:
 

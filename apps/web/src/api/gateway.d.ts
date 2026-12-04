@@ -266,7 +266,7 @@ export interface components {
             providerMember: string;
             /** @example MOI/CIVIL_REGISTRY/getRecord */
             service: string;
-            /** @example KH-1201••-2020-••••01 */
+            /** @example 1••••••687 */
             subjectMasked: string | null;
             fieldsReturned: string[];
             fieldsStripped: string[];
@@ -316,7 +316,10 @@ export interface components {
         PublishEventDto: {
             /** @enum {string} */
             eventType: "record.created" | "record.corrected" | "consent.decided" | "registration.awaiting_parent" | "correction.rejected";
-            /** @example KH-120101-2026-000001 */
+            /**
+             * @description KIDC (prototype, NSPI 2017–2026): 10 digits, reserved digit 1 or 9, 8 random digits, Mod 11 check digit
+             * @example 1760895687
+             */
             subjectRootRecordId?: Record<string, never> | null;
             data: Record<string, never>;
         };

@@ -2,14 +2,14 @@ import { ALL_CORRECTION_TYPES, CorrectionType, ErrorCode, daysBetween, isIsoDate
 
 /** Keys a clerk must/may send in `changes` for each correction type. */
 export const CORRECTION_INPUT: Record<CorrectionType, string[]> = {
-  [CorrectionType.NAME_KH_SPELLING]: ['nameKh'],
-  [CorrectionType.NAME_LATIN_SPELLING]: ['nameLatin'],
-  [CorrectionType.SEX]: ['sex'],
-  [CorrectionType.DATE_OF_BIRTH]: ['dateOfBirth'],
+  [CorrectionType.NAME_KH_SPELLING]: ['lastNameKh', 'firstNameKh'],
+  [CorrectionType.NAME_LATIN_SPELLING]: ['lastNameEn', 'firstNameEn'],
+  [CorrectionType.GENDER]: ['gender'],
+  [CorrectionType.DATE_OF_BIRTH]: ['dob'],
   [CorrectionType.LUNAR_DATE_OF_BIRTH]: [],
-  [CorrectionType.PLACE_OF_BIRTH]: ['placeOfBirthCode'],
-  [CorrectionType.REGISTRATION_ADDRESS]: ['provinceCode', 'districtCode', 'communeCode'],
-  [CorrectionType.PARENT_DETAILS]: ['motherNid', 'fatherNid'],
+  [CorrectionType.PLACE_OF_BIRTH]: ['placeOfBirthCode', 'pobVillage'],
+  [CorrectionType.REGISTRATION_ADDRESS]: ['provinceCode', 'districtCode', 'communeCode', 'residenceVillage'],
+  [CorrectionType.PARENT_DETAILS]: ['motherIdNumber', 'fatherIdNumber'],
   [CorrectionType.DUPLICATE_REGISTRATION]: ['duplicateOf'],
 };
 
@@ -17,15 +17,17 @@ export const CORRECTION_INPUT: Record<CorrectionType, string[]> = {
 export const MAX_LATIN_NAME_EDITS = (len: number): number => Math.max(2, Math.ceil(len * 0.2));
 export const MAX_KHMER_NAME_EDITS = 2;
 export const MAX_DOB_SHIFT_DAYS = 31;
-/** A one-digit typo in a parent NID. TODO(policy): real process should verify the parent identity documents. */
+/** A one-digit typo in a parent ID number. TODO(policy): real process should verify the parent identity documents. */
 export const MAX_NID_DIGIT_EDITS = 1;
 
 export interface CurrentForCorrection {
-  nameKh: string;
-  nameLatin: string;
-  dateOfBirth: string;
-  motherNid: string;
-  fatherNid: string | null;
+  lastNameKh: string;
+  firstNameKh: string;
+  lastNameEn: string;
+  firstNameEn: string;
+  dob: string;
+  motherIdNumber: string | null;
+  fatherIdNumber: string | null;
 }
 
 export type CorrectionAssessment =
@@ -56,38 +58,40 @@ export function assessCorrection(type: string, current: CurrentForCorrection, ra
 
   switch (t) {
     case CorrectionType.NAME_LATIN_SPELLING: {
-      const next = need('nameLatin');
-      if (!next) return invalid('changes.nameLatin is required');
-      const a = normaliseLatinName(current.nameLatin);
-      const b = normaliseLatinName(next);
+      if (!need('lastNameEn') && !need('firstNameEn')) return invalid('changes.lastNameEn or changes.firstNameEn is required');
+      const next = { last: normaliseLatinName(need('lastNameEn') ?? current.lastNameEn), first: normaliseLatinName(need('firstNameEn') ?? current.firstNameEn) };
+      const a = normaliseLatinName(`${current.lastNameEn} ${current.firstNameEn}`);
+      const b = `${next.last} ${next.first}`;
       if (a === b) return invalid('New Latin name is identical to the current one');
       const sameParts = a.split(' ').length === b.split(' ').length;
       const dist = levenshtein(a, b);
       if (!sameParts || dist > MAX_LATIN_NAME_EDITS(a.length)) {
         return court(`Changing "${a}" to "${b}" (${dist} edits) is a change of name, not a spelling correction — requires a court order`);
       }
-      changes.nameLatin = b;
+      if ('lastNameEn' in changes) changes.lastNameEn = next.last;
+      if ('firstNameEn' in changes) changes.firstNameEn = next.first;
       break;
     }
     case CorrectionType.NAME_KH_SPELLING: {
-      const next = need('nameKh');
-      if (!next) return invalid('changes.nameKh is required');
-      const a = normaliseKhmerName(current.nameKh);
-      const b = normaliseKhmerName(next);
+      if (!need('lastNameKh') && !need('firstNameKh')) return invalid('changes.lastNameKh or changes.firstNameKh is required');
+      const next = { last: normaliseKhmerName(need('lastNameKh') ?? current.lastNameKh), first: normaliseKhmerName(need('firstNameKh') ?? current.firstNameKh) };
+      const a = normaliseKhmerName(`${current.lastNameKh} ${current.firstNameKh}`);
+      const b = `${next.last} ${next.first}`;
       if (a === b) return invalid('New Khmer name is identical to the current one');
       if (levenshtein(a, b) > MAX_KHMER_NAME_EDITS) {
         return court(`Changing "${a}" to "${b}" is a change of name, not a spelling correction — requires a court order`);
       }
-      changes.nameKh = b;
+      if ('lastNameKh' in changes) changes.lastNameKh = next.last;
+      if ('firstNameKh' in changes) changes.firstNameKh = next.first;
       break;
     }
-    case CorrectionType.SEX:
-      if (need('sex') !== 'M' && need('sex') !== 'F') return invalid('changes.sex must be M or F');
+    case CorrectionType.GENDER:
+      if (need('gender') !== 'M' && need('gender') !== 'F') return invalid('changes.gender must be M or F');
       break;
     case CorrectionType.DATE_OF_BIRTH: {
-      const next = need('dateOfBirth');
-      if (!next || !isIsoDate(next)) return invalid('changes.dateOfBirth must be YYYY-MM-DD');
-      if (Math.abs(daysBetween(current.dateOfBirth, next)) > MAX_DOB_SHIFT_DAYS) {
+      const next = need('dob');
+      if (!next || !isIsoDate(next)) return invalid('changes.dob must be YYYY-MM-DD');
+      if (Math.abs(daysBetween(current.dob, next)) > MAX_DOB_SHIFT_DAYS) {
         return court(`Moving the date of birth by more than ${MAX_DOB_SHIFT_DAYS} days requires a court order`);
       }
       break;
@@ -95,7 +99,7 @@ export function assessCorrection(type: string, current: CurrentForCorrection, ra
     case CorrectionType.LUNAR_DATE_OF_BIRTH:
       break; // recomputed from the Gregorian date
     case CorrectionType.PLACE_OF_BIRTH:
-      if (!need('placeOfBirthCode')) return invalid('changes.placeOfBirthCode is required');
+      if (!need('placeOfBirthCode') && !('pobVillage' in changes)) return invalid('changes.placeOfBirthCode or changes.pobVillage is required');
       break;
     case CorrectionType.REGISTRATION_ADDRESS:
       if (!need('provinceCode') || !need('districtCode') || !need('communeCode')) {
@@ -103,23 +107,23 @@ export function assessCorrection(type: string, current: CurrentForCorrection, ra
       }
       break;
     case CorrectionType.PARENT_DETAILS: {
-      if (!('motherNid' in changes) && !('fatherNid' in changes)) return invalid('changes.motherNid or changes.fatherNid is required');
+      if (!('motherIdNumber' in changes) && !('fatherIdNumber' in changes)) return invalid('changes.motherIdNumber or changes.fatherIdNumber is required');
       for (const [key, old] of [
-        ['motherNid', current.motherNid],
-        ['fatherNid', current.fatherNid],
+        ['motherIdNumber', current.motherIdNumber],
+        ['fatherIdNumber', current.fatherIdNumber],
       ] as const) {
         if (!(key in changes)) continue;
         const next = changes[key];
         if (!next) return invalid(`${key} cannot be removed administratively`);
         // Adding a missing father is an acknowledgement; replacing a parent is not clerical.
         if (old && levenshtein(old, next) > MAX_NID_DIGIT_EDITS) {
-          return court(`Replacing the ${key === 'motherNid' ? 'mother' : 'father'} (not a typo in the NID) requires a court order`);
+          return court(`Replacing the ${key === 'motherIdNumber' ? 'mother' : 'father'} (not a typo in the ID number) requires a court order`);
         }
       }
       break;
     }
     case CorrectionType.DUPLICATE_REGISTRATION:
-      if (!need('duplicateOf')) return invalid('changes.duplicateOf (surviving rootRecordId) is required');
+      if (!need('duplicateOf')) return invalid('changes.duplicateOf (surviving KIDC) is required');
       break;
   }
   return { ok: true, type: t, changes };

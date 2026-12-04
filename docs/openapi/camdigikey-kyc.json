@@ -1,0 +1,257 @@
+{
+  "openapi": "3.0.0",
+  "paths": {
+    "/r1/CAMBODIA/GOV/CAMDX-20201222/CAMDIGIKEY_KYC/info-v2.1": {
+      "post": {
+        "description": "Reached through CamDX at /r1/CAMBODIA/GOV/CAMDX-20201222/CAMDIGIKEY_KYC/{endpoint}. Mirrors the published CamDigiKey KYC API (path, request fields, response wrapper). The mock scores the text fields only; face and ID-card images are not modelled.",
+        "operationId": "kyc_info_v2_1",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KycRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KycResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
+        "summary": "CamDigiKey KYC info-v2.1",
+        "tags": [
+          "camdigikey-kyc"
+        ],
+        "parameters": []
+      }
+    },
+    "/r1/CAMBODIA/GOV/CAMDX-20201222/CAMDIGIKEY_KYC/info-face-v2.1": {
+      "post": {
+        "description": "Reached through CamDX at /r1/CAMBODIA/GOV/CAMDX-20201222/CAMDIGIKEY_KYC/{endpoint}. Mirrors the published CamDigiKey KYC API (path, request fields, response wrapper). The mock scores the text fields only; face and ID-card images are not modelled.",
+        "operationId": "kyc_info_face_v2_1",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KycRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KycResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
+        "summary": "CamDigiKey KYC info-face-v2.1",
+        "tags": [
+          "camdigikey-kyc"
+        ],
+        "parameters": []
+      }
+    },
+    "/r1/CAMBODIA/GOV/CAMDX-20201222/CAMDIGIKEY_KYC/ocr-idcard-v2.1": {
+      "post": {
+        "description": "Reached through CamDX at /r1/CAMBODIA/GOV/CAMDX-20201222/CAMDIGIKEY_KYC/{endpoint}. Mirrors the published CamDigiKey KYC API (path, request fields, response wrapper). The mock scores the text fields only; face and ID-card images are not modelled.",
+        "operationId": "kyc_ocr_idcard_v2_1",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KycRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KycResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
+        "summary": "CamDigiKey KYC ocr-idcard-v2.1",
+        "tags": [
+          "camdigikey-kyc"
+        ],
+        "parameters": []
+      }
+    }
+  },
+  "info": {
+    "title": "CamDigiKey KYC (mock of the published API)",
+    "description": "Mirrors the published CamDigiKey KYC API (paths, request fields, response wrapper). Error codes other than 0 are assumptions; image inputs are not modelled.",
+    "version": "0.3.0",
+    "contact": {},
+    "x-contract-status": "mirrors-published-api"
+  },
+  "tags": [
+    {
+      "name": "camdigikey-kyc",
+      "description": "CamDigiKey KYC — mirrors the published API (/r1/CAMBODIA/GOV/CAMDX-20201222/CAMDIGIKEY_KYC/{info-v2.1 | info-face-v2.1 | ocr-idcard-v2.1})."
+    }
+  ],
+  "servers": [],
+  "components": {
+    "securitySchemes": {
+      "bearer": {
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "type": "http"
+      },
+      "gateway-signature": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-Gateway-Signature"
+      }
+    },
+    "schemas": {
+      "KycDataDto": {
+        "type": "object",
+        "properties": {
+          "idNumber": {
+            "type": "string"
+          },
+          "score": {
+            "type": "number",
+            "description": "Share of the submitted fields that match (0–100)",
+            "example": 100
+          },
+          "incorrectFields": {
+            "example": [],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "idNumber",
+          "score",
+          "incorrectFields"
+        ]
+      },
+      "KycRequestDto": {
+        "type": "object",
+        "properties": {
+          "idNumber": {
+            "type": "string",
+            "example": "100000001"
+          },
+          "firstNameKh": {
+            "type": "string",
+            "example": "ចន្ទនារី"
+          },
+          "lastNameKh": {
+            "type": "string",
+            "example": "សុខ"
+          },
+          "firstNameEn": {
+            "type": "string",
+            "example": "CHANNARY"
+          },
+          "lastNameEn": {
+            "type": "string",
+            "example": "SOK"
+          },
+          "gender": {
+            "type": "string",
+            "enum": [
+              "M",
+              "F"
+            ]
+          },
+          "dob": {
+            "type": "string",
+            "example": "1995-03-12"
+          },
+          "issuedDate": {
+            "type": "string",
+            "example": "2022-04-18"
+          },
+          "expiredDate": {
+            "type": "string",
+            "example": "2032-04-18"
+          }
+        },
+        "required": [
+          "idNumber",
+          "firstNameKh",
+          "lastNameKh",
+          "firstNameEn",
+          "lastNameEn",
+          "gender",
+          "dob",
+          "issuedDate",
+          "expiredDate"
+        ]
+      },
+      "KycResponseDto": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "number",
+            "example": 0,
+            "description": "0 = success"
+          },
+          "message": {
+            "type": "string",
+            "example": "Success"
+          },
+          "data": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/KycDataDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "error",
+          "message",
+          "data"
+        ]
+      }
+    }
+  }
+}

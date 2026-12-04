@@ -1,19 +1,19 @@
-import { RecordField, pickFields } from '@rr/shared';
+import { RecordField, intersectPaths, pickPaths } from '@rr/shared';
 
 /**
- * Fields a client may receive = ACL ∩ consent (when consent applies).
- * rootRecordId is always kept when the ACL allows it, so the client can correlate.
+ * Fields a client may receive = ACL ∩ consent (when consent applies). Entries are top-level fields
+ * (`mother`) or dotted paths into a parent (`mother.lastNameKh`); `mother` covers every `mother.*`.
+ * kidc is always kept when the ACL allows it, so the client can correlate.
  */
 export function effectiveFields(aclFields: readonly string[], consentFields?: readonly string[] | null): string[] {
-  const acl = new Set(aclFields);
-  if (!consentFields) return [...acl];
-  const out = consentFields.filter((f) => acl.has(f));
-  if (acl.has(RecordField.rootRecordId) && !out.includes(RecordField.rootRecordId)) out.unshift(RecordField.rootRecordId);
-  return [...new Set(out)];
+  if (!consentFields) return [...new Set(aclFields)];
+  const out = intersectPaths(consentFields, aclFields);
+  if (aclFields.includes(RecordField.kidc) && !out.includes(RecordField.kidc)) out.unshift(RecordField.kidc);
+  return out;
 }
 
-/** Strip every top-level key that is not allowed. Non-object bodies are dropped entirely. */
+/** Keep only the allowed fields / paths. Non-object bodies are dropped entirely. */
 export function filterBody(body: unknown, allowed: readonly string[]): Record<string, unknown> {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return {};
-  return pickFields(body as Record<string, unknown>, allowed);
+  return pickPaths(body as Record<string, unknown>, allowed);
 }

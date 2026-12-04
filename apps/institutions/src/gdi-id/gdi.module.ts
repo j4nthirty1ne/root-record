@@ -15,7 +15,7 @@ import {
   ageInYears,
   decodeJwtUnsafe,
 } from '@rr/shared';
-import { IsNotEmpty, IsOptional, IsString, Matches } from 'class-validator';
+import { IsNotEmpty, IsOptional, IsString } from 'class-validator';
 import { apiError } from '../common/api-error';
 import { FieldChangeDto, PartialRecordDto } from '../common/api-docs';
 import { GatewayEventDto } from '../common/event.dto';
@@ -24,6 +24,7 @@ import { GatewayRequestGuard } from '../common/gateway-request.guard';
 import { pgAdapter } from '../common/prisma-adapter';
 import { FieldChange, applyCorrection } from '../common/record-sync';
 import { AccessRequest, IdApplication, Prisma, PrismaClient } from './generated/prisma/client';
+import { IsKidc, KIDC_DESCRIPTION } from '../common/is-kidc';
 
 @Injectable()
 export class GdiPrisma extends PrismaClient implements OnModuleDestroy {
@@ -35,15 +36,13 @@ export class GdiPrisma extends PrismaClient implements OnModuleDestroy {
   }
 }
 
-const RID = /^KH-\d{6}-\d{4}-\d{6}$/;
-
 class IdApplicationDtoIn {
-  @ApiProperty({ example: 'KH-171001-2011-000001' }) @Matches(RID) rootRecordId!: string;
+  @ApiProperty({ example: '1155679172', description: KIDC_DESCRIPTION }) @IsKidc() rootRecordId!: string;
   @ApiProperty({ description: 'Consent token collected by GDI (API path)' }) @IsString() @IsNotEmpty() consentToken!: string;
 }
 
 class AccessRequestDtoIn {
-  @ApiProperty({ example: 'KH-171001-2011-000001' }) @Matches(RID) rootRecordId!: string;
+  @ApiProperty({ example: '1155679172', description: KIDC_DESCRIPTION }) @IsKidc() rootRecordId!: string;
 }
 
 class AppQuery {
@@ -84,17 +83,8 @@ class ApplyResultDto {
 }
 
 export const GDI_MIN_AGE = AGE_OF_SELF_CONSENT; // 15
-export const GDI_FIELDS: RecordField[] = [
-  RecordField.nameKh,
-  RecordField.nameLatin,
-  RecordField.dateOfBirth,
-  RecordField.sex,
-  RecordField.lunarDateOfBirth,
-  RecordField.placeOfBirth,
-  RecordField.parents,
-  RecordField.parentNids,
-  RecordField.nationality,
-];
+/** Everything on the birth record, including both parents in full. */
+export const GDI_FIELDS: string[] = Object.values(RecordField).filter((f) => f !== RecordField.kidc);
 
 @Injectable()
 export class GdiService {
@@ -175,8 +165,8 @@ export class GdiService {
       consentToken,
     });
     const r = res.body;
-    if (!r.dateOfBirth) throw apiError(422, 'INSUFFICIENT_DATA', 'Consent must include dateOfBirth', { fieldsReceived: Object.keys(r) });
-    const age = ageInYears(r.dateOfBirth);
+    if (!r.dob) throw apiError(422, 'INSUFFICIENT_DATA', 'Consent must include dob', { fieldsReceived: Object.keys(r) });
+    const age = ageInYears(r.dob);
     if (age < GDI_MIN_AGE) {
       throw apiError(422, ErrorCode.SUBJECT_TOO_YOUNG, `National ID cards are issued from age ${GDI_MIN_AGE}; subject is ${age}`);
     }

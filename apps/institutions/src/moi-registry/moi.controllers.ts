@@ -30,7 +30,7 @@ class InboxQuery {
 }
 
 class SearchQuery {
-  @ApiPropertyOptional({ description: 'rootRecordId or name fragment' }) @IsOptional() @IsString() q?: string;
+  @ApiPropertyOptional({ description: 'KIDC or name fragment' }) @IsOptional() @IsString() q?: string;
 }
 
 @ApiTags('moi-registry')
@@ -87,7 +87,7 @@ export class RegistrationsController {
   @Post(':id/parent-confirm')
   @UseGuards(GatewayRequestGuard)
   @ApiSecurity('gateway-signature')
-  @ApiOperation({ summary: '[gateway only, CamDigiKey] Parent confirms → CONFIRMED, rootRecordId assigned, signed QR issued' })
+  @ApiOperation({ summary: '[gateway only, CamDigiKey] Parent confirms → CONFIRMED, KIDC + register entry assigned, signed QR issued' })
   @ApiCreatedResponse({ type: ConfirmResultDto })
   confirm(@Param('id') id: string, @Body() dto: ParentConfirmDto, @Req() req: GatewayRequest) {
     // The parent's identity is asserted by CamDigiKey (who authenticated them), never by the browser.
@@ -106,7 +106,7 @@ export class RecordsController {
   @Get(':rootRecordId')
   @UseGuards(GatewayRequestGuard)
   @ApiSecurity('gateway-signature')
-  @ApiOperation({ summary: '[gateway only] Full root record — the gateway filters fields per ACL ∩ consent' })
+  @ApiOperation({ summary: '[gateway only] Full birth record — the gateway filters fields (dotted paths for parents) per ACL ∩ consent' })
   @ApiOkResponse({ type: RootRecordDto })
   get(@Param('rootRecordId') id: string) {
     return this.moi.getRecord(id);
@@ -115,7 +115,7 @@ export class RecordsController {
   @Get(':rootRecordId/guardians')
   @UseGuards(GatewayRequestGuard)
   @ApiSecurity('gateway-signature')
-  @ApiOperation({ summary: '[gateway only] Guardian NIDs, name + date of birth (used by CamDigiKey approval rules)' })
+  @ApiOperation({ summary: '[gateway only] Guardian ID numbers, name + date of birth (used by CamDigiKey approval rules)' })
   guardians(@Param('rootRecordId') id: string) {
     return this.moi.guardians(id);
   }
@@ -162,7 +162,7 @@ export class ClerkRecordsController {
   }
 
   @Get(':rootRecordId/certificate')
-  @ApiOperation({ summary: '[clerk] Data for the printable A5 birth certificate incl. signed QR' })
+  @ApiOperation({ summary: '[clerk] Data for the printable certificate copy (សេចក្តីចម្លងសំបុត្រកំណើត) incl. signed QR' })
   @ApiOkResponse({ type: CertificateDto })
   certificate(@Param('rootRecordId') id: string) {
     return this.moi.certificate(id);
@@ -193,12 +193,12 @@ export class MoiPeopleController {
   }
 }
 
-@ApiTags('moi-registry')
 @Controller('moi')
 export class MoiPublicController {
   constructor(private readonly moi: MoiService) {}
 
   @Get('verify/:qrToken')
+  @ApiTags('verify')
   @ApiOperation({ summary: '[public] Verify a birth-certificate QR: valid/invalid, issuing commune, issue date — no personal data' })
   @ApiOkResponse({ type: VerifyResultDto })
   verify(@Param('qrToken') token: string) {
@@ -206,6 +206,7 @@ export class MoiPublicController {
   }
 
   @Get('admin-areas')
+  @ApiTags('moi-registry')
   @ApiOperation({ summary: '[public] Province/district/commune code list (no free-text addresses)' })
   @ApiOkResponse({ type: [AdminAreaDto] })
   areas() {

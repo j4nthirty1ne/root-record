@@ -5,7 +5,10 @@ import {
   generateEd25519KeyPair,
   levenshtein,
   parseClientId,
+  describePick,
+  intersectPaths,
   pickFields,
+  pickPaths,
   signEd25519,
   signJwt,
   verifyEd25519,
@@ -60,6 +63,27 @@ describe('helpers', () => {
   it('levenshtein works on Latin and Khmer', () => {
     expect(levenshtein('TEP CHANMONEY', 'TEP CHANMONY')).toBe(1);
     expect(levenshtein('សុខ', 'សុខា')).toBe(1);
+  });
+
+  it('pickPaths keeps whole fields or single keys of a parent', () => {
+    const rec = { kidc: '1', dob: 'd', father: { lastNameKh: 'ក', idNumber: '9' }, mother: null };
+    expect(pickPaths(rec, ['kidc', 'father.lastNameKh', 'mother.lastNameKh'])).toEqual({ kidc: '1', father: { lastNameKh: 'ក' }, mother: null });
+    expect(pickPaths(rec, ['father'])).toEqual({ father: { lastNameKh: 'ក', idNumber: '9' } });
+    expect(pickPaths(rec, ['nope', 'nope.x'])).toEqual({});
+  });
+
+  it('intersectPaths is a tree intersection', () => {
+    expect(intersectPaths(['father', 'dob'], ['father.idNumber', 'kidc'])).toEqual(['father.idNumber']);
+    expect(intersectPaths(['father.lastNameKh'], ['father', 'mother'])).toEqual(['father.lastNameKh']);
+    expect(intersectPaths(['dob'], ['dob'])).toEqual(['dob']);
+  });
+
+  it('describePick lists partly released parents by key', () => {
+    const rec = { kidc: '1', dob: 'd', father: { lastNameKh: 'ក', idNumber: '9' } };
+    expect(describePick(rec, pickPaths(rec, ['kidc', 'father.lastNameKh']))).toEqual({
+      returned: ['kidc', 'father.lastNameKh'],
+      stripped: ['dob', 'father.idNumber'],
+    });
   });
 
   it('pickFields keeps only listed keys', () => {

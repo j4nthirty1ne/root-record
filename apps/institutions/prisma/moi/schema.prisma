@@ -10,63 +10,85 @@ datasource db {
   schemas  = ["moi"]
 }
 
-/// Seeded administrative area code list (no free-text addresses).
+/// Seeded administrative area code list (no free-text addresses for communes and above).
 model AdminArea {
-  code       String  @id
+  code          String  @id
   /// PROVINCE | DISTRICT | COMMUNE
-  level      String
-  nameKh     String  @map("name_kh")
-  nameEn     String  @map("name_en")
-  parentCode String? @map("parent_code")
+  level         String
+  nameKh        String  @map("name_kh")
+  nameEn        String  @map("name_en")
+  parentCode    String? @map("parent_code")
+  /// Civil registrar of a commune (name printed on the certificate).
+  registrarName String? @map("registrar_name")
 
   @@map("admin_area")
   @@schema("moi")
 }
 
-/// MOI's own reference list of hospitals and their commune.
+/// MOI's own reference list of hospital locations (id → commune). Hospital names stay with MoH.
 model HospitalLocation {
   hospitalId  String @id @map("hospital_id")
-  name        String
   communeCode String @map("commune_code")
 
   @@map("hospital_location")
   @@schema("moi")
 }
 
-/// Mock of the national ID register (adults), used to pre-fill parents.
+/// Mock of the national ID register (adults), used to pre-fill and check parents.
 model NationalIdCitizen {
-  nid         String   @id
-  nameKh      String   @map("name_kh")
-  nameLatin   String   @map("name_latin")
-  dateOfBirth DateTime @map("date_of_birth") @db.Date
-  sex         String
-  communeCode String   @map("commune_code")
+  nid              String   @id
+  lastNameKh       String   @map("last_name_kh")
+  firstNameKh      String   @map("first_name_kh")
+  lastNameEn       String   @map("last_name_en")
+  firstNameEn      String   @map("first_name_en")
+  gender           String
+  dob              DateTime @db.Date
+  nationality      String   @default("KHM")
+  pobVillage       String   @map("pob_village")
+  pobCommune       String   @map("pob_commune")
+  pobDistrict      String   @map("pob_district")
+  pobProvince      String   @map("pob_province")
+  pobCountry       String   @map("pob_country")
+  /// Residence (registration commune for their children's births).
+  communeCode      String   @map("commune_code")
+  residenceVillage String   @map("residence_village")
 
   @@map("national_id_citizen")
   @@schema("moi")
 }
 
-/// A registration in progress at the commune (DRAFT -> CONFIRMED).
+/// A registration in progress at the commune (DRAFT → AWAITING_PARENT → CONFIRMED).
 model Registration {
   id                String    @id @default(uuid())
   notificationRef   String?   @unique @map("notification_ref")
+  /// Only used to cross-check the place of birth (the hospital name is not kept by MOI).
   hospitalId        String?   @map("hospital_id")
-  /// DRAFT | CONFIRMED
+  /// DRAFT | AWAITING_PARENT | CONFIRMED
   status            String    @default("DRAFT")
-  nameKh            String    @map("name_kh")
-  nameLatin         String    @map("name_latin")
-  sex               String
-  dateOfBirth       DateTime  @map("date_of_birth") @db.Date
+  lastNameKh        String    @map("last_name_kh")
+  firstNameKh       String    @map("first_name_kh")
+  lastNameEn        String    @map("last_name_en")
+  firstNameEn       String    @map("first_name_en")
+  gender            String
+  dob               DateTime  @db.Date
   birthAt           DateTime? @map("birth_at")
-  lunarDateOfBirth  String    @map("lunar_date_of_birth")
+  lunarDob          String?   @map("lunar_dob")
+  nationality       String    @default("KHM")
+  /// Place of birth: commune code from the admin-area list + village text.
+  placeOfBirthCode  String    @map("place_of_birth_code")
+  pobVillage        String    @default("") @map("pob_village")
+  /// Residence at birth (= registration commune).
   provinceCode      String    @map("province_code")
   districtCode      String    @map("district_code")
   communeCode       String    @map("commune_code")
-  placeOfBirthCode  String    @map("place_of_birth_code")
-  motherNid         String    @map("mother_nid")
-  fatherNid         String?   @map("father_nid")
+  residenceVillage  String    @default("") @map("residence_village")
+  /// ParentRecord JSON (names, nationality, dob, place of birth, idNumber).
+  mother            Json
+  father            Json?
+  motherIdNumber    String?   @map("mother_id_number")
+  fatherIdNumber    String?   @map("father_id_number")
   /// Snapshot of the hospital notification, used to cross-check the clerk's edits.
-  notifiedSex       String?   @map("notified_sex")
+  notifiedGender    String?   @map("notified_gender")
   notifiedBirthAt   DateTime? @map("notified_birth_at")
   notifiedPlaceCode String?   @map("notified_place_code")
   issues            Json      @default("[]")
@@ -76,40 +98,63 @@ model Registration {
   createdAt         DateTime  @default(now()) @map("created_at")
   updatedAt         DateTime  @updatedAt @map("updated_at")
 
-  @@index([motherNid, dateOfBirth])
+  @@index([motherIdNumber, dob])
   @@map("registration")
   @@schema("moi")
 }
 
-/// The ROOT RECORD: the verified birth record every other service reads.
+/// The ROOT RECORD: the verified birth record every other service reads. Its id is the KIDC.
 model RootRecord {
   rootRecordId     String           @id @map("root_record_id")
   registrationId   String           @unique @map("registration_id")
   /// ACTIVE | CANCELLED_DUPLICATE
   status           String           @default("ACTIVE")
   duplicateOf      String?          @map("duplicate_of")
-  nameKh           String           @map("name_kh")
-  nameLatin        String           @map("name_latin")
-  sex              String
-  dateOfBirth      DateTime         @map("date_of_birth") @db.Date
-  lunarDateOfBirth String           @map("lunar_date_of_birth")
+  lastNameKh       String           @map("last_name_kh")
+  firstNameKh      String           @map("first_name_kh")
+  lastNameEn       String           @map("last_name_en")
+  firstNameEn      String           @map("first_name_en")
+  gender           String
+  dob              DateTime         @db.Date
+  lunarDob         String?          @map("lunar_dob")
+  nationality      String           @default("KHM")
+  placeOfBirthCode String           @map("place_of_birth_code")
+  pobVillage       String           @default("") @map("pob_village")
   provinceCode     String           @map("province_code")
   districtCode     String           @map("district_code")
   communeCode      String           @map("commune_code")
-  placeOfBirthCode String           @map("place_of_birth_code")
-  hospitalId       String?          @map("hospital_id")
-  motherNid        String           @map("mother_nid")
-  fatherNid        String?          @map("father_nid")
-  nationality      String           @default("KHM")
+  residenceVillage String           @default("") @map("residence_village")
+  mother           Json
+  father           Json?
+  motherIdNumber   String?          @map("mother_id_number")
+  fatherIdNumber   String?          @map("father_id_number")
+  /// Registration entry, as printed on the certificate.
+  registerBookNo   String           @map("register_book_no")
+  certificateNo    String           @map("certificate_no")
+  registeredAt     DateTime         @map("registered_at")
+  issuedAtPlace    String           @map("issued_at_place")
+  registrarName    String           @map("registrar_name")
   version          Int              @default(1)
   qrTokenId        String           @unique @map("qr_token_id")
-  issuedAt         DateTime         @map("issued_at")
   createdAt        DateTime         @default(now()) @map("created_at")
   updatedAt        DateTime         @updatedAt @map("updated_at")
   revisions        RecordRevision[]
 
-  @@index([motherNid, dateOfBirth])
+  @@unique([communeCode, registerBookNo, certificateNo])
+  @@index([motherIdNumber, dob])
   @@map("root_record")
+  @@schema("moi")
+}
+
+/// Register book per commune and year: hands out certificate numbers in order.
+model RegisterBook {
+  communeCode     String @map("commune_code")
+  year            Int
+  bookNo          String @map("book_no")
+  nextCertificate Int    @default(1) @map("next_certificate")
+
+  @@id([communeCode, year])
+  @@map("register_book")
   @@schema("moi")
 }
 
@@ -133,12 +178,11 @@ model RecordRevision {
   @@schema("moi")
 }
 
-model CommuneSequence {
-  communeCode String @map("commune_code")
-  year        Int
-  next        Int    @default(1)
+/// Register of every KIDC ever issued. Rows are never deleted (not even by the demo reset), so a KIDC is never reused.
+model IssuedKidc {
+  kidc     String   @id
+  issuedAt DateTime @default(now()) @map("issued_at")
 
-  @@id([communeCode, year])
-  @@map("commune_sequence")
+  @@map("issued_kidc")
   @@schema("moi")
 }

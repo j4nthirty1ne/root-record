@@ -18,7 +18,7 @@ export function useDemoUsers() {
 export const CORRECTION_TYPES = [
   'NAME_KH_SPELLING',
   'NAME_LATIN_SPELLING',
-  'SEX',
+  'GENDER',
   'DATE_OF_BIRTH',
   'LUNAR_DATE_OF_BIRTH',
   'PLACE_OF_BIRTH',
@@ -30,13 +30,13 @@ export type CorrectionType = (typeof CORRECTION_TYPES)[number];
 
 /** Inputs a clerk fills for each correction type (mirrors the backend CORRECTION_INPUT). */
 export const CORRECTION_INPUTS: Record<CorrectionType, string[]> = {
-  NAME_KH_SPELLING: ['nameKh'],
-  NAME_LATIN_SPELLING: ['nameLatin'],
-  SEX: ['sex'],
-  DATE_OF_BIRTH: ['dateOfBirth'],
+  NAME_KH_SPELLING: ['lastNameKh', 'firstNameKh'],
+  NAME_LATIN_SPELLING: ['lastNameEn', 'firstNameEn'],
+  GENDER: ['gender'],
+  DATE_OF_BIRTH: ['dob'],
   LUNAR_DATE_OF_BIRTH: [],
-  PLACE_OF_BIRTH: ['placeOfBirthCode'],
-  REGISTRATION_ADDRESS: ['provinceCode', 'districtCode', 'communeCode'],
-  PARENT_DETAILS: ['motherNid', 'fatherNid'],
+  PLACE_OF_BIRTH: ['placeOfBirthCode', 'pobVillage'],
+  REGISTRATION_ADDRESS: ['provinceCode', 'districtCode', 'communeCode', 'residenceVillage'],
+  PARENT_DETAILS: ['motherIdNumber', 'fatherIdNumber'],
   DUPLICATE_REGISTRATION: ['duplicateOf'],
 };

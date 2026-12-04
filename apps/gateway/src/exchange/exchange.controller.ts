@@ -13,7 +13,7 @@ export class FeedRowDto {
   @ApiProperty({ example: 'MOEYS' }) clientMember!: string;
   @ApiProperty({ example: 'MOI' }) providerMember!: string;
   @ApiProperty({ example: 'MOI/CIVIL_REGISTRY/getRecord' }) service!: string;
-  @ApiProperty({ type: String, nullable: true, example: 'KH-1201••-2020-••••01' }) subjectMasked!: string | null;
+  @ApiProperty({ type: String, nullable: true, example: '1••••••687' }) subjectMasked!: string | null;
   @ApiProperty({ type: [String] }) fieldsReturned!: string[];
   @ApiProperty({ type: [String] }) fieldsStripped!: string[];
   @ApiProperty({ type: String, nullable: true }) consentIdShort!: string | null;

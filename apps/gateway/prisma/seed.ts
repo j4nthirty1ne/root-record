@@ -3,7 +3,7 @@
  * Idempotent: wipes and recreates registry tables (audit/outbox are left alone unless --wipe-runtime).
  */
 import { PrismaPg } from '@prisma/adapter-pg';
-import { EventType, MEMBER_SUBSYSTEM, MemberCode, RecordField as F, ServiceCode, optionalEnv, requireEnv, sha256Hex } from '@rr/shared';
+import { CAMDIGIKEY_KYC, EventType, KYC_ENDPOINTS, MEMBER_NAMES, MEMBER_SUBSYSTEM, MemberCode, PARENT_NAME_PATHS, RecordField as F, ServiceCode, optionalEnv, randomToken, requireEnv, sha256Hex } from '@rr/shared';
 import { PrismaClient } from '../src/generated/prisma/client';
 
 const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: requireEnv('DATABASE_URL') }) });
@@ -18,23 +18,22 @@ const MEMBERS: Record<MemberCode, string> = {
   [MemberCode.PASSPORT]: 'Passport Office',
 };
 
-/** Field-level ACL for MOI getRecord — the heart of data minimisation. */
-export const RECORD_ACL: Partial<Record<MemberCode, F[]>> = {
-  [MemberCode.MOEYS]: [F.rootRecordId, F.nameKh, F.nameLatin, F.dateOfBirth, F.sex, F.parents],
-  [MemberCode.GDI]: [
-    F.rootRecordId,
-    F.nameKh,
-    F.nameLatin,
-    F.dateOfBirth,
-    F.sex,
-    F.lunarDateOfBirth,
-    F.placeOfBirth,
-    F.parents,
-    F.parentNids,
-    F.nationality,
-  ],
-  [MemberCode.PASSPORT]: [F.rootRecordId, F.nameKh, F.nameLatin, F.dateOfBirth, F.sex, F.placeOfBirth, F.parents, F.nationality],
+const NAMES = [F.lastNameKh, F.firstNameKh, F.lastNameEn, F.firstNameEn];
+const parentPaths = (...fields: string[]) => (['father', 'mother'] as const).flatMap((p) => fields.map((f) => `${p}.${f}`));
+
+/**
+ * Field-level ACL for MOI getRecord — the heart of data minimisation. Entries are top-level fields or
+ * dotted paths into a parent: a school sees the parents' names but not their ID numbers or dates of birth.
+ */
+export const RECORD_ACL: Partial<Record<MemberCode, string[]>> = {
+  [MemberCode.MOEYS]: [F.kidc, ...NAMES, F.dob, F.gender, ...PARENT_NAME_PATHS],
+  [MemberCode.GDI]: Object.values(F), // the whole birth record, both parents in full
+  [MemberCode.PASSPORT]: [F.kidc, ...NAMES, F.dob, F.gender, F.placeOfBirth, F.nationality, ...parentPaths(...NAMES, 'nationality')],
 };
+
+/** CamDigiKey KYC (mirrors the published API): provider only, so it has no API key of its own. */
+const KYC_CLIENTS = [MemberCode.MOH, MemberCode.MOI, MemberCode.GDI];
+const EXT = '[Root Record extension, not part of the real CamDigiKey API] ';
 
 /** Service-level age policy on getRecord: GDI issues first IDs from 15, Passport (adult) from 18. */
 const MIN_SUBJECT_AGE: Partial<Record<MemberCode, number>> = {
@@ -67,6 +66,9 @@ async function main(): Promise<void> {
     const sub = await prisma.subsystem.create({ data: { memberCode: code, code: MEMBER_SUBSYSTEM[code], baseUrl: INST } });
     subsystemId[code] = sub.id;
   }
+  // The KYC provider never calls CamDX, so its API key is random and thrown away.
+  await prisma.member.create({ data: { code: CAMDIGIKEY_KYC.member, name: MEMBER_NAMES[CAMDIGIKEY_KYC.member] ?? 'CamDigiKey KYC', apiKeyHash: sha256Hex(randomToken(32)) } });
+  const kycSub = await prisma.subsystem.create({ data: { memberCode: CAMDIGIKEY_KYC.member, code: CAMDIGIKEY_KYC.subsystem, baseUrl: INST } });
 
   const moi = subsystemId[MemberCode.MOI]!;
   const createDraft = await prisma.service.create({
@@ -87,7 +89,7 @@ async function main(): Promise<void> {
       code: ServiceCode.getRecord,
       method: 'GET',
       upstreamPath: '/moi/records/{path}',
-      description: 'Read a root record (consent required, field-filtered per ACL ∩ consent)',
+      description: 'Read a birth record (consent required, field-filtered per ACL ∩ consent, down to parent fields)',
       returnsPersonalData: true,
       filterResponse: true,
       subjectInPath: true,
@@ -99,7 +101,7 @@ async function main(): Promise<void> {
       code: ServiceCode.getGuardians,
       method: 'GET',
       upstreamPath: '/moi/records/{path}/guardians',
-      description: 'Guardian NIDs + date of birth, used by CamDigiKey to decide who may approve consent',
+      description: 'Guardian ID numbers + date of birth, used by CamDigiKey to decide who may approve consent',
       returnsPersonalData: false,
       filterResponse: true,
       subjectInPath: true,
@@ -123,19 +125,25 @@ async function main(): Promise<void> {
   const lookupParent = await svc(moi, ServiceCode.lookupParent, 'GET', '/moi/citizens/{path}/summary', 'Hospital looks up a parent by NID (names only)', { filter: true });
   const getChildren = await svc(moi, ServiceCode.getChildren, 'GET', '/moi/parents/{path}/children', "A parent's own children (CamDigiKey 'My family')");
   const confirmRegistration = await svc(moi, ServiceCode.confirmRegistration, 'POST', '/moi/registrations/{path}/parent-confirm', 'Parent confirms a draft registration in CamDigiKey');
-  const createConsentRequest = await svc(cdk, ServiceCode.createConsentRequest, 'POST', '/camdigikey/consent-requests', 'An institution asks for consent (requester = calling member)');
-  const getConsentToken = await svc(cdk, ServiceCode.getConsentToken, 'GET', '/camdigikey/consent-requests/{path}/token', 'The requester collects its approved consent token (once)');
+  const createConsentRequest = await svc(cdk, ServiceCode.createConsentRequest, 'POST', '/camdigikey/consent-requests', `${EXT}An institution asks for consent (requester = calling member)`);
+  const getConsentToken = await svc(cdk, ServiceCode.getConsentToken, 'GET', '/camdigikey/consent-requests/{path}/token', `${EXT}The requester collects its approved consent token (once)`);
+  const kyc = await Promise.all(
+    KYC_ENDPOINTS.map((endpoint) =>
+      svc(kycSub.id, endpoint, 'POST', `/camdigikey/kyc/${endpoint}`, `CamDigiKey KYC ${endpoint}: check identity data against the ID card register (mirrors the published API)`),
+    ),
+  );
 
   const requesters = [MemberCode.MOEYS, MemberCode.GDI, MemberCode.PASSPORT];
   const acl = [
     { member: MemberCode.MOH, serviceId: createDraft.id, fields: [] as string[] },
-    { member: MemberCode.MOH, serviceId: lookupParent.id, fields: ['nid', 'nameKh', 'nameLatin'] },
-    { member: MemberCode.CAMDIGIKEY, serviceId: getGuardians.id, fields: [F.rootRecordId, F.nameKh, F.nameLatin, F.dateOfBirth, F.parentNids] as string[] },
+    { member: MemberCode.MOH, serviceId: lookupParent.id, fields: ['nid', ...NAMES] as string[] },
+    { member: MemberCode.CAMDIGIKEY, serviceId: getGuardians.id, fields: [F.kidc, ...NAMES, F.dob, 'guardians'] as string[] },
     { member: MemberCode.CAMDIGIKEY, serviceId: getChildren.id, fields: [] as string[] },
     { member: MemberCode.CAMDIGIKEY, serviceId: confirmRegistration.id, fields: [] as string[] },
     ...requesters.map((member) => ({ member, serviceId: createConsentRequest.id, fields: [] as string[] })),
     ...requesters.map((member) => ({ member, serviceId: getConsentToken.id, fields: [] as string[] })),
-    ...(Object.entries(RECORD_ACL) as [MemberCode, F[]][]).map(([member, fields]) => ({ member, serviceId: getRecord.id, fields: fields as string[] })),
+    ...(Object.entries(RECORD_ACL) as [MemberCode, string[]][]).map(([member, fields]) => ({ member, serviceId: getRecord.id, fields })),
+    ...KYC_CLIENTS.flatMap((member) => kyc.map((k) => ({ member, serviceId: k.id, fields: [] as string[] }))),
   ];
   for (const a of acl) {
     await prisma.aclRule.create({
@@ -163,7 +171,7 @@ async function main(): Promise<void> {
     await prisma.subscription.create({ data: { eventType, memberCode, endpoint: `${INST}${path}` } });
   }
 
-  console.log(`gateway seeded: ${Object.keys(MEMBERS).length} members, 8 services, ${acl.length} ACL rules, ${subs.length} subscriptions`);
+  console.log(`gateway seeded: ${Object.keys(MEMBERS).length + 1} members (incl. CamDigiKey KYC), ${8 + kyc.length} services, ${acl.length} ACL rules, ${subs.length} subscriptions`);
 }
 
 main()

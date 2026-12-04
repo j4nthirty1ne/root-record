@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { call, gw } from '../api/client';
+import { useFieldLabel } from '../lib/fields';
 import { usePrefs } from '../lib/prefs';
 import { useExchange, useLiveInterval, type FeedRow } from '../realtime/ExchangeProvider';
 import { Shell } from '../ui/Shell';
@@ -150,10 +151,10 @@ function shortService(s: string): string {
 }
 
 function DetailDrawer({ requestId, onClose }: { requestId: string; onClose: () => void }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const q = useQuery({ queryKey: ['exchange-detail', requestId], queryFn: () => call(gw.GET('/exchange/requests/{requestId}', { params: { path: { requestId } } })) });
   const r = q.data?.[0];
-  const label = (f: string) => (i18n.exists(`fields.${f}`) ? t(`fields.${f}`) : f);
+  const label = useFieldLabel();
   return (
     <motion.aside
       initial={{ x: 480 }}
@@ -211,7 +212,8 @@ function DetailDrawer({ requestId, onClose }: { requestId: string; onClose: () =
 }
 
 export default function Exchange() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
+  const label = useFieldLabel();
   const { time } = usePrefs();
   const { rows } = useExchange();
   const [selected, setSelected] = useState<string | null>(null);
@@ -268,15 +270,15 @@ export default function Exchange() {
                             <td className="min-w-64 px-2 py-1.5">
                               <div className="flex flex-wrap gap-1">
                                 {r.fieldsReturned
-                                  .filter((f) => f !== 'rootRecordId')
+                                  .filter((f) => f !== 'kidc')
                                   .slice(0, 4)
                                   .map((f) => (
                                     <span key={f} className="whitespace-nowrap rounded bg-emerald-500/15 px-1.5 text-xs text-emerald-300">
-                                      {i18n.exists(`fields.${f}`) ? t(`fields.${f}`) : f}
+                                      {label(f)}
                                     </span>
                                   ))}
-                                {r.fieldsReturned.filter((f) => f !== 'rootRecordId').length > 4 && (
-                                  <span className="rounded bg-emerald-500/15 px-1.5 text-xs text-emerald-300">+{r.fieldsReturned.filter((f) => f !== 'rootRecordId').length - 4}</span>
+                                {r.fieldsReturned.filter((f) => f !== 'kidc').length > 4 && (
+                                  <span className="rounded bg-emerald-500/15 px-1.5 text-xs text-emerald-300">+{r.fieldsReturned.filter((f) => f !== 'kidc').length - 4}</span>
                                 )}
                                 {r.fieldsStripped.length > 0 && <span className="rounded bg-red-500/20 px-1.5 text-xs text-red-300">{t('exchange.stripped', { n: r.fieldsStripped.length })}</span>}
                               </div>

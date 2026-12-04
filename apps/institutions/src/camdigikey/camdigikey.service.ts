@@ -8,11 +8,12 @@ import {
   EventType,
   GuardiansView,
   MemberCode,
-  RecordField,
   RegistrationAwaitingParentData,
   ServiceCode,
   ageInYears,
   dateOnly,
+  fullNameEn,
+  fullNameKh,
   randomToken,
   requireEnv,
   sha256Hex,
@@ -111,7 +112,7 @@ export class CamdigikeyService {
   }
 
   // ── consent requests (created by institutions through CamDX) ─────────────
-  async createRequest(requesterMember: string, input: { purpose: string; fields: RecordField[]; subjectRootRecordId: string }) {
+  async createRequest(requesterMember: string, input: { purpose: string; fields: string[]; subjectRootRecordId: string }) {
     // Ask the root-record owner who may decide (guardians + age) — through the gateway.
     const g = await this.gateway.call<GuardiansView>({
       method: 'GET',
@@ -119,18 +120,18 @@ export class CamdigikeyService {
       service: ServiceCode.getGuardians,
       path: input.subjectRootRecordId,
     });
-    const age = ageInYears(g.body.dateOfBirth);
+    const age = ageInYears(g.body.dob);
     const req = await this.db.consentRequest.create({
       data: {
         requesterMember,
         purpose: input.purpose,
         fields: [...new Set(input.fields)],
         subjectRootRecordId: input.subjectRootRecordId,
-        subjectNameKh: g.body.nameKh,
-        subjectNameLatin: g.body.nameLatin,
-        subjectDateOfBirth: g.body.dateOfBirth,
+        subjectNameKh: fullNameKh(g.body),
+        subjectNameLatin: fullNameEn(g.body),
+        subjectDateOfBirth: g.body.dob,
         approverRule: age < AGE_OF_SELF_CONSENT ? 'GUARDIAN' : 'SUBJECT',
-        guardianNids: (g.body.parentNids ?? []).map((p) => p.nid),
+        guardianNids: (g.body.guardians ?? []).map((p) => p.idNumber),
       },
     });
     return this.presentRequest(req);
@@ -185,8 +186,8 @@ export class CamdigikeyService {
     });
     const decision = decideApprover(user, {
       rootRecordId: req.subjectRootRecordId,
-      dateOfBirth: g.body.dateOfBirth,
-      guardianNids: (g.body.parentNids ?? []).map((p) => p.nid),
+      dateOfBirth: g.body.dob,
+      guardianNids: (g.body.guardians ?? []).map((p) => p.idNumber),
     });
     if (!decision.ok) throw apiError(403, decision.error, decision.message);
 
@@ -197,7 +198,7 @@ export class CamdigikeyService {
       sub: req.subjectRootRecordId,
       aud: req.requesterMember,
       purpose: req.purpose,
-      fields: req.fields as RecordField[],
+      fields: req.fields,
       jti: consentId,
       iat: now,
       exp: now + CONSENT_TTL_SECONDS,
@@ -298,9 +299,9 @@ export class CamdigikeyService {
       registrations: confirmations.map((c) => ({
         registrationId: c.registrationId,
         status: c.status,
-        child: { nameKh: c.childNameKh, nameLatin: c.childNameLatin, sex: c.childSex, dateOfBirth: c.childDob },
-        hospitalName: c.hospitalName,
-        rootRecordId: c.rootRecordId,
+        child: { nameKh: c.childNameKh, nameEn: c.childNameLatin, gender: c.childSex, dob: c.childDob },
+        placeOfBirth: c.placeOfBirth,
+        kidc: c.rootRecordId,
         createdAt: c.createdAt.toISOString(),
       })),
     };
@@ -324,7 +325,7 @@ export class CamdigikeyService {
       throw apiError(403, ErrorCode.NOT_A_PARENT, 'Only a parent named on this birth registration can confirm it');
     }
     if (pending.status !== 'PENDING') throw apiError(409, ErrorCode.CONSENT_REQUEST_CLOSED, 'Already confirmed');
-    const res = await this.gateway.call<{ rootRecordId: string; qrToken: string; issuedAt: string }>({
+    const res = await this.gateway.call<{ kidc: string; qrToken: string; registeredAt: string }>({
       method: 'POST',
       member: MemberCode.MOI,
       service: ServiceCode.confirmRegistration,
@@ -333,9 +334,9 @@ export class CamdigikeyService {
     });
     await this.db.pendingConfirmation.update({
       where: { registrationId },
-      data: { status: 'CONFIRMED', rootRecordId: res.body.rootRecordId, confirmedBy: user.id },
+      data: { status: 'CONFIRMED', rootRecordId: res.body.kidc, confirmedBy: user.id },
     });
-    return { registrationId, rootRecordId: res.body.rootRecordId, qrToken: res.body.qrToken, issuedAt: res.body.issuedAt };
+    return { registrationId, kidc: res.body.kidc, qrToken: res.body.qrToken, registeredAt: res.body.registeredAt };
   }
 
   async onEvent(ev: GatewayEventDto) {
@@ -345,12 +346,12 @@ export class CamdigikeyService {
       where: { registrationId: d.registrationId },
       create: {
         registrationId: d.registrationId,
-        parentNids: d.parentNids,
-        childNameKh: d.child.nameKh,
-        childNameLatin: d.child.nameLatin,
-        childSex: d.child.sex,
-        childDob: d.child.dateOfBirth,
-        hospitalName: d.hospitalName,
+        parentNids: d.parentIdNumbers,
+        childNameKh: fullNameKh(d.child),
+        childNameLatin: fullNameEn(d.child),
+        childSex: d.child.gender,
+        childDob: d.child.dob,
+        placeOfBirth: [d.placeOfBirth.village, d.placeOfBirth.commune, d.placeOfBirth.district, d.placeOfBirth.province].filter(Boolean).join(', '),
       },
       update: {},
     });
@@ -359,13 +360,15 @@ export class CamdigikeyService {
 }
 
 export interface FamilyChild {
-  rootRecordId: string;
-  nameKh: string;
-  nameLatin: string;
-  sex: string;
-  dateOfBirth: string;
-  lunarDateOfBirth: string;
+  kidc: string;
+  lastNameKh: string;
+  firstNameKh: string;
+  lastNameEn: string;
+  firstNameEn: string;
+  gender: string;
+  dob: string;
+  lunarDob: string | null;
   relationship: string;
-  issuedAt: string;
+  registeredAt: string;
   qrToken: string;
 }

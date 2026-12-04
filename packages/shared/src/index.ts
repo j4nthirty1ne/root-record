@@ -2,6 +2,7 @@ export * from './constants';
 export * from './crypto';
 export * from './jwt';
 export * from './records';
+export * from './kidc';
 export * from './dates';
 export * from './text';
 export * from './env';

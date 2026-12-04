@@ -5,9 +5,9 @@ import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { call, inst, type I } from '../api/client';
 import { explain, toastError } from '../lib/errors';
+import { fullNameEn, fullNameKh, placeText, useFieldLabel } from '../lib/fields';
 import { extractRootRecordId } from '../lib/format';
 import { usePrefs } from '../lib/prefs';
-import { areaName, useAdminAreas } from '../lib/queries';
 import { useLiveInterval } from '../realtime/ExchangeProvider';
 import { Shell } from '../ui/Shell';
 import { KhDate, QrInput } from '../ui/widgets';
@@ -15,9 +15,10 @@ import { Badge, Button, Card, Empty, Notice, ReadOnlyValue, Spinner, StatusBadge
 
 function Application({ app }: { app: I['IdApplicationDto'] }) {
   const { t } = useTranslation();
+  const label = useFieldLabel();
   const { prefs } = usePrefs();
-  const areas = useAdminAreas();
   const p = app.prefilled;
+  const nat = (code: string | null | undefined) => (code === 'KHM' ? (prefs.lang === 'km' ? 'ខ្មែរ' : 'Cambodian') : (code ?? '—'));
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between">
@@ -25,24 +26,44 @@ function Application({ app }: { app: I['IdApplicationDto'] }) {
         <StatusBadge status={app.status} />
       </div>
       <div className="grid gap-2 sm:grid-cols-2">
-        <ReadOnlyValue label={t('fields.nameKh')} value={p.nameKh} />
-        <ReadOnlyValue label={t('fields.nameLatin')} value={p.nameLatin} />
-        <ReadOnlyValue label={t('fields.dateOfBirth')} value={<KhDate date={p.dateOfBirth} lunar={p.lunarDateOfBirth} />} />
-        <ReadOnlyValue label={t('fields.sex')} value={p.sex ? t(`common.sex_${p.sex}`) : '—'} />
-        <ReadOnlyValue
-          label={t('fields.placeOfBirth')}
-          value={p.placeOfBirth ? `${areaName(areas.data, p.placeOfBirth.communeCode, prefs.lang)}, ${areaName(areas.data, p.placeOfBirth.provinceCode, prefs.lang)}` : '—'}
-        />
-        <ReadOnlyValue label={t('fields.nationality')} value={p.nationality === 'KHM' ? (prefs.lang === 'km' ? 'ខ្មែរ' : 'Cambodian') : (p.nationality ?? '—')} />
+        <ReadOnlyValue label={t('fields.nameKh')} value={fullNameKh(p)} />
+        <ReadOnlyValue label={t('fields.nameEn')} value={fullNameEn(p)} />
+        <ReadOnlyValue label={t('fields.dob')} value={<KhDate date={p.dob} lunar={p.lunarDob} />} />
+        <ReadOnlyValue label={t('fields.gender')} value={p.gender ? t(`common.sex_${p.gender}`) : '—'} />
+        <ReadOnlyValue label={t('fields.placeOfBirth')} value={placeText(p.placeOfBirth) || '—'} />
+        <ReadOnlyValue label={t('fields.nationality')} value={nat(p.nationality)} />
+        {(['father', 'mother'] as const).map((role) => {
+          const x = p[role];
+          return (
+            <ReadOnlyValue
+              key={role}
+              label={t(`fields.${role}`)}
+              value={
+                x ? (
+                  <span>
+                    {fullNameKh(x)} ({fullNameEn(x)})
+                    <span className="block text-xs font-normal text-slate-500">
+                      {[x.idNumber, x.dob, nat(x.nationality)].filter(Boolean).join(' · ')}
+                    </span>
+                  </span>
+                ) : (
+                  '—'
+                )
+              }
+            />
+          );
+        })}
         <div className="sm:col-span-2">
-          <ReadOnlyValue
-            label={t('fields.parents')}
-            value={p.parents?.map((x) => {
-              const nid = p.parentNids?.find((n) => n.relationship === x.relationship)?.nid;
-              return `${x.nameKh} (${x.nameLatin})${nid ? ` · ${nid}` : ''}`;
-            }).join(' — ') ?? '—'}
-          />
+          <ReadOnlyValue label={t('fields.residenceAtBirth')} value={placeText(p.residenceAtBirth) || '—'} />
         </div>
+        {p.registerBookNo && (
+          <div className="sm:col-span-2">
+            <ReadOnlyValue
+              label={`${t('fields.registerBookNo')} / ${t('fields.certificateNo')}`}
+              value={`${p.registerBookNo} / ${p.certificateNo ?? '—'} · ${p.issuedAtPlace ?? ''}`}
+            />
+          </div>
+        )}
       </div>
       {app.changeLog.length > 0 && (
         <div className="rounded-lg bg-accent-soft p-2 text-sm">
@@ -52,7 +73,7 @@ function Application({ app }: { app: I['IdApplicationDto'] }) {
           <ul className="mt-1">
             {app.changeLog.map((c) => (
               <li key={`${c.sourceEventId}-${c.field}`}>
-                <b>{t(`fields.${c.field}`)}</b>: <span className="text-red-700 line-through">{String(c.oldValue)}</span> →{' '}
+                <b>{label(c.field)}</b>: <span className="text-red-700 line-through">{String(c.oldValue)}</span> →{' '}
                 <span className="font-semibold text-emerald-700">{String(c.newValue)}</span>
               </li>
             ))}
@@ -109,7 +130,7 @@ export default function IdOffice() {
             <p className="mb-2 text-sm text-slate-600">{t('idOffice.enterId')}</p>
             <QrInput
               buttonLabel={t('idOffice.request')}
-              placeholder="KH-171001-2011-000001"
+              placeholder="1155679172"
               loading={request.isPending}
               onCode={(raw) => {
                 const id = extractRootRecordId(raw);
@@ -150,8 +171,8 @@ export default function IdOffice() {
                 {apps.data.map((x) => (
                   <li key={x.id} className="flex items-center justify-between gap-2 py-2">
                     <div>
-                      <div className="font-semibold">{x.prefilled.nameKh}</div>
-                      <div className="text-xs text-slate-500">{x.prefilled.nameLatin}</div>
+                      <div className="font-semibold">{fullNameKh(x.prefilled)}</div>
+                      <div className="text-xs text-slate-500">{fullNameEn(x.prefilled)}</div>
                     </div>
                     <div className="flex items-center gap-1">
                       {x.changeLog.length > 0 && <Badge tone="accent">↻</Badge>}

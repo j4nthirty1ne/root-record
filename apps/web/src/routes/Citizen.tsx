@@ -7,11 +7,13 @@ import { useSearchParams } from 'react-router';
 import { toast } from 'sonner';
 import { call, gw, inst, isApiError, type I } from '../api/client';
 import { explain, toastError } from '../lib/errors';
+import { fullNameEn, fullNameKh, useFieldLabel } from '../lib/fields';
+import { kidcQrPayload } from '../lib/format';
 import { usePrefs } from '../lib/prefs';
 import { useDemoUsers } from '../lib/queries';
 import { useLiveInterval } from '../realtime/ExchangeProvider';
 import { Shell } from '../ui/Shell';
-import { KhDate, PhoneFrame } from '../ui/widgets';
+import { KhDate, Kidc, PhoneFrame } from '../ui/widgets';
 import { Badge, Button, Chip, Empty, Notice, Spinner, cx } from '../ui/ui';
 
 const auth = (token: string) => ({ authorization: `Bearer ${token}` });
@@ -84,6 +86,7 @@ function LoginPicker({ onPick }: { onPick: (id: string) => void }) {
 
 function ConsentCard({ c, token, onDone }: { c: I['InboxConsentDto']; token: string; onDone: () => void }) {
   const { t, i18n } = useTranslation();
+  const label = useFieldLabel();
   const { n } = usePrefs();
   const approve = useMutation({
     mutationFn: () => call(inst.POST('/camdigikey/consent-requests/{id}/approve', { params: { path: { id: c.id }, ...H(token) } })),
@@ -128,7 +131,7 @@ function ConsentCard({ c, token, onDone }: { c: I['InboxConsentDto']; token: str
           <ul className="flex flex-wrap gap-1">
             {c.fields.map((f) => (
               <li key={f} className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-semibold">
-                {t(`fields.${f}`)}
+                {label(f)}
               </li>
             ))}
           </ul>
@@ -168,7 +171,7 @@ function InboxTab({ userId, token }: { userId: string; token: string }) {
   const confirm = useMutation({
     mutationFn: (id: string) => call(inst.POST('/camdigikey/me/registrations/{id}/confirm', { params: { path: { id }, ...H(token) } })),
     onSuccess: (r) => {
-      toast.success(t('citizen.confirmedBirth', { id: r.rootRecordId }));
+      toast.success(t('citizen.confirmedBirth', { id: r.kidc }));
       void q.refetch();
       void qc.invalidateQueries({ queryKey: ['live', 'cdk-family', userId] });
     },
@@ -189,11 +192,11 @@ function InboxTab({ userId, token }: { userId: string; token: string }) {
           </div>
           <div className="space-y-1 p-3 text-sm">
             <div className="text-lg font-bold">{r.child.nameKh}</div>
-            <div className="font-semibold text-slate-600">{r.child.nameLatin}</div>
+            <div className="font-semibold text-slate-600">{r.child.nameEn}</div>
             <div>
-              {t(`common.sex_${r.child.sex}`)} · <KhDate date={r.child.dateOfBirth} />
+              {t(`common.sex_${r.child.gender}`)} · <KhDate date={r.child.dob} />
             </div>
-            {r.hospitalName && <div className="text-slate-500">{r.hospitalName}</div>}
+            {r.placeOfBirth && <div className="text-slate-500">{r.placeOfBirth}</div>}
             <p className="pt-1 text-xs text-slate-500">{t('citizen.confirmBirthHint')}</p>
             <Button className="mt-2 w-full" loading={confirm.isPending} onClick={() => confirm.mutate(r.registrationId)}>
               {t('common.confirm')}
@@ -210,7 +213,7 @@ function InboxTab({ userId, token }: { userId: string; token: string }) {
           <ul className="space-y-1 text-sm">
             {doneRegs.map((r) => (
               <li key={r.registrationId} className="flex items-center gap-2 rounded-lg bg-emerald-50 p-2">
-                <CheckCircle2 className="size-4 text-emerald-600" /> {r.child.nameKh} · <span className="font-mono text-xs">{r.rootRecordId}</span>
+                <CheckCircle2 className="size-4 text-emerald-600" /> {r.child.nameKh} · <span className="font-mono text-xs">{r.kidc}</span>
               </li>
             ))}
             {d.recentDecisions.map((c) => (
@@ -232,33 +235,47 @@ function useFamily(userId: string, token: string) {
   return useQuery({ queryKey: ['live', 'cdk-family', userId], queryFn: () => call(inst.GET('/camdigikey/me/family', { params: H(token) })) });
 }
 
+/** The signed-in young person and their children, as one list of birth records. */
+interface Person {
+  kidc: string;
+  nameKh: string;
+  nameEn: string;
+  dob: string;
+  lunarDob: string | null;
+  gender: string | null;
+}
+function peopleOf(data: I['FamilyDto'] | undefined): Person[] {
+  if (!data) return [];
+  return [
+    ...(data.self ? [{ kidc: data.self.rootRecordId, nameKh: data.self.nameKh, nameEn: data.self.nameLatin, dob: data.self.dateOfBirth, lunarDob: null, gender: null }] : []),
+    ...data.children.map((c) => ({ kidc: c.kidc, nameKh: fullNameKh(c), nameEn: fullNameEn(c), dob: c.dob, lunarDob: c.lunarDob, gender: c.gender })),
+  ];
+}
+
 function FamilyTab({ userId, token }: { userId: string; token: string }) {
   const { t } = useTranslation();
   const q = useFamily(userId, token);
   if (q.isLoading) return <Spinner />;
   if (q.isError) return <Notice tone="error" title={explain(q.error)} />;
-  const people = [
-    ...(q.data!.self ? [{ ...q.data!.self, lunarDateOfBirth: null as string | null, label: t('citizen.myRecord') }] : []),
-    ...q.data!.children.map((c) => ({ ...c, label: t(`common.sex_${c.sex}`) })),
-  ];
+  const people = peopleOf(q.data).map((p) => ({ ...p, label: p.gender ? t(`common.sex_${p.gender}`) : t('citizen.myRecord') }));
   if (!people.length) return <Empty>{t('citizen.noChildren')}</Empty>;
   return (
     <div className="space-y-3">
       {people.map((p) => (
-        <article key={p.rootRecordId} className="rounded-2xl border border-slate-200 p-3 shadow-sm">
+        <article key={p.kidc} className="rounded-2xl border border-slate-200 p-3 shadow-sm">
           <div className="flex items-start justify-between gap-2">
             <div>
               <div className="text-lg font-bold">{p.nameKh}</div>
-              <div className="font-semibold text-slate-600">{p.nameLatin}</div>
+              <div className="font-semibold text-slate-600">{p.nameEn}</div>
               <div className="text-sm">
-                <KhDate date={p.dateOfBirth} lunar={p.lunarDateOfBirth} />
+                <KhDate date={p.dob} lunar={p.lunarDob} />
               </div>
             </div>
             <Badge tone="accent">{p.label}</Badge>
           </div>
           <div className="mt-3 flex flex-col items-center gap-1 rounded-xl bg-slate-50 p-3">
-            <QRCodeSVG value={p.rootRecordId} size={132} level="M" />
-            <div className="font-mono text-sm font-bold">{p.rootRecordId}</div>
+            <QRCodeSVG value={kidcQrPayload(p.kidc)} size={132} level="M" />
+            <Kidc id={p.kidc} className="items-center text-center text-sm" />
             <div className="text-center text-xs text-slate-500">{t('citizen.showAtSchool')}</div>
           </div>
         </article>
@@ -277,12 +294,13 @@ const memberOf = (client: string) => (client.includes('/') ? client.split('/')[2
 
 function DataUseTab({ userId, token }: { userId: string; token: string }) {
   const { t, i18n } = useTranslation();
+  const label = useFieldLabel();
   const { time, date } = usePrefs();
   const interval = useLiveInterval();
   const family = useFamily(userId, token);
-  const people = [...(family.data?.self ? [family.data.self] : []), ...(family.data?.children ?? [])];
+  const people = peopleOf(family.data);
   const [subject, setSubject] = useState<string | null>(null);
-  const active = subject ?? people[0]?.rootRecordId ?? null;
+  const active = subject ?? people[0]?.kidc ?? null;
   const audit = useQuery({
     queryKey: ['live', 'audit', active],
     enabled: !!active,
@@ -296,11 +314,11 @@ function DataUseTab({ userId, token }: { userId: string; token: string }) {
       <div className="flex flex-wrap gap-1">
         {people.map((p) => (
           <button
-            key={p.rootRecordId}
-            onClick={() => setSubject(p.rootRecordId)}
-            className={cx('rounded-full px-3 py-1 text-sm font-semibold', active === p.rootRecordId ? 'bg-accent text-white' : 'bg-slate-100')}
+            key={p.kidc}
+            onClick={() => setSubject(p.kidc)}
+            className={cx('rounded-full px-3 py-1 text-sm font-semibold', active === p.kidc ? 'bg-accent text-white' : 'bg-slate-100')}
           >
-            {i18n.language === 'km' ? p.nameKh : p.nameLatin}
+            {i18n.language === 'km' ? p.nameKh : p.nameEn}
           </button>
         ))}
       </div>
@@ -328,7 +346,7 @@ function DataUseTab({ userId, token }: { userId: string; token: string }) {
                     {a.fieldsReturned
                       .filter((f) => f !== 'rootRecordId')
                       .map((f) => (
-                        <Chip key={f}>{i18n.exists(`fields.${f}`) ? t(`fields.${f}`) : f}</Chip>
+                        <Chip key={f}>{label(f)}</Chip>
                       ))}
                   </div>
                 )}

@@ -1,0 +1,1804 @@
+{
+  "openapi": "3.0.0",
+  "paths": {
+    "/moi/registrations": {
+      "get": {
+        "operationId": "Registrations_inbox",
+        "parameters": [
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "description": "Comma-separated statuses",
+            "schema": {
+              "example": "DRAFT,AWAITING_PARENT",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RegistrationDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "summary": "[clerk] Registrar inbox: registrations created from hospital notifications",
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
+    "/moi/registrations/drafts": {
+      "post": {
+        "operationId": "Registrations_createDraft",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateDraftDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistrationDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
+        "summary": "[gateway only] Create a draft registration from a hospital birth notification (MOH → MOI)",
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
+    "/moi/registrations/{id}": {
+      "get": {
+        "operationId": "Registrations_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistrationDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "[clerk] Get a draft/confirmed registration with validation issues",
+        "tags": [
+          "moi-registry"
+        ]
+      },
+      "patch": {
+        "operationId": "Registrations_update",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateDraftDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistrationDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "[clerk] Edit a draft. Validation runs first; any ERROR → 422 and nothing is saved",
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
+    "/moi/registrations/{id}/validate": {
+      "post": {
+        "operationId": "Registrations_validate",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateDraftDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidateResultDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "[clerk] Dry-run validation of proposed edits (never saves)",
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
+    "/moi/registrations/{id}/send-to-parents": {
+      "post": {
+        "operationId": "Registrations_sendToParents",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistrationDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "[clerk] Validate, set AWAITING_PARENT and ask the parents via CamDigiKey (event)",
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
+    "/moi/registrations/{id}/parent-confirm": {
+      "post": {
+        "operationId": "Registrations_confirm",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ParentConfirmDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfirmResultDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
+        "summary": "[gateway only, CamDigiKey] Parent confirms → CONFIRMED, KIDC + register entry assigned, signed QR issued",
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
+    "/moi/records/{rootRecordId}": {
+      "get": {
+        "operationId": "Records_get",
+        "parameters": [
+          {
+            "name": "rootRecordId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RootRecordDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
+        "summary": "[gateway only] Full birth record — the gateway filters fields (dotted paths for parents) per ACL ∩ consent",
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
+    "/moi/records/{rootRecordId}/guardians": {
+      "get": {
+        "operationId": "Records_guardians",
+        "parameters": [
+          {
+            "name": "rootRecordId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
+        "summary": "[gateway only] Guardian ID numbers, name + date of birth (used by CamDigiKey approval rules)",
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
+    "/moi/records/{rootRecordId}/corrections": {
+      "post": {
+        "operationId": "Records_correct",
+        "parameters": [
+          {
+            "name": "rootRecordId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CorrectionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CorrectionResultDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "[clerk] Apply one of the 9 administrative corrections; pushes record.corrected to holders",
+        "tags": [
+          "moi-registry"
+        ]
+      },
+      "get": {
+        "operationId": "Records_history",
+        "parameters": [
+          {
+            "name": "rootRecordId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoryDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "[clerk] Full correction history (before/after per version)",
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
+    "/moi/records/{rootRecordId}/corrections/preview": {
+      "post": {
+        "operationId": "Records_preview",
+        "parameters": [
+          {
+            "name": "rootRecordId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CorrectionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CorrectionResultDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "[clerk] Dry run: before/after diff, or COURT_ORDER_REQUIRED — nothing is saved",
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
+    "/moi/clerk/records": {
+      "get": {
+        "operationId": "ClerkRecords_search",
+        "parameters": [
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "description": "KIDC or name fragment",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RecordSummaryDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "summary": "[clerk] Search root records by id or name",
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
+    "/moi/clerk/records/{rootRecordId}": {
+      "get": {
+        "operationId": "ClerkRecords_get",
+        "parameters": [
+          {
+            "name": "rootRecordId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClerkRecordDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
+    "/moi/clerk/records/{rootRecordId}/certificate": {
+      "get": {
+        "operationId": "ClerkRecords_certificate",
+        "parameters": [
+          {
+            "name": "rootRecordId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CertificateDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "[clerk] Data for the printable certificate copy (សេចក្តីចម្លងសំបុត្រកំណើត) incl. signed QR",
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
+    "/moi/citizens/{nid}/summary": {
+      "get": {
+        "operationId": "MoiPeople_citizen",
+        "parameters": [
+          {
+            "name": "nid",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CitizenSummaryDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
+        "summary": "[gateway only] Parent lookup for the hospital — names only",
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
+    "/moi/parents/{nid}/children": {
+      "get": {
+        "operationId": "MoiPeople_children",
+        "parameters": [
+          {
+            "name": "nid",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChildrenDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
+        "summary": "[gateway only] Children of a parent (CamDigiKey family view)",
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
+    "/moi/admin-areas": {
+      "get": {
+        "operationId": "MoiPublic_areas",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AdminAreaDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "summary": "[public] Province/district/commune code list (no free-text addresses)",
+        "tags": [
+          "MoiPublic",
+          "moi-registry"
+        ]
+      }
+    }
+  },
+  "info": {
+    "title": "MoI civil registry (mock)",
+    "description": "Assumed contract — to confirm with the ministry. This contract is what the Root Record prototype assumes; no public specification exists. Field names and paths may change once confirmed.",
+    "version": "0.3.0",
+    "contact": {},
+    "x-contract-status": "assumed"
+  },
+  "tags": [
+    {
+      "name": "moi-registry",
+      "description": "MoI civil registry (birth record owner). Assumed contract — to confirm with the ministry."
+    }
+  ],
+  "servers": [],
+  "components": {
+    "securitySchemes": {
+      "bearer": {
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "type": "http"
+      },
+      "gateway-signature": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-Gateway-Signature"
+      }
+    },
+    "schemas": {
+      "AdminAreaDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "level": {
+            "type": "string",
+            "enum": [
+              "PROVINCE",
+              "DISTRICT",
+              "COMMUNE"
+            ]
+          },
+          "nameKh": {
+            "type": "string"
+          },
+          "nameEn": {
+            "type": "string"
+          },
+          "parentCode": {
+            "type": "string",
+            "nullable": true
+          },
+          "registrarName": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "code",
+          "level",
+          "nameKh",
+          "nameEn",
+          "parentCode",
+          "registrarName"
+        ]
+      },
+      "CertificateDto": {
+        "type": "object",
+        "properties": {
+          "record": {
+            "$ref": "#/components/schemas/RootRecordDto"
+          },
+          "version": {
+            "type": "number"
+          },
+          "issueDate": {
+            "type": "string"
+          },
+          "issuingCommune": {
+            "$ref": "#/components/schemas/IssuingCommuneDto"
+          },
+          "qrToken": {
+            "type": "string"
+          },
+          "verifyUrl": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "record",
+          "version",
+          "issueDate",
+          "issuingCommune",
+          "qrToken",
+          "verifyUrl"
+        ]
+      },
+      "ChildDto": {
+        "type": "object",
+        "properties": {
+          "kidc": {
+            "type": "string"
+          },
+          "lastNameKh": {
+            "type": "string"
+          },
+          "firstNameKh": {
+            "type": "string"
+          },
+          "lastNameEn": {
+            "type": "string"
+          },
+          "firstNameEn": {
+            "type": "string"
+          },
+          "gender": {
+            "type": "string"
+          },
+          "dob": {
+            "type": "string"
+          },
+          "lunarDob": {
+            "type": "string",
+            "nullable": true
+          },
+          "relationship": {
+            "type": "string",
+            "enum": [
+              "MOTHER",
+              "FATHER"
+            ]
+          },
+          "registeredAt": {
+            "type": "string"
+          },
+          "qrToken": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kidc",
+          "lastNameKh",
+          "firstNameKh",
+          "lastNameEn",
+          "firstNameEn",
+          "gender",
+          "dob",
+          "lunarDob",
+          "relationship",
+          "registeredAt",
+          "qrToken"
+        ]
+      },
+      "ChildrenDto": {
+        "type": "object",
+        "properties": {
+          "parentNid": {
+            "type": "string"
+          },
+          "children": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChildDto"
+            }
+          }
+        },
+        "required": [
+          "parentNid",
+          "children"
+        ]
+      },
+      "CitizenSummaryDto": {
+        "type": "object",
+        "properties": {
+          "nid": {
+            "type": "string"
+          },
+          "lastNameKh": {
+            "type": "string"
+          },
+          "firstNameKh": {
+            "type": "string"
+          },
+          "lastNameEn": {
+            "type": "string"
+          },
+          "firstNameEn": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "nid",
+          "lastNameKh",
+          "firstNameKh",
+          "lastNameEn",
+          "firstNameEn"
+        ]
+      },
+      "ClerkRecordDto": {
+        "type": "object",
+        "properties": {
+          "record": {
+            "$ref": "#/components/schemas/RootRecordDto"
+          },
+          "version": {
+            "type": "number"
+          },
+          "status": {
+            "type": "string"
+          },
+          "internal": {
+            "$ref": "#/components/schemas/DraftFieldsDto"
+          }
+        },
+        "required": [
+          "record",
+          "version",
+          "status",
+          "internal"
+        ]
+      },
+      "ConfirmResultDto": {
+        "type": "object",
+        "properties": {
+          "kidc": {
+            "type": "string",
+            "description": "KIDC (prototype)"
+          },
+          "status": {
+            "type": "string"
+          },
+          "registeredAt": {
+            "type": "string"
+          },
+          "qrToken": {
+            "type": "string"
+          },
+          "verifyUrl": {
+            "type": "string"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ValidationIssueDto"
+            }
+          },
+          "record": {
+            "$ref": "#/components/schemas/RootRecordDto"
+          }
+        },
+        "required": [
+          "kidc",
+          "status",
+          "registeredAt",
+          "qrToken",
+          "verifyUrl",
+          "warnings",
+          "record"
+        ]
+      },
+      "CorrectionDto": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "description": "One of: NAME_KH_SPELLING, NAME_LATIN_SPELLING, GENDER, DATE_OF_BIRTH, LUNAR_DATE_OF_BIRTH, PLACE_OF_BIRTH, REGISTRATION_ADDRESS, PARENT_DETAILS, DUPLICATE_REGISTRATION. Anything else → COURT_ORDER_REQUIRED.",
+            "example": "NAME_LATIN_SPELLING"
+          },
+          "changes": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string",
+              "nullable": true
+            },
+            "example": {
+              "firstNameEn": "CHANMONY"
+            }
+          },
+          "reason": {
+            "type": "string",
+            "example": "Spelling error on the original certificate"
+          },
+          "requestedBy": {
+            "type": "string",
+            "example": "CLERK-120202-01"
+          }
+        },
+        "required": [
+          "type",
+          "reason",
+          "requestedBy"
+        ]
+      },
+      "CorrectionResultDto": {
+        "type": "object",
+        "properties": {
+          "dryRun": {
+            "type": "boolean"
+          },
+          "kidc": {
+            "type": "string"
+          },
+          "version": {
+            "type": "number"
+          },
+          "correctionType": {
+            "type": "string"
+          },
+          "changedFields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "before": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "after": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "internalChanges": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "field → [before, after] including internal (non-released) fields"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ValidationIssueDto"
+            }
+          },
+          "eventId": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "dryRun",
+          "kidc",
+          "version",
+          "correctionType",
+          "changedFields",
+          "before",
+          "after",
+          "internalChanges",
+          "warnings",
+          "eventId"
+        ]
+      },
+      "CreateDraftDto": {
+        "type": "object",
+        "properties": {
+          "notificationId": {
+            "type": "string",
+            "description": "MOH notification id"
+          },
+          "hospitalId": {
+            "type": "string",
+            "example": "H-PP-001",
+            "description": "Used only to check the place of birth"
+          },
+          "motherIdNumber": {
+            "type": "string",
+            "example": "100000001"
+          },
+          "fatherIdNumber": {
+            "type": "string",
+            "example": "100000002"
+          },
+          "gender": {
+            "type": "string",
+            "enum": [
+              "M",
+              "F"
+            ]
+          },
+          "birthAt": {
+            "type": "string",
+            "example": "2026-11-25T01:30:00.000Z"
+          },
+          "placeCode": {
+            "type": "string",
+            "example": "120202",
+            "description": "Commune code of the place of birth"
+          },
+          "placeVillage": {
+            "type": "string",
+            "example": "ភូមិ៣",
+            "description": "Village of the place of birth"
+          },
+          "lastNameKh": {
+            "type": "string",
+            "example": "កែវ"
+          },
+          "firstNameKh": {
+            "type": "string",
+            "example": "សុវណ្ណ"
+          },
+          "lastNameEn": {
+            "type": "string",
+            "example": "KEO"
+          },
+          "firstNameEn": {
+            "type": "string",
+            "example": "SOVANN"
+          }
+        },
+        "required": [
+          "notificationId",
+          "hospitalId",
+          "motherIdNumber",
+          "gender",
+          "birthAt",
+          "placeCode",
+          "lastNameKh",
+          "firstNameKh",
+          "lastNameEn",
+          "firstNameEn"
+        ]
+      },
+      "DraftFieldsDto": {
+        "type": "object",
+        "properties": {
+          "lastNameKh": {
+            "type": "string"
+          },
+          "firstNameKh": {
+            "type": "string"
+          },
+          "lastNameEn": {
+            "type": "string"
+          },
+          "firstNameEn": {
+            "type": "string"
+          },
+          "gender": {
+            "type": "string",
+            "enum": [
+              "M",
+              "F"
+            ]
+          },
+          "dob": {
+            "type": "string"
+          },
+          "lunarDob": {
+            "type": "string",
+            "nullable": true
+          },
+          "nationality": {
+            "type": "string"
+          },
+          "placeOfBirthCode": {
+            "type": "string",
+            "description": "Commune code of the place of birth"
+          },
+          "pobVillage": {
+            "type": "string"
+          },
+          "provinceCode": {
+            "type": "string"
+          },
+          "districtCode": {
+            "type": "string"
+          },
+          "communeCode": {
+            "type": "string"
+          },
+          "residenceVillage": {
+            "type": "string"
+          },
+          "mother": {
+            "$ref": "#/components/schemas/ParentRecordDto"
+          },
+          "father": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ParentRecordDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "lastNameKh",
+          "firstNameKh",
+          "lastNameEn",
+          "firstNameEn",
+          "gender",
+          "dob",
+          "lunarDob",
+          "nationality",
+          "placeOfBirthCode",
+          "pobVillage",
+          "provinceCode",
+          "districtCode",
+          "communeCode",
+          "residenceVillage",
+          "mother",
+          "father"
+        ]
+      },
+      "HistoryDto": {
+        "type": "object",
+        "properties": {
+          "kidc": {
+            "type": "string"
+          },
+          "currentVersion": {
+            "type": "number"
+          },
+          "status": {
+            "type": "string"
+          },
+          "revisions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RevisionDto"
+            }
+          }
+        },
+        "required": [
+          "kidc",
+          "currentVersion",
+          "status",
+          "revisions"
+        ]
+      },
+      "IssuingCommuneDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "nameKh": {
+            "type": "string"
+          },
+          "nameEn": {
+            "type": "string"
+          },
+          "districtKh": {
+            "type": "string"
+          },
+          "districtEn": {
+            "type": "string"
+          },
+          "provinceKh": {
+            "type": "string"
+          },
+          "provinceEn": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "nameKh",
+          "nameEn",
+          "districtKh",
+          "districtEn",
+          "provinceKh",
+          "provinceEn"
+        ]
+      },
+      "NotifiedDto": {
+        "type": "object",
+        "properties": {
+          "gender": {
+            "type": "string"
+          },
+          "birthDate": {
+            "type": "string"
+          },
+          "placeCode": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "gender",
+          "birthDate",
+          "placeCode"
+        ]
+      },
+      "ParentConfirmDto": {
+        "type": "object",
+        "properties": {
+          "confirmedByNid": {
+            "type": "string",
+            "description": "NID of the confirming parent (must be the mother or father on the draft)",
+            "example": "100000001"
+          }
+        },
+        "required": [
+          "confirmedByNid"
+        ]
+      },
+      "ParentPatchDto": {
+        "type": "object",
+        "properties": {
+          "lastNameKh": {
+            "type": "string"
+          },
+          "firstNameKh": {
+            "type": "string"
+          },
+          "lastNameEn": {
+            "type": "string"
+          },
+          "firstNameEn": {
+            "type": "string"
+          },
+          "nationality": {
+            "type": "string",
+            "example": "KHM"
+          },
+          "dob": {
+            "type": "string",
+            "example": "1995-03-12"
+          },
+          "placeOfBirth": {
+            "$ref": "#/components/schemas/PlaceInputDto"
+          },
+          "idNumber": {
+            "type": "string",
+            "description": "Setting a new ID number re-fills the parent from the national ID register"
+          }
+        }
+      },
+      "ParentRecordDto": {
+        "type": "object",
+        "properties": {
+          "lastNameKh": {
+            "type": "string",
+            "example": "សុខ"
+          },
+          "firstNameKh": {
+            "type": "string",
+            "example": "ចន្ទនារី"
+          },
+          "lastNameEn": {
+            "type": "string",
+            "example": "SOK"
+          },
+          "firstNameEn": {
+            "type": "string",
+            "example": "CHANNARY"
+          },
+          "nationality": {
+            "type": "string",
+            "example": "KHM"
+          },
+          "dob": {
+            "type": "string",
+            "example": "1995-03-12"
+          },
+          "placeOfBirth": {
+            "$ref": "#/components/schemas/PlaceDto"
+          },
+          "idNumber": {
+            "type": "string",
+            "nullable": true,
+            "example": "100000001"
+          }
+        },
+        "required": [
+          "lastNameKh",
+          "firstNameKh",
+          "lastNameEn",
+          "firstNameEn",
+          "nationality",
+          "dob",
+          "placeOfBirth",
+          "idNumber"
+        ]
+      },
+      "PlaceDto": {
+        "type": "object",
+        "properties": {
+          "village": {
+            "type": "string",
+            "example": "ភូមិ៣"
+          },
+          "commune": {
+            "type": "string",
+            "example": "សង្កាត់វត្តភ្នំ"
+          },
+          "district": {
+            "type": "string",
+            "example": "ខណ្ឌដូនពេញ"
+          },
+          "province": {
+            "type": "string",
+            "example": "រាជធានីភ្នំពេញ"
+          },
+          "country": {
+            "type": "string",
+            "example": "កម្ពុជា"
+          }
+        },
+        "required": [
+          "village",
+          "commune",
+          "district",
+          "province",
+          "country"
+        ]
+      },
+      "PlaceInputDto": {
+        "type": "object",
+        "properties": {
+          "village": {
+            "type": "string"
+          },
+          "commune": {
+            "type": "string"
+          },
+          "district": {
+            "type": "string"
+          },
+          "province": {
+            "type": "string"
+          },
+          "country": {
+            "type": "string"
+          }
+        }
+      },
+      "RecordSummaryDto": {
+        "type": "object",
+        "properties": {
+          "kidc": {
+            "type": "string"
+          },
+          "lastNameKh": {
+            "type": "string"
+          },
+          "firstNameKh": {
+            "type": "string"
+          },
+          "lastNameEn": {
+            "type": "string"
+          },
+          "firstNameEn": {
+            "type": "string"
+          },
+          "gender": {
+            "type": "string"
+          },
+          "dob": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "version": {
+            "type": "number"
+          },
+          "updatedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kidc",
+          "lastNameKh",
+          "firstNameKh",
+          "lastNameEn",
+          "firstNameEn",
+          "gender",
+          "dob",
+          "status",
+          "version",
+          "updatedAt"
+        ]
+      },
+      "RegistrationDto": {
+        "type": "object",
+        "properties": {
+          "registrationId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "DRAFT",
+              "AWAITING_PARENT",
+              "CONFIRMED"
+            ]
+          },
+          "notificationRef": {
+            "type": "string",
+            "nullable": true
+          },
+          "fields": {
+            "$ref": "#/components/schemas/DraftFieldsDto"
+          },
+          "placeOfBirth": {
+            "description": "Place of birth resolved to names",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PlaceDto"
+              }
+            ]
+          },
+          "residenceAtBirth": {
+            "description": "Residence at birth resolved to names",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ResidenceDto"
+              }
+            ]
+          },
+          "notified": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/NotifiedDto"
+              }
+            ]
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ValidationIssueDto"
+            }
+          },
+          "kidc": {
+            "type": "string",
+            "nullable": true,
+            "description": "KIDC, once confirmed"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "registrationId",
+          "status",
+          "notificationRef",
+          "fields",
+          "placeOfBirth",
+          "residenceAtBirth",
+          "notified",
+          "issues",
+          "kidc",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "ResidenceDto": {
+        "type": "object",
+        "properties": {
+          "village": {
+            "type": "string",
+            "example": "ភូមិ៣"
+          },
+          "commune": {
+            "type": "string",
+            "example": "សង្កាត់ទន្លេបាសាក់"
+          },
+          "district": {
+            "type": "string",
+            "example": "ខណ្ឌចំការមន"
+          },
+          "province": {
+            "type": "string",
+            "example": "រាជធានីភ្នំពេញ"
+          }
+        },
+        "required": [
+          "village",
+          "commune",
+          "district",
+          "province"
+        ]
+      },
+      "RevisionDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "version": {
+            "type": "number"
+          },
+          "correctionType": {
+            "type": "string"
+          },
+          "changedFields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "before": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "after": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "reason": {
+            "type": "string"
+          },
+          "requestedBy": {
+            "type": "string"
+          },
+          "eventId": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "correctionType",
+          "changedFields",
+          "before",
+          "after",
+          "reason",
+          "requestedBy",
+          "eventId",
+          "createdAt"
+        ]
+      },
+      "RootRecordDto": {
+        "type": "object",
+        "properties": {
+          "kidc": {
+            "type": "string",
+            "description": "KIDC (prototype, NSPI 2017–2026)",
+            "example": "1760895687"
+          },
+          "lastNameKh": {
+            "type": "string",
+            "example": "ហេង"
+          },
+          "firstNameKh": {
+            "type": "string",
+            "example": "ដាលីន"
+          },
+          "lastNameEn": {
+            "type": "string",
+            "example": "HENG"
+          },
+          "firstNameEn": {
+            "type": "string",
+            "example": "DALIN"
+          },
+          "gender": {
+            "type": "string",
+            "enum": [
+              "M",
+              "F"
+            ]
+          },
+          "dob": {
+            "type": "string",
+            "example": "2020-10-11"
+          },
+          "lunarDob": {
+            "type": "string",
+            "nullable": true
+          },
+          "nationality": {
+            "type": "string",
+            "example": "KHM"
+          },
+          "placeOfBirth": {
+            "$ref": "#/components/schemas/PlaceDto"
+          },
+          "father": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ParentRecordDto"
+              }
+            ]
+          },
+          "mother": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ParentRecordDto"
+              }
+            ]
+          },
+          "residenceAtBirth": {
+            "$ref": "#/components/schemas/ResidenceDto"
+          },
+          "registerBookNo": {
+            "type": "string",
+            "example": "01/2020"
+          },
+          "certificateNo": {
+            "type": "string",
+            "example": "0001"
+          },
+          "registeredAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "issuedAtPlace": {
+            "type": "string",
+            "example": "សង្កាត់ទន្លេបាសាក់"
+          },
+          "registrarName": {
+            "type": "string",
+            "example": "ជា សុខា"
+          }
+        },
+        "required": [
+          "kidc",
+          "lastNameKh",
+          "firstNameKh",
+          "lastNameEn",
+          "firstNameEn",
+          "gender",
+          "dob",
+          "lunarDob",
+          "nationality",
+          "placeOfBirth",
+          "father",
+          "mother",
+          "residenceAtBirth",
+          "registerBookNo",
+          "certificateNo",
+          "registeredAt",
+          "issuedAtPlace",
+          "registrarName"
+        ]
+      },
+      "UpdateDraftDto": {
+        "type": "object",
+        "properties": {
+          "lastNameKh": {
+            "type": "string"
+          },
+          "firstNameKh": {
+            "type": "string"
+          },
+          "lastNameEn": {
+            "type": "string"
+          },
+          "firstNameEn": {
+            "type": "string"
+          },
+          "gender": {
+            "type": "string",
+            "enum": [
+              "M",
+              "F"
+            ]
+          },
+          "dob": {
+            "type": "string",
+            "example": "2026-11-25"
+          },
+          "nationality": {
+            "type": "string",
+            "example": "KHM"
+          },
+          "provinceCode": {
+            "type": "string",
+            "example": "12"
+          },
+          "districtCode": {
+            "type": "string",
+            "example": "1201"
+          },
+          "communeCode": {
+            "type": "string",
+            "example": "120101"
+          },
+          "residenceVillage": {
+            "type": "string",
+            "example": "ភូមិ៣"
+          },
+          "placeOfBirthCode": {
+            "type": "string",
+            "example": "120202"
+          },
+          "pobVillage": {
+            "type": "string",
+            "example": "ភូមិ៣"
+          },
+          "mother": {
+            "$ref": "#/components/schemas/ParentPatchDto"
+          },
+          "father": {
+            "$ref": "#/components/schemas/ParentPatchDto"
+          }
+        }
+      },
+      "ValidateResultDto": {
+        "type": "object",
+        "properties": {
+          "valid": {
+            "type": "boolean"
+          },
+          "saved": {
+            "type": "boolean"
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ValidationIssueDto"
+            }
+          }
+        },
+        "required": [
+          "valid",
+          "saved",
+          "issues"
+        ]
+      },
+      "ValidationIssueDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "GENDER_MISMATCH_HOSPITAL"
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "ERROR",
+              "WARNING"
+            ]
+          },
+          "field": {
+            "type": "string",
+            "example": "gender",
+            "description": "Field path, e.g. firstNameEn or mother.dob"
+          },
+          "errorType": {
+            "type": "string",
+            "example": "GENDER"
+          },
+          "message": {
+            "type": "string"
+          },
+          "details": {
+            "type": "object",
+            "nullable": true
+          }
+        },
+        "required": [
+          "code",
+          "severity",
+          "field",
+          "errorType",
+          "message"
+        ]
+      }
+    }
+  }
+}

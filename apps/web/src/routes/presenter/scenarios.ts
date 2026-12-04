@@ -81,7 +81,7 @@ async function waitFor<T>(fn: () => Promise<T | null | undefined | false>, timeo
 /** Seeded record ids (computed by the seed relative to today) and the teens' CamDigiKey ids. */
 export async function resolveIds(): Promise<NonNullable<DemoCtx['ids']>> {
   const [recs, users] = await Promise.all([call(inst.GET('/moi/clerk/records')), call(inst.GET('/camdigikey/demo-users'))]);
-  const find = (name: string) => recs.find((r) => r.nameLatin.startsWith(name))?.rootRecordId ?? '';
+  const find = (name: string) => recs.find((r) => `${r.lastNameEn} ${r.firstNameEn}`.startsWith(name))?.kidc ?? '';
   const ids = { C: find('HENG DALIN'), D: find('PICH MAKARA'), E: find('TEP CHANMON') };
   const teen = (rid: string) => users.find((u) => u.rootRecordId === rid)?.id ?? '';
   return { ...ids, teenD: teen(ids.D), teenE: teen(ids.E) };
@@ -100,12 +100,14 @@ async function sendPreset(preset: 'A' | 'B'): Promise<string> {
         hospitalId: p.hospitalId,
         motherNid: p.motherNid,
         ...(p.fatherNid ? { fatherNid: p.fatherNid } : {}),
-        childSex: p.childSex,
+        childGender: p.childGender,
         birthDatetime: new Date(localDateTimeInput(5)).toISOString(),
         placeCode: '120202',
         birthWeightGrams: p.birthWeightGrams,
-        proposedNameKh: p.proposedNameKh,
-        proposedNameLatin: p.proposedNameLatin,
+        proposedLastNameKh: p.proposedLastNameKh,
+        proposedFirstNameKh: p.proposedFirstNameKh,
+        proposedLastNameEn: p.proposedLastNameEn,
+        proposedFirstNameEn: p.proposedFirstNameEn,
       },
     }),
   );
@@ -122,8 +124,8 @@ async function confirmAs(userId: string, registrationId: string): Promise<I['Con
 }
 
 /** Run a correction in the commune pane (so the audience sees the diff) or straight through the API. */
-async function correct(pane: 'L' | 'R', rootRecordId: string, nameLatin: string): Promise<I['CorrectionResultDto']> {
-  const payload = { rootRecordId, type: 'NAME_LATIN_SPELLING', changes: { nameLatin } };
+async function correct(pane: 'L' | 'R', rootRecordId: string, changes: { lastNameEn?: string; firstNameEn?: string }): Promise<I['CorrectionResultDto']> {
+  const payload = { rootRecordId, type: 'NAME_LATIN_SPELLING', changes };
   const r = await sendRemote('commune.correct', payload, pane);
   if (r.handled) {
     if (!r.ok) throw new ApiError(422, r.error?.includes('court') ? 'COURT_ORDER_REQUIRED' : 'REMOTE', r.error ?? 'failed');
@@ -169,14 +171,17 @@ export const SCENARIOS: Scenario[] = [
       {
         id: 'A3',
         label: { en: 'Mother confirms', km: 'ម្តាយបញ្ជាក់' },
-        say: { en: 'The mother confirms on her phone. The root record is issued with a signed QR.', km: 'ម្តាយបញ្ជាក់នៅលើទូរស័ព្ទ។ កំណត់ត្រាដើមត្រូវបានចេញជាមួយ QR ដែលមានហត្ថលេខា។' },
+        say: {
+          en: 'The mother confirms on her phone. The birth record gets its KIDC, a register-book entry and a signed QR.',
+          km: 'ម្តាយបញ្ជាក់នៅលើទូរស័ព្ទ។ សំបុត្រកំណើតទទួលបាន KIDC លេខសៀវភៅចុះបញ្ជី និង QR ដែលមានហត្ថលេខា។',
+        },
         panes: (ctx) => [`/commune?reg=${ctx.regA ?? ''}`, cit(U.motherA)],
         run: async (ctx) => {
           if (!ctx.regA) throw new ApiError(0, 'ORDER', 'Run A1 first');
           const r = await confirmAs(U.motherA, ctx.regA);
-          ctx.ridA = r.rootRecordId;
+          ctx.ridA = r.kidc;
           ctx.qrA = r.qrToken;
-          return { message: r.rootRecordId };
+          return { message: r.kidc };
         },
       },
       {
@@ -200,7 +205,7 @@ export const SCENARIOS: Scenario[] = [
       {
         id: 'B1',
         label: { en: 'Hospital notice with a name typo', km: 'សេចក្តីជូនដំណឹងមានឈ្មោះខុស' },
-        say: { en: '“ចាន់ សុភា” was typed as “KHAN SOPHEA”. The commune sees the rule immediately.', km: '“ចាន់ សុភា” ត្រូវបានវាយជា “KHAN SOPHEA”។ ឃុំឃើញច្បាប់ភ្លាមៗ។' },
+        say: { en: 'Family name “ចាន់” was typed as “KHAN”. The commune sees the rule immediately.', km: 'នាមត្រកូល “ចាន់” ត្រូវបានវាយជា “KHAN”។ ឃុំឃើញច្បាប់ភ្លាមៗ។' },
         panes: () => ['/hospital', '/commune'],
         run: async (ctx) => {
           ctx.regB = await sendPreset('B');
@@ -209,29 +214,29 @@ export const SCENARIOS: Scenario[] = [
       },
       {
         id: 'B2',
-        label: { en: 'Clerk types the wrong sex', km: 'មន្ត្រីវាយភេទខុស' },
-        say: { en: 'The clerk changes sex to male; the hospital said female. Not saved — the rule is shown inline.', km: 'មន្ត្រីប្តូរភេទជាប្រុស ប៉ុន្តែមន្ទីរពេទ្យថាស្រី។ មិនរក្សាទុក — ច្បាប់បង្ហាញភ្លាម។' },
+        label: { en: 'Clerk types the wrong gender', km: 'មន្ត្រីវាយភេទខុស' },
+        say: { en: 'The clerk changes gender to male; the hospital said female. Not saved — the rule is shown inline.', km: 'មន្ត្រីប្តូរភេទជាប្រុស ប៉ុន្តែមន្ទីរពេទ្យថាស្រី។ មិនរក្សាទុក — ច្បាប់បង្ហាញភ្លាម។' },
         panes: (ctx) => [`/commune?reg=${ctx.regB ?? ''}`, '/exchange'],
         expectsRejection: true,
         run: async (ctx) => {
           if (!ctx.regB) throw new ApiError(0, 'ORDER', 'Run B1 first');
-          const r = await sendRemote('commune.editAndSave', { regId: ctx.regB, patch: { sex: 'M' } }, 'L');
+          const r = await sendRemote('commune.editAndSave', { regId: ctx.regB, patch: { gender: 'M' } }, 'L');
           if (!r.handled) {
-            await call(inst.PATCH('/moi/registrations/{id}', { params: { path: { id: ctx.regB } }, body: { sex: 'M' } }));
+            await call(inst.PATCH('/moi/registrations/{id}', { params: { path: { id: ctx.regB } }, body: { gender: 'M' } }));
           } else if (r.ok) return { message: 'Unexpectedly saved' };
-          throw new ApiError(422, 'VALIDATION_FAILED', 'SEX_MISMATCH_HOSPITAL');
+          throw new ApiError(422, 'VALIDATION_FAILED', 'GENDER_MISMATCH_HOSPITAL');
         },
       },
       {
         id: 'B3',
         optional: true,
-        label: { en: 'Clerk fixes the Latin name', km: 'មន្ត្រីកែឈ្មោះឡាតាំង' },
+        label: { en: 'Clerk fixes the Latin family name', km: 'មន្ត្រីកែនាមត្រកូលឡាតាំង' },
         say: { en: 'CHAN SOPHEA — all checks pass.', km: 'CHAN SOPHEA — ការត្រួតពិនិត្យទាំងអស់ត្រឹមត្រូវ។' },
         panes: (ctx) => [`/commune?reg=${ctx.regB ?? ''}`, '/exchange'],
         run: async (ctx) => {
           if (!ctx.regB) throw new ApiError(0, 'ORDER', 'Run B1 first');
-          const r = await sendRemote('commune.editAndSave', { regId: ctx.regB, patch: { nameLatin: 'CHAN SOPHEA', sex: 'F' } }, 'L');
-          if (!r.handled) await call(inst.PATCH('/moi/registrations/{id}', { params: { path: { id: ctx.regB } }, body: { nameLatin: 'CHAN SOPHEA' } }));
+          const r = await sendRemote('commune.editAndSave', { regId: ctx.regB, patch: { lastNameEn: 'CHAN', gender: 'F' } }, 'L');
+          if (!r.handled) await call(inst.PATCH('/moi/registrations/{id}', { params: { path: { id: ctx.regB } }, body: { lastNameEn: 'CHAN' } }));
           else if (!r.ok) throw new ApiError(422, 'VALIDATION_FAILED', r.error ?? 'failed');
           return { message: 'Saved — 0 issues' };
         },
@@ -247,7 +252,7 @@ export const SCENARIOS: Scenario[] = [
           await call(inst.POST('/moi/registrations/{id}/send-to-parents', { params: { path: { id: ctx.regB } } }));
           await new Promise((r) => setTimeout(r, 1800)); // let the audience see the request arrive
           const r = await confirmAs(U.motherB, ctx.regB);
-          return { message: r.rootRecordId };
+          return { message: r.kidc };
         },
       },
     ],
@@ -270,7 +275,10 @@ export const SCENARIOS: Scenario[] = [
       {
         id: 'C2',
         label: { en: 'School requests access', km: 'សាលាស្នើសុំការអនុញ្ញាត' },
-        say: { en: 'The school asks for 5 fields only. The request goes to the parents’ CamDigiKey.', km: 'សាលាស្នើតែ ៥ ចន្លោះ។ សំណើទៅ CamDigiKey របស់ឪពុកម្តាយ។' },
+        say: {
+          en: 'The school asks for the child’s names, date of birth, gender and the parents’ names — not their ID numbers. The request goes to the parents’ CamDigiKey.',
+          km: 'សាលាស្នើតែឈ្មោះ ថ្ងៃកំណើត ភេទរបស់កុមារ និងឈ្មោះឪពុកម្តាយ — មិនមែនលេខអត្តសញ្ញាណ។ សំណើទៅ CamDigiKey របស់ឪពុកម្តាយ។',
+        },
         panes: () => ['/school', cit(U.motherC)],
         run: async (ctx) => {
           const ar = await call(inst.POST('/moeys/access-requests', { body: { schoolId: 'S-PP-001', rootRecordId: ctx.ids!.C } }));
@@ -316,7 +324,7 @@ export const SCENARIOS: Scenario[] = [
         run: async (ctx) => {
           if (!ctx.arC) throw new ApiError(0, 'ORDER', 'Run C2 first');
           const r = await call(inst.POST('/moeys/enrollments', { body: { accessRequestId: ctx.arC, grade: 1, className: '1A' } }));
-          return { message: `${r.student.nameLatin} enrolled` };
+          return { message: `${r.student.lastNameEn} ${r.student.firstNameEn} enrolled` };
         },
       },
     ],
@@ -420,7 +428,7 @@ export const SCENARIOS: Scenario[] = [
         say: { en: 'One administrative correction at the commune… and the school updates by itself.', km: 'ការកែតម្រូវរដ្ឋបាលមួយនៅឃុំ… ហើយសាលាធ្វើបច្ចុប្បន្នភាពដោយខ្លួនឯង។' },
         panes: (ctx) => [`/commune?tab=corrections&record=${ctx.ids?.E ?? ''}`, '/school?school=S-PP-002'],
         run: async (ctx) => {
-          const r = await correct('L', ctx.ids!.E, 'TEP CHANMONY');
+          const r = await correct('L', ctx.ids!.E, { firstNameEn: 'CHANMONY' });
           return { message: `v${r.version}: ${r.changedFields.join(', ')} → pushed` };
         },
       },
@@ -444,7 +452,7 @@ export const SCENARIOS: Scenario[] = [
         panes: (ctx) => [`/commune?tab=corrections&record=${ctx.ids?.E ?? ''}`, '/exchange'],
         expectsRejection: true,
         run: async (ctx) => {
-          await correct('L', ctx.ids!.E, 'SAO VICHEKA');
+          await correct('L', ctx.ids!.E, { lastNameEn: 'SAO', firstNameEn: 'VICHEKA' });
           return { message: 'Unexpectedly applied' };
         },
       },

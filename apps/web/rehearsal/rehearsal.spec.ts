@@ -25,12 +25,12 @@ interface Plan {
 const PLAN: Plan[] = [
   { scenario: 'A', step: 'A1', expect: [{ pane: 'L', text: 'Sent to the commune via CamDX' }, { pane: 'R', text: 'All checks passed' }, { exchange: /createDraft/ }] },
   { scenario: 'A', step: 'A2', expect: [{ pane: 'L', text: 'Waiting for the parents' }, { pane: 'R', text: 'Confirm your baby’s birth registration' }, { exchange: /registration\.awaiting_parent/ }] },
-  { scenario: 'A', step: 'A3', expect: [{ pane: 'L', text: 'Registered — root record issued' }, { pane: 'L', text: /KH-120101-\d{4}-\d{6}/ }, { exchange: /confirmRegistration/ }] },
-  { scenario: 'A', step: 'A4', expect: [{ pane: 'L', text: 'Birth certificate — prototype' }, { pane: 'R', text: 'Valid certificate' }] },
+  { scenario: 'A', step: 'A3', expect: [{ pane: 'L', text: 'Registered — birth record issued' }, { pane: 'L', text: /\b1\d{9}\b/ }, { exchange: /confirmRegistration/ }] },
+  { scenario: 'A', step: 'A4', expect: [{ pane: 'L', text: 'សេចក្តីចម្លងសំបុត្រកំណើត' }, { pane: 'L', text: 'Copy of birth certificate — prototype' }, { pane: 'R', text: 'Valid certificate' }] },
   { scenario: 'B', step: 'B1', expect: [{ pane: 'R', text: 'NAME_ROMANISATION_MISMATCH' }] },
-  { scenario: 'B', step: 'B2', expect: [{ pane: 'L', text: 'SEX_MISMATCH_HOSPITAL' }, { pane: 'L', text: 'Not saved' }] },
+  { scenario: 'B', step: 'B2', expect: [{ pane: 'L', text: 'GENDER_MISMATCH_HOSPITAL' }, { pane: 'L', text: 'Not saved' }] },
   { scenario: 'B', step: 'B3', expect: [{ pane: 'L', text: 'All checks passed' }] },
-  { scenario: 'B', step: 'B4', expect: [{ pane: 'L', text: 'Registered — root record issued' }, { pane: 'R', text: /KH-120202-\d{4}-\d{6}/ }] },
+  { scenario: 'B', step: 'B4', expect: [{ pane: 'L', text: 'Registered — birth record issued' }, { pane: 'R', text: /\b1\d{9}\b/ }] },
   { scenario: 'C', step: 'C1', expect: [{ exchange: /CONSENT_REQUIRED/ }] },
   { scenario: 'C', step: 'C2', expect: [{ pane: 'L', text: 'Waiting for a parent to approve' }, { pane: 'R', text: 'School system (MoEYS)' }, { exchange: /createConsentRequest/ }] },
   { scenario: 'C', step: 'C3', expect: [] },
@@ -153,7 +153,7 @@ test('backup plan: realtime stream down → polling, manual refresh, paste inste
 
   // Drive a consent round-trip from "outside" and check the school screen still catches up by polling.
   const recs = await (await request.get(`${INST}/moi/clerk/records?q=HENG`)).json();
-  const rid = recs[0].rootRecordId as string;
+  const rid = recs[0].kidc as string;
   const ar = await (await request.post(`${INST}/moeys/access-requests`, { data: { schoolId: 'S-SR-001', rootRecordId: rid } })).json();
   await page.goto('/school?school=S-SR-001');
   await expect(page.getByText('Waiting for a parent to approve')).toBeVisible({ timeout: 10_000 });

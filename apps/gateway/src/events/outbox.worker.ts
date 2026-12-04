@@ -7,7 +7,8 @@ import {
   H,
   RecordCorrectedData,
   canonicalRequest,
-  pickFields,
+  intersectPaths,
+  pickPaths,
   signEd25519,
 } from '@rr/shared';
 import { randomUUID } from 'node:crypto';
@@ -71,7 +72,7 @@ export class OutboxWorker implements OnApplicationBootstrap, OnModuleDestroy {
           });
           if (!holder) continue; // never obtained this person's record → not told about it
           const changed = (ev.payload as unknown as RecordCorrectedData).changedFields ?? [];
-          fields = changed.filter((f) => holder.fieldsHeld.includes(f));
+          fields = intersectPaths(changed, holder.fieldsHeld); // e.g. changed `mother` ∩ held `mother.lastNameKh`
           if (fields.length === 0) continue; // holds none of the changed fields
         }
         await this.prisma.delivery.upsert({
@@ -101,7 +102,7 @@ export class OutboxWorker implements OnApplicationBootstrap, OnModuleDestroy {
           version: p.version,
           correctionType: p.correctionType,
           changedFields: d.fieldsDelivered,
-          record: pickFields(p.record, d.fieldsDelivered),
+          record: pickPaths(p.record as unknown as Record<string, unknown>, d.fieldsDelivered),
         };
       }
       const message: GatewayEvent = {

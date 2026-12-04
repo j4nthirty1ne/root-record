@@ -2,10 +2,11 @@ import { Body, Controller, Headers, HttpCode, Post, Res } from '@nestjs/common';
 import { ApiHeader, ApiOperation, ApiProperty, ApiTags } from '@nestjs/swagger';
 import { ErrorCode, EventType, MemberCode } from '@rr/shared';
 import type { Response } from 'express';
-import { IsEnum, IsObject, IsOptional, IsString, Matches } from 'class-validator';
+import { IsEnum, IsObject, IsOptional } from 'class-validator';
 import { randomUUID } from 'node:crypto';
 import { AuditService } from '../audit/audit.service';
 import { GatewayError } from '../common/gateway-error';
+import { IsKidc, KIDC_DESCRIPTION, KIDC_EXAMPLE } from '../common/is-kidc';
 import { PrismaService } from '../prisma.service';
 import { ProxyService } from '../proxy/proxy.service';
 import { RegistryService } from '../registry/registry.service';
@@ -15,10 +16,9 @@ class PublishEventDto {
   @IsEnum(EventType)
   eventType!: EventType;
 
-  @ApiProperty({ example: 'KH-120101-2026-000001', required: false, nullable: true })
+  @ApiProperty({ example: KIDC_EXAMPLE, description: KIDC_DESCRIPTION, required: false, nullable: true })
   @IsOptional()
-  @IsString()
-  @Matches(/^KH-\d{6}-\d{4}-\d{6}$/)
+  @IsKidc()
   subjectRootRecordId?: string | null;
 
   @ApiProperty({ type: Object })

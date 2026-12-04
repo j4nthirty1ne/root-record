@@ -437,7 +437,7 @@
             "gateway-signature": []
           }
         ],
-        "summary": "[gateway only, CamDigiKey] Parent confirms → CONFIRMED, rootRecordId assigned, signed QR issued",
+        "summary": "[gateway only, CamDigiKey] Parent confirms → CONFIRMED, KIDC + register entry assigned, signed QR issued",
         "tags": [
           "moi-registry"
         ]
@@ -473,7 +473,7 @@
             "gateway-signature": []
           }
         ],
-        "summary": "[gateway only] Full root record — the gateway filters fields per ACL ∩ consent",
+        "summary": "[gateway only] Full birth record — the gateway filters fields (dotted paths for parents) per ACL ∩ consent",
         "tags": [
           "moi-registry"
         ]
@@ -502,7 +502,7 @@
             "gateway-signature": []
           }
         ],
-        "summary": "[gateway only] Guardian NIDs, name + date of birth (used by CamDigiKey approval rules)",
+        "summary": "[gateway only] Guardian ID numbers, name + date of birth (used by CamDigiKey approval rules)",
         "tags": [
           "moi-registry"
         ]
@@ -627,7 +627,7 @@
             "name": "q",
             "required": false,
             "in": "query",
-            "description": "rootRecordId or name fragment",
+            "description": "KIDC or name fragment",
             "schema": {
               "type": "string"
             }
@@ -709,7 +709,7 @@
             }
           }
         },
-        "summary": "[clerk] Data for the printable A5 birth certificate incl. signed QR",
+        "summary": "[clerk] Data for the printable certificate copy (សេចក្តីចម្លងសំបុត្រកំណើត) incl. signed QR",
         "tags": [
           "moi-registry"
         ]
@@ -814,7 +814,8 @@
         },
         "summary": "[public] Verify a birth-certificate QR: valid/invalid, issuing commune, issue date — no personal data",
         "tags": [
-          "moi-registry"
+          "MoiPublic",
+          "verify"
         ]
       }
     },
@@ -839,6 +840,7 @@
         },
         "summary": "[public] Province/district/commune code list (no free-text addresses)",
         "tags": [
+          "MoiPublic",
           "moi-registry"
         ]
       }
@@ -869,9 +871,10 @@
             }
           }
         },
-        "summary": "Mock login → session token (no real authentication in this prototype)",
+        "summary": "[Root Record extension, not part of the real CamDigiKey API] Mock login → session token (no real authentication in this prototype)",
         "tags": [
-          "camdigikey"
+          "Camdigikey",
+          "camdigikey-app"
         ]
       }
     },
@@ -894,9 +897,10 @@
             }
           }
         },
-        "summary": "[demo] Seeded accounts for the login picker",
+        "summary": "[Root Record extension, not part of the real CamDigiKey API] [demo] Seeded accounts for the login picker",
         "tags": [
-          "camdigikey"
+          "Camdigikey",
+          "camdigikey-app"
         ]
       }
     },
@@ -931,7 +935,8 @@
           }
         ],
         "tags": [
-          "camdigikey"
+          "Camdigikey",
+          "camdigikey-app"
         ]
       }
     },
@@ -965,9 +970,10 @@
             "bearer": []
           }
         ],
-        "summary": "Pending consent requests (with who may approve) and birth registrations to confirm",
+        "summary": "[Root Record extension, not part of the real CamDigiKey API] Pending consent requests (with who may approve) and birth registrations to confirm",
         "tags": [
-          "camdigikey"
+          "Camdigikey",
+          "camdigikey-app"
         ]
       }
     },
@@ -1001,9 +1007,10 @@
             "bearer": []
           }
         ],
-        "summary": "My children (from MOI via CamDX) or, for a young person, my own record id",
+        "summary": "[Root Record extension, not part of the real CamDigiKey API] My children (from MOI via CamDX) or, for a young person, my own record id",
         "tags": [
-          "camdigikey"
+          "Camdigikey",
+          "camdigikey-app"
         ]
       }
     },
@@ -1045,9 +1052,10 @@
             "bearer": []
           }
         ],
-        "summary": "Parent confirms a birth registration → MOI issues the root record (via CamDX)",
+        "summary": "[Root Record extension, not part of the real CamDigiKey API] Parent confirms a birth registration → MOI issues the root record (via CamDX)",
         "tags": [
-          "camdigikey"
+          "Camdigikey",
+          "camdigikey-app"
         ]
       }
     },
@@ -1082,9 +1090,10 @@
             "gateway-signature": []
           }
         ],
-        "summary": "[gateway only] An institution asks for consent; the requester is the calling CamDX member",
+        "summary": "[Root Record extension, not part of the real CamDigiKey API] [gateway only] An institution asks for consent; the requester is the calling CamDX member",
         "tags": [
-          "camdigikey"
+          "Camdigikey",
+          "camdigikey-consent"
         ]
       }
     },
@@ -1114,7 +1123,8 @@
           }
         },
         "tags": [
-          "camdigikey"
+          "Camdigikey",
+          "camdigikey-consent"
         ]
       }
     },
@@ -1148,9 +1158,10 @@
             "gateway-signature": []
           }
         ],
-        "summary": "[gateway only] Requester collects the approved consent token (once)",
+        "summary": "[Root Record extension, not part of the real CamDigiKey API] [gateway only] Requester collects the approved consent token (once)",
         "tags": [
-          "camdigikey"
+          "Camdigikey",
+          "camdigikey-consent"
         ]
       }
     },
@@ -1192,9 +1203,10 @@
             "bearer": []
           }
         ],
-        "summary": "Approve. Under 15: a guardian on the birth record; 15+: only the subject. Token goes to the requester, not the phone",
+        "summary": "[Root Record extension, not part of the real CamDigiKey API] Approve. Under 15: a guardian on the birth record; 15+: only the subject. Token goes to the requester, not the phone",
         "tags": [
-          "camdigikey"
+          "Camdigikey",
+          "camdigikey-consent"
         ]
       }
     },
@@ -1237,7 +1249,8 @@
           }
         ],
         "tags": [
-          "camdigikey"
+          "Camdigikey",
+          "camdigikey-consent"
         ]
       }
     },
@@ -1250,7 +1263,7 @@
             "required": true,
             "in": "query",
             "schema": {
-              "example": "KH-120101-2020-000001",
+              "example": "1760895687",
               "type": "string"
             }
           }
@@ -1270,9 +1283,10 @@
             }
           }
         },
-        "summary": "Family view: consent requests and decisions for a subject (no tokens)",
+        "summary": "[Root Record extension, not part of the real CamDigiKey API] Family view: consent requests and decisions for a subject (no tokens)",
         "tags": [
-          "camdigikey"
+          "Camdigikey",
+          "camdigikey-consent"
         ]
       }
     },
@@ -1295,9 +1309,62 @@
             "description": ""
           }
         },
-        "summary": "[gateway only] Event delivery (registration.awaiting_parent)",
+        "summary": "[Root Record extension, not part of the real CamDigiKey API] [gateway only] Event delivery (registration.awaiting_parent)",
         "tags": [
-          "camdigikey"
+          "Camdigikey",
+          "camdigikey-app"
+        ]
+      }
+    },
+    "/camdigikey/kyc/{endpoint}": {
+      "post": {
+        "description": "Reached through CamDX at /r1/CAMBODIA/GOV/CAMDX-20201222/CAMDIGIKEY_KYC/{endpoint}. Mirrors the published CamDigiKey KYC API (path, request fields, response wrapper). The mock scores the text fields only; face and ID-card images are not modelled.",
+        "operationId": "Kyc_verify",
+        "parameters": [
+          {
+            "name": "endpoint",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "enum": [
+                "info-v2.1",
+                "info-face-v2.1",
+                "ocr-idcard-v2.1"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KycRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KycResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
+        "summary": "[gateway only] CamDigiKey KYC: verify identity data (info-v2.1, info-face-v2.1, ocr-idcard-v2.1)",
+        "tags": [
+          "camdigikey-kyc"
         ]
       }
     },
@@ -1890,11 +1957,56 @@
   },
   "info": {
     "title": "Root Record — institution mocks",
-    "description": "MOH, MOI civil registry (root record owner), CamDigiKey (consent), MOEYS school, GDI national ID, Passport. Endpoints marked [gateway only] reject calls that do not carry a CamDX gateway signature.",
-    "version": "0.2.0",
+    "description": "MOH, MOI civil registry (birth record owner), CamDigiKey (KYC mirror + consent extension), MOEYS school, GDI national ID, Passport. Endpoints marked [gateway only] reject calls that do not carry a CamDX gateway signature. Only the CamDigiKey KYC endpoints follow a published API; the other contracts are assumptions to confirm with each ministry.",
+    "version": "0.3.0",
     "contact": {}
   },
-  "tags": [],
+  "tags": [
+    {
+      "name": "moh",
+      "description": "MoH birth notifications. Assumed contract — to confirm with the ministry."
+    },
+    {
+      "name": "moi-registry",
+      "description": "MoI civil registry (birth record owner). Assumed contract — to confirm with the ministry."
+    },
+    {
+      "name": "verify",
+      "description": "Public certificate check (QR). Assumed contract — to confirm with the ministry."
+    },
+    {
+      "name": "camdigikey-kyc",
+      "description": "CamDigiKey KYC — mirrors the published API (/r1/CAMBODIA/GOV/CAMDX-20201222/CAMDIGIKEY_KYC/{info-v2.1 | info-face-v2.1 | ocr-idcard-v2.1})."
+    },
+    {
+      "name": "camdigikey-consent",
+      "description": "Consent requests and tokens. Root Record extension (not part of the real CamDigiKey API)."
+    },
+    {
+      "name": "camdigikey-app",
+      "description": "Citizen app (sign-in, inbox, decisions). Root Record extension (not part of the real CamDigiKey API)."
+    },
+    {
+      "name": "moeys-school",
+      "description": "MoEYS school enrolment. Assumed contract — to confirm with the ministry."
+    },
+    {
+      "name": "gdi-id",
+      "description": "GDI national ID applications (prototype)."
+    },
+    {
+      "name": "passport",
+      "description": "Passport applications (prototype)."
+    },
+    {
+      "name": "admin",
+      "description": "Demo tooling."
+    },
+    {
+      "name": "health",
+      "description": "Liveness."
+    }
+  ],
   "servers": [],
   "components": {
     "securitySchemes": {
@@ -1924,13 +2036,17 @@
           },
           "placeCode": {
             "type": "string"
+          },
+          "village": {
+            "type": "string"
           }
         },
         "required": [
           "id",
           "name",
           "nameKh",
-          "placeCode"
+          "placeCode",
+          "village"
         ]
       },
       "NotificationDto": {
@@ -1942,6 +2058,10 @@
           "hospitalId": {
             "type": "string"
           },
+          "hospitalName": {
+            "type": "string",
+            "description": "Hospital name: kept by MoH only, never sent to the civil registry"
+          },
           "motherNid": {
             "type": "string"
           },
@@ -1949,7 +2069,7 @@
             "type": "string",
             "nullable": true
           },
-          "childSex": {
+          "childGender": {
             "type": "string"
           },
           "birthAt": {
@@ -1962,10 +2082,16 @@
           "birthWeightGrams": {
             "type": "number"
           },
-          "proposedNameKh": {
+          "proposedLastNameKh": {
             "type": "string"
           },
-          "proposedNameLatin": {
+          "proposedFirstNameKh": {
+            "type": "string"
+          },
+          "proposedLastNameEn": {
+            "type": "string"
+          },
+          "proposedFirstNameEn": {
             "type": "string"
           },
           "status": {
@@ -1997,14 +2123,17 @@
         "required": [
           "id",
           "hospitalId",
+          "hospitalName",
           "motherNid",
           "fatherNid",
-          "childSex",
+          "childGender",
           "birthAt",
           "placeCode",
           "birthWeightGrams",
-          "proposedNameKh",
-          "proposedNameLatin",
+          "proposedLastNameKh",
+          "proposedFirstNameKh",
+          "proposedLastNameEn",
+          "proposedFirstNameEn",
           "status",
           "moiRegistrationId",
           "rootRecordId",
@@ -2018,17 +2147,25 @@
           "nid": {
             "type": "string"
           },
-          "nameKh": {
+          "lastNameKh": {
             "type": "string"
           },
-          "nameLatin": {
+          "firstNameKh": {
+            "type": "string"
+          },
+          "lastNameEn": {
+            "type": "string"
+          },
+          "firstNameEn": {
             "type": "string"
           }
         },
         "required": [
           "nid",
-          "nameKh",
-          "nameLatin"
+          "lastNameKh",
+          "firstNameKh",
+          "lastNameEn",
+          "firstNameEn"
         ]
       },
       "CreateNotificationDto": {
@@ -2046,7 +2183,7 @@
             "type": "string",
             "example": "100000002"
           },
-          "childSex": {
+          "childGender": {
             "type": "string",
             "enum": [
               "M",
@@ -2066,24 +2203,36 @@
             "type": "number",
             "example": 3200
           },
-          "proposedNameKh": {
+          "proposedLastNameKh": {
             "type": "string",
-            "example": "កែវ សុវណ្ណ"
+            "example": "កែវ",
+            "description": "Family name (Khmer)"
           },
-          "proposedNameLatin": {
+          "proposedFirstNameKh": {
             "type": "string",
-            "example": "KEO SOVANN"
+            "example": "សុវណ្ណ",
+            "description": "Given name (Khmer)"
+          },
+          "proposedLastNameEn": {
+            "type": "string",
+            "example": "KEO"
+          },
+          "proposedFirstNameEn": {
+            "type": "string",
+            "example": "SOVANN"
           }
         },
         "required": [
           "hospitalId",
           "motherNid",
-          "childSex",
+          "childGender",
           "birthDatetime",
           "placeCode",
           "birthWeightGrams",
-          "proposedNameKh",
-          "proposedNameLatin"
+          "proposedLastNameKh",
+          "proposedFirstNameKh",
+          "proposedLastNameEn",
+          "proposedFirstNameEn"
         ]
       },
       "MoiDraftAnswerDto": {
@@ -2171,22 +2320,122 @@
           "data"
         ]
       },
+      "PlaceDto": {
+        "type": "object",
+        "properties": {
+          "village": {
+            "type": "string",
+            "example": "ភូមិ៣"
+          },
+          "commune": {
+            "type": "string",
+            "example": "សង្កាត់វត្តភ្នំ"
+          },
+          "district": {
+            "type": "string",
+            "example": "ខណ្ឌដូនពេញ"
+          },
+          "province": {
+            "type": "string",
+            "example": "រាជធានីភ្នំពេញ"
+          },
+          "country": {
+            "type": "string",
+            "example": "កម្ពុជា"
+          }
+        },
+        "required": [
+          "village",
+          "commune",
+          "district",
+          "province",
+          "country"
+        ]
+      },
+      "ParentRecordDto": {
+        "type": "object",
+        "properties": {
+          "lastNameKh": {
+            "type": "string",
+            "example": "សុខ"
+          },
+          "firstNameKh": {
+            "type": "string",
+            "example": "ចន្ទនារី"
+          },
+          "lastNameEn": {
+            "type": "string",
+            "example": "SOK"
+          },
+          "firstNameEn": {
+            "type": "string",
+            "example": "CHANNARY"
+          },
+          "nationality": {
+            "type": "string",
+            "example": "KHM"
+          },
+          "dob": {
+            "type": "string",
+            "example": "1995-03-12"
+          },
+          "placeOfBirth": {
+            "$ref": "#/components/schemas/PlaceDto"
+          },
+          "idNumber": {
+            "type": "string",
+            "nullable": true,
+            "example": "100000001"
+          }
+        },
+        "required": [
+          "lastNameKh",
+          "firstNameKh",
+          "lastNameEn",
+          "firstNameEn",
+          "nationality",
+          "dob",
+          "placeOfBirth",
+          "idNumber"
+        ]
+      },
       "DraftFieldsDto": {
         "type": "object",
         "properties": {
-          "nameKh": {
+          "lastNameKh": {
             "type": "string"
           },
-          "nameLatin": {
+          "firstNameKh": {
             "type": "string"
           },
-          "sex": {
+          "lastNameEn": {
             "type": "string"
           },
-          "dateOfBirth": {
+          "firstNameEn": {
             "type": "string"
           },
-          "lunarDateOfBirth": {
+          "gender": {
+            "type": "string",
+            "enum": [
+              "M",
+              "F"
+            ]
+          },
+          "dob": {
+            "type": "string"
+          },
+          "lunarDob": {
+            "type": "string",
+            "nullable": true
+          },
+          "nationality": {
+            "type": "string"
+          },
+          "placeOfBirthCode": {
+            "type": "string",
+            "description": "Commune code of the place of birth"
+          },
+          "pobVillage": {
             "type": "string"
           },
           "provinceCode": {
@@ -2198,35 +2447,72 @@
           "communeCode": {
             "type": "string"
           },
-          "placeOfBirthCode": {
+          "residenceVillage": {
             "type": "string"
           },
-          "motherNid": {
-            "type": "string"
+          "mother": {
+            "$ref": "#/components/schemas/ParentRecordDto"
           },
-          "fatherNid": {
-            "type": "string",
-            "nullable": true
+          "father": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ParentRecordDto"
+              }
+            ]
           }
         },
         "required": [
-          "nameKh",
-          "nameLatin",
-          "sex",
-          "dateOfBirth",
-          "lunarDateOfBirth",
+          "lastNameKh",
+          "firstNameKh",
+          "lastNameEn",
+          "firstNameEn",
+          "gender",
+          "dob",
+          "lunarDob",
+          "nationality",
+          "placeOfBirthCode",
+          "pobVillage",
           "provinceCode",
           "districtCode",
           "communeCode",
-          "placeOfBirthCode",
-          "motherNid",
-          "fatherNid"
+          "residenceVillage",
+          "mother",
+          "father"
+        ]
+      },
+      "ResidenceDto": {
+        "type": "object",
+        "properties": {
+          "village": {
+            "type": "string",
+            "example": "ភូមិ៣"
+          },
+          "commune": {
+            "type": "string",
+            "example": "សង្កាត់ទន្លេបាសាក់"
+          },
+          "district": {
+            "type": "string",
+            "example": "ខណ្ឌចំការមន"
+          },
+          "province": {
+            "type": "string",
+            "example": "រាជធានីភ្នំពេញ"
+          }
+        },
+        "required": [
+          "village",
+          "commune",
+          "district",
+          "province"
         ]
       },
       "NotifiedDto": {
         "type": "object",
         "properties": {
-          "sex": {
+          "gender": {
             "type": "string"
           },
           "birthDate": {
@@ -2237,7 +2523,7 @@
           }
         },
         "required": [
-          "sex",
+          "gender",
           "birthDate",
           "placeCode"
         ]
@@ -2247,7 +2533,7 @@
         "properties": {
           "code": {
             "type": "string",
-            "example": "SEX_MISMATCH_HOSPITAL"
+            "example": "GENDER_MISMATCH_HOSPITAL"
           },
           "severity": {
             "type": "string",
@@ -2258,11 +2544,12 @@
           },
           "field": {
             "type": "string",
-            "example": "sex"
+            "example": "gender",
+            "description": "Field path, e.g. firstNameEn or mother.dob"
           },
           "errorType": {
             "type": "string",
-            "example": "SEX"
+            "example": "GENDER"
           },
           "message": {
             "type": "string"
@@ -2298,12 +2585,24 @@
             "type": "string",
             "nullable": true
           },
-          "hospitalId": {
-            "type": "string",
-            "nullable": true
-          },
           "fields": {
             "$ref": "#/components/schemas/DraftFieldsDto"
+          },
+          "placeOfBirth": {
+            "description": "Place of birth resolved to names",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PlaceDto"
+              }
+            ]
+          },
+          "residenceAtBirth": {
+            "description": "Residence at birth resolved to names",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ResidenceDto"
+              }
+            ]
           },
           "notified": {
             "nullable": true,
@@ -2320,9 +2619,10 @@
               "$ref": "#/components/schemas/ValidationIssueDto"
             }
           },
-          "rootRecordId": {
+          "kidc": {
             "type": "string",
-            "nullable": true
+            "nullable": true,
+            "description": "KIDC, once confirmed"
           },
           "createdAt": {
             "type": "string"
@@ -2335,11 +2635,12 @@
           "registrationId",
           "status",
           "notificationRef",
-          "hospitalId",
           "fields",
+          "placeOfBirth",
+          "residenceAtBirth",
           "notified",
           "issues",
-          "rootRecordId",
+          "kidc",
           "createdAt",
           "updatedAt"
         ]
@@ -2353,17 +2654,18 @@
           },
           "hospitalId": {
             "type": "string",
-            "example": "H-PP-001"
+            "example": "H-PP-001",
+            "description": "Used only to check the place of birth"
           },
-          "motherNid": {
+          "motherIdNumber": {
             "type": "string",
             "example": "100000001"
           },
-          "fatherNid": {
+          "fatherIdNumber": {
             "type": "string",
             "example": "100000002"
           },
-          "childSex": {
+          "gender": {
             "type": "string",
             "enum": [
               "M",
@@ -2379,45 +2681,122 @@
             "example": "120202",
             "description": "Commune code of the place of birth"
           },
-          "proposedNameKh": {
+          "placeVillage": {
             "type": "string",
-            "example": "កែវ សុវណ្ណ"
+            "example": "ភូមិ៣",
+            "description": "Village of the place of birth"
           },
-          "proposedNameLatin": {
+          "lastNameKh": {
             "type": "string",
-            "example": "KEO SOVANN"
+            "example": "កែវ"
+          },
+          "firstNameKh": {
+            "type": "string",
+            "example": "សុវណ្ណ"
+          },
+          "lastNameEn": {
+            "type": "string",
+            "example": "KEO"
+          },
+          "firstNameEn": {
+            "type": "string",
+            "example": "SOVANN"
           }
         },
         "required": [
           "notificationId",
           "hospitalId",
-          "motherNid",
-          "childSex",
+          "motherIdNumber",
+          "gender",
           "birthAt",
           "placeCode",
-          "proposedNameKh",
-          "proposedNameLatin"
+          "lastNameKh",
+          "firstNameKh",
+          "lastNameEn",
+          "firstNameEn"
         ]
+      },
+      "PlaceInputDto": {
+        "type": "object",
+        "properties": {
+          "village": {
+            "type": "string"
+          },
+          "commune": {
+            "type": "string"
+          },
+          "district": {
+            "type": "string"
+          },
+          "province": {
+            "type": "string"
+          },
+          "country": {
+            "type": "string"
+          }
+        }
+      },
+      "ParentPatchDto": {
+        "type": "object",
+        "properties": {
+          "lastNameKh": {
+            "type": "string"
+          },
+          "firstNameKh": {
+            "type": "string"
+          },
+          "lastNameEn": {
+            "type": "string"
+          },
+          "firstNameEn": {
+            "type": "string"
+          },
+          "nationality": {
+            "type": "string",
+            "example": "KHM"
+          },
+          "dob": {
+            "type": "string",
+            "example": "1995-03-12"
+          },
+          "placeOfBirth": {
+            "$ref": "#/components/schemas/PlaceInputDto"
+          },
+          "idNumber": {
+            "type": "string",
+            "description": "Setting a new ID number re-fills the parent from the national ID register"
+          }
+        }
       },
       "UpdateDraftDto": {
         "type": "object",
         "properties": {
-          "nameKh": {
+          "lastNameKh": {
             "type": "string"
           },
-          "nameLatin": {
+          "firstNameKh": {
             "type": "string"
           },
-          "sex": {
+          "lastNameEn": {
+            "type": "string"
+          },
+          "firstNameEn": {
+            "type": "string"
+          },
+          "gender": {
             "type": "string",
             "enum": [
               "M",
               "F"
             ]
           },
-          "dateOfBirth": {
+          "dob": {
             "type": "string",
             "example": "2026-11-25"
+          },
+          "nationality": {
+            "type": "string",
+            "example": "KHM"
           },
           "provinceCode": {
             "type": "string",
@@ -2431,12 +2810,23 @@
             "type": "string",
             "example": "120101"
           },
+          "residenceVillage": {
+            "type": "string",
+            "example": "ភូមិ៣"
+          },
           "placeOfBirthCode": {
             "type": "string",
             "example": "120202"
           },
-          "fatherNid": {
-            "type": "string"
+          "pobVillage": {
+            "type": "string",
+            "example": "ភូមិ៣"
+          },
+          "mother": {
+            "$ref": "#/components/schemas/ParentPatchDto"
+          },
+          "father": {
+            "$ref": "#/components/schemas/ParentPatchDto"
           }
         }
       },
@@ -2475,143 +2865,126 @@
           "confirmedByNid"
         ]
       },
-      "PlaceOfBirthDto": {
-        "type": "object",
-        "properties": {
-          "provinceCode": {
-            "type": "string"
-          },
-          "districtCode": {
-            "type": "string"
-          },
-          "communeCode": {
-            "type": "string"
-          },
-          "hospitalId": {
-            "type": "string",
-            "nullable": true
-          },
-          "label": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "provinceCode",
-          "districtCode",
-          "communeCode",
-          "hospitalId",
-          "label"
-        ]
-      },
-      "ParentNameDto": {
-        "type": "object",
-        "properties": {
-          "relationship": {
-            "type": "string",
-            "enum": [
-              "MOTHER",
-              "FATHER"
-            ]
-          },
-          "nameKh": {
-            "type": "string"
-          },
-          "nameLatin": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "relationship",
-          "nameKh",
-          "nameLatin"
-        ]
-      },
-      "ParentNidDto": {
-        "type": "object",
-        "properties": {
-          "relationship": {
-            "type": "string",
-            "enum": [
-              "MOTHER",
-              "FATHER"
-            ]
-          },
-          "nid": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "relationship",
-          "nid"
-        ]
-      },
       "RootRecordDto": {
         "type": "object",
         "properties": {
-          "rootRecordId": {
-            "type": "string"
+          "kidc": {
+            "type": "string",
+            "description": "KIDC (prototype, NSPI 2017–2026)",
+            "example": "1760895687"
           },
-          "nameKh": {
-            "type": "string"
+          "lastNameKh": {
+            "type": "string",
+            "example": "ហេង"
           },
-          "nameLatin": {
-            "type": "string"
+          "firstNameKh": {
+            "type": "string",
+            "example": "ដាលីន"
           },
-          "dateOfBirth": {
-            "type": "string"
+          "lastNameEn": {
+            "type": "string",
+            "example": "HENG"
           },
-          "sex": {
+          "firstNameEn": {
+            "type": "string",
+            "example": "DALIN"
+          },
+          "gender": {
             "type": "string",
             "enum": [
               "M",
               "F"
             ]
           },
-          "lunarDateOfBirth": {
-            "type": "string"
+          "dob": {
+            "type": "string",
+            "example": "2020-10-11"
           },
-          "placeOfBirth": {
-            "$ref": "#/components/schemas/PlaceOfBirthDto"
-          },
-          "parents": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ParentNameDto"
-            }
-          },
-          "parentNids": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ParentNidDto"
-            }
+          "lunarDob": {
+            "type": "string",
+            "nullable": true
           },
           "nationality": {
-            "type": "string"
+            "type": "string",
+            "example": "KHM"
+          },
+          "placeOfBirth": {
+            "$ref": "#/components/schemas/PlaceDto"
+          },
+          "father": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ParentRecordDto"
+              }
+            ]
+          },
+          "mother": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ParentRecordDto"
+              }
+            ]
+          },
+          "residenceAtBirth": {
+            "$ref": "#/components/schemas/ResidenceDto"
+          },
+          "registerBookNo": {
+            "type": "string",
+            "example": "01/2020"
+          },
+          "certificateNo": {
+            "type": "string",
+            "example": "0001"
+          },
+          "registeredAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "issuedAtPlace": {
+            "type": "string",
+            "example": "សង្កាត់ទន្លេបាសាក់"
+          },
+          "registrarName": {
+            "type": "string",
+            "example": "ជា សុខា"
           }
         },
         "required": [
-          "rootRecordId",
-          "nameKh",
-          "nameLatin",
-          "dateOfBirth",
-          "sex",
-          "lunarDateOfBirth",
+          "kidc",
+          "lastNameKh",
+          "firstNameKh",
+          "lastNameEn",
+          "firstNameEn",
+          "gender",
+          "dob",
+          "lunarDob",
+          "nationality",
           "placeOfBirth",
-          "parents",
-          "parentNids",
-          "nationality"
+          "father",
+          "mother",
+          "residenceAtBirth",
+          "registerBookNo",
+          "certificateNo",
+          "registeredAt",
+          "issuedAtPlace",
+          "registrarName"
         ]
       },
       "ConfirmResultDto": {
         "type": "object",
         "properties": {
-          "rootRecordId": {
-            "type": "string"
+          "kidc": {
+            "type": "string",
+            "description": "KIDC (prototype)"
           },
           "status": {
             "type": "string"
           },
-          "issuedAt": {
+          "registeredAt": {
             "type": "string"
           },
           "qrToken": {
@@ -2631,9 +3004,9 @@
           }
         },
         "required": [
-          "rootRecordId",
+          "kidc",
           "status",
-          "issuedAt",
+          "registeredAt",
           "qrToken",
           "verifyUrl",
           "warnings",
@@ -2645,7 +3018,7 @@
         "properties": {
           "type": {
             "type": "string",
-            "description": "One of: NAME_KH_SPELLING, NAME_LATIN_SPELLING, SEX, DATE_OF_BIRTH, LUNAR_DATE_OF_BIRTH, PLACE_OF_BIRTH, REGISTRATION_ADDRESS, PARENT_DETAILS, DUPLICATE_REGISTRATION. Anything else → COURT_ORDER_REQUIRED.",
+            "description": "One of: NAME_KH_SPELLING, NAME_LATIN_SPELLING, GENDER, DATE_OF_BIRTH, LUNAR_DATE_OF_BIRTH, PLACE_OF_BIRTH, REGISTRATION_ADDRESS, PARENT_DETAILS, DUPLICATE_REGISTRATION. Anything else → COURT_ORDER_REQUIRED.",
             "example": "NAME_LATIN_SPELLING"
           },
           "changes": {
@@ -2655,7 +3028,7 @@
               "nullable": true
             },
             "example": {
-              "nameLatin": "TEP CHANMONY"
+              "firstNameEn": "CHANMONY"
             }
           },
           "reason": {
@@ -2679,7 +3052,7 @@
           "dryRun": {
             "type": "boolean"
           },
-          "rootRecordId": {
+          "kidc": {
             "type": "string"
           },
           "version": {
@@ -2720,7 +3093,7 @@
         },
         "required": [
           "dryRun",
-          "rootRecordId",
+          "kidc",
           "version",
           "correctionType",
           "changedFields",
@@ -2787,7 +3160,7 @@
       "HistoryDto": {
         "type": "object",
         "properties": {
-          "rootRecordId": {
+          "kidc": {
             "type": "string"
           },
           "currentVersion": {
@@ -2804,7 +3177,7 @@
           }
         },
         "required": [
-          "rootRecordId",
+          "kidc",
           "currentVersion",
           "status",
           "revisions"
@@ -2813,19 +3186,25 @@
       "RecordSummaryDto": {
         "type": "object",
         "properties": {
-          "rootRecordId": {
+          "kidc": {
             "type": "string"
           },
-          "nameKh": {
+          "lastNameKh": {
             "type": "string"
           },
-          "nameLatin": {
+          "firstNameKh": {
             "type": "string"
           },
-          "sex": {
+          "lastNameEn": {
             "type": "string"
           },
-          "dateOfBirth": {
+          "firstNameEn": {
+            "type": "string"
+          },
+          "gender": {
+            "type": "string"
+          },
+          "dob": {
             "type": "string"
           },
           "status": {
@@ -2839,11 +3218,13 @@
           }
         },
         "required": [
-          "rootRecordId",
-          "nameKh",
-          "nameLatin",
-          "sex",
-          "dateOfBirth",
+          "kidc",
+          "lastNameKh",
+          "firstNameKh",
+          "lastNameEn",
+          "firstNameEn",
+          "gender",
+          "dob",
           "status",
           "version",
           "updatedAt"
@@ -2916,9 +3297,6 @@
           "version": {
             "type": "number"
           },
-          "issuedAt": {
-            "type": "string"
-          },
           "issueDate": {
             "type": "string"
           },
@@ -2935,7 +3313,6 @@
         "required": [
           "record",
           "version",
-          "issuedAt",
           "issueDate",
           "issuingCommune",
           "qrToken",
@@ -2948,39 +3325,54 @@
           "nid": {
             "type": "string"
           },
-          "nameKh": {
+          "lastNameKh": {
             "type": "string"
           },
-          "nameLatin": {
+          "firstNameKh": {
+            "type": "string"
+          },
+          "lastNameEn": {
+            "type": "string"
+          },
+          "firstNameEn": {
             "type": "string"
           }
         },
         "required": [
           "nid",
-          "nameKh",
-          "nameLatin"
+          "lastNameKh",
+          "firstNameKh",
+          "lastNameEn",
+          "firstNameEn"
         ]
       },
       "ChildDto": {
         "type": "object",
         "properties": {
-          "rootRecordId": {
+          "kidc": {
             "type": "string"
           },
-          "nameKh": {
+          "lastNameKh": {
             "type": "string"
           },
-          "nameLatin": {
+          "firstNameKh": {
             "type": "string"
           },
-          "sex": {
+          "lastNameEn": {
             "type": "string"
           },
-          "dateOfBirth": {
+          "firstNameEn": {
             "type": "string"
           },
-          "lunarDateOfBirth": {
+          "gender": {
             "type": "string"
+          },
+          "dob": {
+            "type": "string"
+          },
+          "lunarDob": {
+            "type": "string",
+            "nullable": true
           },
           "relationship": {
             "type": "string",
@@ -2989,7 +3381,7 @@
               "FATHER"
             ]
           },
-          "issuedAt": {
+          "registeredAt": {
             "type": "string"
           },
           "qrToken": {
@@ -2997,14 +3389,16 @@
           }
         },
         "required": [
-          "rootRecordId",
-          "nameKh",
-          "nameLatin",
-          "sex",
-          "dateOfBirth",
-          "lunarDateOfBirth",
+          "kidc",
+          "lastNameKh",
+          "firstNameKh",
+          "lastNameEn",
+          "firstNameEn",
+          "gender",
+          "dob",
+          "lunarDob",
           "relationship",
-          "issuedAt",
+          "registeredAt",
           "qrToken"
         ]
       },
@@ -3094,6 +3488,10 @@
           "parentCode": {
             "type": "string",
             "nullable": true
+          },
+          "registrarName": {
+            "type": "string",
+            "nullable": true
           }
         },
         "required": [
@@ -3101,7 +3499,8 @@
           "level",
           "nameKh",
           "nameEn",
-          "parentCode"
+          "parentCode",
+          "registrarName"
         ]
       },
       "LoginDto": {
@@ -3114,7 +3513,7 @@
           "rootRecordId": {
             "type": "string",
             "description": "For a 15+ young person without an NID",
-            "example": "KH-171001-2011-000001"
+            "example": "1155679172"
           },
           "userId": {
             "type": "string",
@@ -3300,23 +3699,25 @@
         "type": "object",
         "properties": {
           "nameKh": {
+            "type": "string",
+            "description": "Family + given name (Khmer)"
+          },
+          "nameEn": {
+            "type": "string",
+            "description": "Family + given name (Latin)"
+          },
+          "gender": {
             "type": "string"
           },
-          "nameLatin": {
-            "type": "string"
-          },
-          "sex": {
-            "type": "string"
-          },
-          "dateOfBirth": {
+          "dob": {
             "type": "string"
           }
         },
         "required": [
           "nameKh",
-          "nameLatin",
-          "sex",
-          "dateOfBirth"
+          "nameEn",
+          "gender",
+          "dob"
         ]
       },
       "InboxRegistrationDto": {
@@ -3335,13 +3736,15 @@
           "child": {
             "$ref": "#/components/schemas/ChildSummaryDto"
           },
-          "hospitalName": {
+          "placeOfBirth": {
             "type": "string",
-            "nullable": true
+            "nullable": true,
+            "description": "Place of birth (the hospital name stays with MoH)"
           },
-          "rootRecordId": {
+          "kidc": {
             "type": "string",
-            "nullable": true
+            "nullable": true,
+            "description": "KIDC once confirmed"
           },
           "createdAt": {
             "type": "string"
@@ -3351,8 +3754,8 @@
           "registrationId",
           "status",
           "child",
-          "hospitalName",
-          "rootRecordId",
+          "placeOfBirth",
+          "kidc",
           "createdAt"
         ]
       },
@@ -3410,28 +3813,35 @@
       "FamilyChildDto": {
         "type": "object",
         "properties": {
-          "rootRecordId": {
+          "kidc": {
             "type": "string"
           },
-          "nameKh": {
+          "lastNameKh": {
             "type": "string"
           },
-          "nameLatin": {
+          "firstNameKh": {
             "type": "string"
           },
-          "sex": {
+          "lastNameEn": {
             "type": "string"
           },
-          "dateOfBirth": {
+          "firstNameEn": {
             "type": "string"
           },
-          "lunarDateOfBirth": {
+          "gender": {
             "type": "string"
+          },
+          "dob": {
+            "type": "string"
+          },
+          "lunarDob": {
+            "type": "string",
+            "nullable": true
           },
           "relationship": {
             "type": "string"
           },
-          "issuedAt": {
+          "registeredAt": {
             "type": "string"
           },
           "qrToken": {
@@ -3439,14 +3849,16 @@
           }
         },
         "required": [
-          "rootRecordId",
-          "nameKh",
-          "nameLatin",
-          "sex",
-          "dateOfBirth",
-          "lunarDateOfBirth",
+          "kidc",
+          "lastNameKh",
+          "firstNameKh",
+          "lastNameEn",
+          "firstNameEn",
+          "gender",
+          "dob",
+          "lunarDob",
           "relationship",
-          "issuedAt",
+          "registeredAt",
           "qrToken"
         ]
       },
@@ -3480,21 +3892,22 @@
           "registrationId": {
             "type": "string"
           },
-          "rootRecordId": {
-            "type": "string"
+          "kidc": {
+            "type": "string",
+            "description": "KIDC (prototype)"
           },
           "qrToken": {
             "type": "string"
           },
-          "issuedAt": {
+          "registeredAt": {
             "type": "string"
           }
         },
         "required": [
           "registrationId",
-          "rootRecordId",
+          "kidc",
           "qrToken",
-          "issuedAt"
+          "registeredAt"
         ]
       },
       "CreateConsentRequestDto": {
@@ -3506,25 +3919,58 @@
           },
           "fields": {
             "type": "array",
+            "description": "Record fields, or dotted paths into a parent such as father.lastNameKh",
+            "example": [
+              "kidc",
+              "lastNameKh",
+              "firstNameKh",
+              "dob",
+              "mother.lastNameKh"
+            ],
             "items": {
               "type": "string",
               "enum": [
-                "rootRecordId",
-                "nameKh",
-                "nameLatin",
-                "dateOfBirth",
-                "sex",
-                "lunarDateOfBirth",
+                "kidc",
+                "lastNameKh",
+                "firstNameKh",
+                "lastNameEn",
+                "firstNameEn",
+                "gender",
+                "dob",
+                "lunarDob",
+                "nationality",
                 "placeOfBirth",
-                "parents",
-                "parentNids",
-                "nationality"
+                "father",
+                "mother",
+                "residenceAtBirth",
+                "registerBookNo",
+                "certificateNo",
+                "registeredAt",
+                "issuedAtPlace",
+                "registrarName",
+                "father.lastNameKh",
+                "father.firstNameKh",
+                "father.lastNameEn",
+                "father.firstNameEn",
+                "father.nationality",
+                "father.dob",
+                "father.placeOfBirth",
+                "father.idNumber",
+                "mother.lastNameKh",
+                "mother.firstNameKh",
+                "mother.lastNameEn",
+                "mother.firstNameEn",
+                "mother.nationality",
+                "mother.dob",
+                "mother.placeOfBirth",
+                "mother.idNumber"
               ]
             }
           },
           "subjectRootRecordId": {
             "type": "string",
-            "example": "KH-120101-2020-000001"
+            "example": "1760895687",
+            "description": "KIDC (prototype, NSPI 2017–2026): 10 digits, reserved digit 1 or 9, 8 random digits, Mod 11 check digit"
           }
         },
         "required": [
@@ -3719,6 +4165,114 @@
           "approverName"
         ]
       },
+      "KycRequestDto": {
+        "type": "object",
+        "properties": {
+          "idNumber": {
+            "type": "string",
+            "example": "100000001"
+          },
+          "firstNameKh": {
+            "type": "string",
+            "example": "ចន្ទនារី"
+          },
+          "lastNameKh": {
+            "type": "string",
+            "example": "សុខ"
+          },
+          "firstNameEn": {
+            "type": "string",
+            "example": "CHANNARY"
+          },
+          "lastNameEn": {
+            "type": "string",
+            "example": "SOK"
+          },
+          "gender": {
+            "type": "string",
+            "enum": [
+              "M",
+              "F"
+            ]
+          },
+          "dob": {
+            "type": "string",
+            "example": "1995-03-12"
+          },
+          "issuedDate": {
+            "type": "string",
+            "example": "2022-04-18"
+          },
+          "expiredDate": {
+            "type": "string",
+            "example": "2032-04-18"
+          }
+        },
+        "required": [
+          "idNumber",
+          "firstNameKh",
+          "lastNameKh",
+          "firstNameEn",
+          "lastNameEn",
+          "gender",
+          "dob",
+          "issuedDate",
+          "expiredDate"
+        ]
+      },
+      "KycDataDto": {
+        "type": "object",
+        "properties": {
+          "idNumber": {
+            "type": "string"
+          },
+          "score": {
+            "type": "number",
+            "description": "Share of the submitted fields that match (0–100)",
+            "example": 100
+          },
+          "incorrectFields": {
+            "example": [],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "idNumber",
+          "score",
+          "incorrectFields"
+        ]
+      },
+      "KycResponseDto": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "number",
+            "example": 0,
+            "description": "0 = success"
+          },
+          "message": {
+            "type": "string",
+            "example": "Success"
+          },
+          "data": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/KycDataDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "error",
+          "message",
+          "data"
+        ]
+      },
       "SchoolDto": {
         "type": "object",
         "properties": {
@@ -3751,55 +4305,118 @@
         "properties": {
           "rootRecordId": {
             "type": "string",
-            "example": "KH-171001-2011-000001"
+            "example": "1155679172",
+            "description": "KIDC (prototype, NSPI 2017–2026): 10 digits, reserved digit 1 or 9, 8 random digits, Mod 11 check digit"
           }
         },
         "required": [
           "rootRecordId"
         ]
       },
+      "PartialParentDto": {
+        "type": "object",
+        "properties": {
+          "lastNameKh": {
+            "type": "string"
+          },
+          "firstNameKh": {
+            "type": "string"
+          },
+          "lastNameEn": {
+            "type": "string"
+          },
+          "firstNameEn": {
+            "type": "string"
+          },
+          "nationality": {
+            "type": "string"
+          },
+          "dob": {
+            "type": "string"
+          },
+          "placeOfBirth": {
+            "$ref": "#/components/schemas/PlaceDto"
+          },
+          "idNumber": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
       "PartialRecordDto": {
         "type": "object",
         "properties": {
-          "rootRecordId": {
-            "type": "string"
-          },
-          "nameKh": {
-            "type": "string"
-          },
-          "nameLatin": {
-            "type": "string"
-          },
-          "dateOfBirth": {
+          "kidc": {
             "type": "string",
-            "example": "2020-10-11"
+            "description": "KIDC (prototype)"
           },
-          "sex": {
+          "lastNameKh": {
+            "type": "string"
+          },
+          "firstNameKh": {
+            "type": "string"
+          },
+          "lastNameEn": {
+            "type": "string"
+          },
+          "firstNameEn": {
+            "type": "string"
+          },
+          "gender": {
             "type": "string",
             "enum": [
               "M",
               "F"
             ]
           },
-          "lunarDateOfBirth": {
+          "dob": {
+            "type": "string",
+            "example": "2020-10-11"
+          },
+          "lunarDob": {
+            "type": "string",
+            "nullable": true
+          },
+          "nationality": {
             "type": "string"
           },
           "placeOfBirth": {
-            "$ref": "#/components/schemas/PlaceOfBirthDto"
+            "$ref": "#/components/schemas/PlaceDto"
           },
-          "parents": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ParentNameDto"
-            }
+          "father": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PartialParentDto"
+              }
+            ]
           },
-          "parentNids": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ParentNidDto"
-            }
+          "mother": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PartialParentDto"
+              }
+            ]
           },
-          "nationality": {
+          "residenceAtBirth": {
+            "$ref": "#/components/schemas/ResidenceDto"
+          },
+          "registerBookNo": {
+            "type": "string"
+          },
+          "certificateNo": {
+            "type": "string"
+          },
+          "registeredAt": {
+            "type": "string"
+          },
+          "issuedAtPlace": {
+            "type": "string"
+          },
+          "registrarName": {
             "type": "string"
           }
         }
@@ -3897,7 +4514,8 @@
           },
           "rootRecordId": {
             "type": "string",
-            "example": "KH-120101-2020-000001"
+            "example": "1760895687",
+            "description": "KIDC (prototype, NSPI 2017–2026): 10 digits, reserved digit 1 or 9, 8 random digits, Mod 11 check digit"
           },
           "consentToken": {
             "type": "string",
@@ -3960,25 +4578,43 @@
           "rootRecordId": {
             "type": "string"
           },
-          "nameKh": {
+          "lastNameKh": {
             "type": "string"
           },
-          "nameLatin": {
+          "firstNameKh": {
             "type": "string"
           },
-          "dateOfBirth": {
+          "lastNameEn": {
             "type": "string"
           },
-          "sex": {
+          "firstNameEn": {
             "type": "string"
           },
-          "parents": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "additionalProperties": true
-            },
-            "nullable": true
+          "dob": {
+            "type": "string"
+          },
+          "gender": {
+            "type": "string"
+          },
+          "father": {
+            "nullable": true,
+            "description": "Names only (school ACL)",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PartialParentDto"
+              }
+            ]
+          },
+          "mother": {
+            "nullable": true,
+            "description": "Names only (school ACL)",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PartialParentDto"
+              }
+            ]
           },
           "grade": {
             "type": "number",
@@ -4009,11 +4645,14 @@
           "id",
           "schoolId",
           "rootRecordId",
-          "nameKh",
-          "nameLatin",
-          "dateOfBirth",
-          "sex",
-          "parents",
+          "lastNameKh",
+          "firstNameKh",
+          "lastNameEn",
+          "firstNameEn",
+          "dob",
+          "gender",
+          "father",
+          "mother",
           "grade",
           "className",
           "consentId",
@@ -4188,7 +4827,8 @@
         "properties": {
           "rootRecordId": {
             "type": "string",
-            "example": "KH-171001-2011-000001"
+            "example": "1155679172",
+            "description": "KIDC (prototype, NSPI 2017–2026): 10 digits, reserved digit 1 or 9, 8 random digits, Mod 11 check digit"
           },
           "consentToken": {
             "type": "string",
@@ -4225,7 +4865,9 @@
         "type": "object",
         "properties": {
           "rootRecordId": {
-            "type": "string"
+            "type": "string",
+            "example": "1760895687",
+            "description": "KIDC (prototype, NSPI 2017–2026): 10 digits, reserved digit 1 or 9, 8 random digits, Mod 11 check digit"
           },
           "consentToken": {
             "type": "string"

@@ -37,6 +37,38 @@ export const ServiceCode = {
   getConsentToken: 'getConsentToken',
 } as const;
 
+/**
+ * The real CamDigiKey KYC API is published on CamDX under this member and subsystem:
+ * /r1/CAMBODIA/GOV/CAMDX-20201222/CAMDIGIKEY_KYC/{endpoint}. It is a provider only (it never calls).
+ */
+export const CAMDIGIKEY_KYC = { member: 'CAMDX-20201222', subsystem: 'CAMDIGIKEY_KYC' } as const;
+export const KYC_ENDPOINTS = ['info-v2.1', 'info-face-v2.1', 'ocr-idcard-v2.1'] as const;
+export type KycEndpoint = (typeof KYC_ENDPOINTS)[number];
+
+/** Request body of info-v2.1 / info-face-v2.1 / ocr-idcard-v2.1 (fields as published). */
+export interface KycRequest {
+  idNumber: string;
+  firstNameKh: string;
+  lastNameKh: string;
+  firstNameEn: string;
+  lastNameEn: string;
+  gender: 'M' | 'F';
+  /** yyyy-MM-dd */
+  dob: string;
+  /** yyyy-MM-dd: ID card issue date */
+  issuedDate: string;
+  /** yyyy-MM-dd: ID card expiry date */
+  expiredDate: string;
+}
+export const KYC_COMPARED_FIELDS = ['firstNameKh', 'lastNameKh', 'firstNameEn', 'lastNameEn', 'gender', 'dob', 'issuedDate', 'expiredDate'] as const;
+
+/** Response wrapper: error 0 = success. */
+export interface KycResponse {
+  error: number;
+  message: string;
+  data: { idNumber: string; score: number; incorrectFields: string[] } | null;
+}
+
 /** Display names (English) for dashboards and logs. */
 export const MEMBER_NAMES: Record<string, string> = {
   MOH: 'Ministry of Health',
@@ -45,6 +77,7 @@ export const MEMBER_NAMES: Record<string, string> = {
   MOEYS: 'Ministry of Education, Youth and Sport',
   GDI: 'General Department of Identification',
   PASSPORT: 'Passport Office',
+  'CAMDX-20201222': 'CamDigiKey KYC',
   GATEWAY: 'CamDX Gateway',
 };
 
