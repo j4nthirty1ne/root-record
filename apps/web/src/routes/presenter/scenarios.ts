@@ -102,7 +102,7 @@ async function sendPreset(preset: 'A' | 'B'): Promise<string> {
         ...(p.fatherNid ? { fatherNid: p.fatherNid } : {}),
         childGender: p.childGender,
         birthDatetime: new Date(localDateTimeInput(5)).toISOString(),
-        placeCode: '12020203',
+        parentsResidence: p.parentsResidence,
         birthWeightGrams: p.birthWeightGrams,
         proposedLastNameKh: p.proposedLastNameKh,
         proposedFirstNameKh: p.proposedFirstNameKh,
@@ -150,7 +150,10 @@ export const SCENARIOS: Scenario[] = [
       {
         id: 'A1',
         label: { en: 'Hospital sends notice', km: 'មន្ទីរពេទ្យផ្ញើសេចក្តីជូនដំណឹង' },
-        say: { en: 'A baby boy is born at Calmette. The hospital notifies the commune — weight stays at MoH.', km: 'ទារកប្រុសកើតនៅកាល់ម៉ែត។ មន្ទីរពេទ្យជូនដំណឹងទៅឃុំ — ទម្ងន់នៅតែក្រសួងសុខាភិបាល។' },
+        say: {
+          en: 'A baby boy is born at Calmette, in Wat Phnom. His family lives in Tonle Basak, so the hospital notifies Tonle Basak — weight stays at MoH.',
+          km: 'ទារកប្រុសកើតនៅកាល់ម៉ែត (សង្កាត់វត្តភ្នំ)។ គ្រួសាររស់នៅសង្កាត់ទន្លេបាសាក់ ដូច្នេះមន្ទីរពេទ្យជូនដំណឹងទៅសង្កាត់ទន្លេបាសាក់ — ទម្ងន់នៅតែក្រសួងសុខាភិបាល។',
+        },
         panes: () => ['/hospital', '/commune'],
         run: async (ctx) => {
           ctx.regA = await sendPreset('A');

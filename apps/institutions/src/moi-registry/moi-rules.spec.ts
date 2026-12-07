@@ -1,6 +1,7 @@
 import { AreaRef, CorrectionType, ParentRecord, villageChain } from '@rr/shared';
 import { assessCorrection } from './corrections';
 import { computeLunarDate } from './lunar';
+import { placesFromNotification } from './places';
 import { certificateStatus, QrPayload } from './qr';
 import { checkRomanisation } from './romanisation';
 import { DraftFields, ValidationContext, validateDraft } from './validation';
@@ -77,7 +78,7 @@ const base: DraftFields = {
 
 const ctx: ValidationContext = {
   today: '2026-11-25',
-  notification: { gender: 'M', birthDate: '2026-11-25', placeCode: '12020203' },
+  notification: { gender: 'M', birthDate: '2026-11-25' },
   areas,
   mother: ref(mother, 'F'),
   father: ref(father, 'M'),
@@ -280,5 +281,21 @@ describe('public QR verify status', () => {
   it('no status (→ invalid) when the code does not match the record', () => {
     expect(certificateStatus(rec('ACTIVE', 1, '120202'), qr(1))).toBeNull();
     expect(certificateStatus(rec('ACTIVE', 1), qr(5))).toBeNull();
+  });
+});
+
+describe('birth notice → places on the record (MoI handbook)', () => {
+  // Delivered at a hospital in សង្កាត់វត្តភ្នំ (12020203); the family lives in សង្កាត់ទន្លេបាសាក់ (12010101).
+  const tonleBasak = { provinceCode: '12', districtCode: '1201', communeCode: '120101', villageCode: '12010101' };
+
+  it("place of birth AND residence at birth are the parents' residence; its commune issues the record", () => {
+    const p = placesFromNotification(tonleBasak);
+    expect(p).toEqual({ placeOfBirthCode: '12010101', residenceVillageCode: '12010101', communeCode: '120101', districtCode: '1201', provinceCode: '12' });
+    expect(Object.values(p)).not.toContain('12020203');
+    expect(codes(p)).toEqual([]); // a consistent record: no place-of-birth or residence issue
+  });
+
+  it('a residence whose codes do not form one chain is flagged, not silently fixed', () => {
+    expect(codes(placesFromNotification({ ...tonleBasak, communeCode: '120202' }))).toContain('ADMIN_AREA_HIERARCHY');
   });
 });

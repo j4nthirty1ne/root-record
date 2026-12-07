@@ -7,7 +7,8 @@ import { toastError } from '../lib/errors';
 import { fullNameEn, fullNameKh } from '../lib/fields';
 import { localDateTimeInput } from '../lib/format';
 import { usePrefs } from '../lib/prefs';
-import { AreaName } from '../ui/AreaPicker';
+import { EMPTY_CHAIN, communeLabel, useAreaPath, type AreaChainValue } from '../lib/areas';
+import { AreaName, VillagePicker } from '../ui/AreaPicker';
 import { useRemoteCommand } from '../lib/remote';
 import { useLiveInterval } from '../realtime/ExchangeProvider';
 import { Shell } from '../ui/Shell';
@@ -19,6 +20,8 @@ export interface NoticeForm {
   fatherNid: string;
   childGender: 'M' | 'F';
   birthLocal: string;
+  /** ទីលំនៅអចិន្ត្រៃយ៍របស់ឪពុកម្តាយ: decides the receiving commune and becomes the place of birth. */
+  parentsResidence: AreaChainValue;
   birthWeightGrams: number;
   proposedLastNameKh: string;
   proposedFirstNameKh: string;
@@ -27,11 +30,13 @@ export interface NoticeForm {
 }
 
 export const PRESETS: Record<'A' | 'B', Omit<NoticeForm, 'birthLocal'>> = {
+  // Delivered at Calmette (សង្កាត់វត្តភ្នំ); the family lives in សង្កាត់ទន្លេបាសាក់ → the notice goes to Tonle Basak.
   A: {
     hospitalId: 'H-PP-001',
     motherNid: '100000001',
     fatherNid: '100000002',
     childGender: 'M',
+    parentsResidence: { provinceCode: '12', districtCode: '1201', communeCode: '120101', villageCode: '12010103' },
     birthWeightGrams: 3250,
     proposedLastNameKh: 'កែវ',
     proposedFirstNameKh: 'សុវណ្ណ',
@@ -44,6 +49,7 @@ export const PRESETS: Record<'A' | 'B', Omit<NoticeForm, 'birthLocal'>> = {
     motherNid: '100000003',
     fatherNid: '',
     childGender: 'F',
+    parentsResidence: { provinceCode: '12', districtCode: '1202', communeCode: '120202', villageCode: '12020205' },
     birthWeightGrams: 2900,
     proposedLastNameKh: 'ចាន់',
     proposedFirstNameKh: 'សុភា',
@@ -56,6 +62,7 @@ const empty = (): NoticeForm => ({
   ...PRESETS.A,
   motherNid: '',
   fatherNid: '',
+  parentsResidence: EMPTY_CHAIN,
   proposedLastNameKh: '',
   proposedFirstNameKh: '',
   proposedLastNameEn: '',
@@ -63,11 +70,22 @@ const empty = (): NoticeForm => ({
   birthLocal: localDateTimeInput(5),
 });
 
-function ParentLookup({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
+function ParentLookup({
+  label,
+  value,
+  onChange,
+  onFound,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  onFound?: (p: I['ParentLookupDto']) => void;
+}) {
   const { t } = useTranslation();
   const lookup = useMutation({
     mutationFn: (nid: string) => call(inst.GET('/moh/parents/{nid}', { params: { path: { nid } } })),
     onError: (e) => toastError(e),
+    onSuccess: (p) => onFound?.(p),
   });
   return (
     <Field label={label} hint={lookup.data && <span className="font-semibold text-emerald-700">{t('hospital.lookupOk', { name: `${fullNameKh(lookup.data)} · ${fullNameEn(lookup.data)}` })}</span>}>
@@ -91,6 +109,10 @@ export default function Hospital() {
   const hospitals = useQuery({ queryKey: ['hospitals'], queryFn: () => call(inst.GET('/moh/hospitals')) });
   const recent = useQuery({ queryKey: ['live', 'moh-notifications'], queryFn: () => call(inst.GET('/moh/notifications')), refetchInterval: interval });
   const hospital = hospitals.data?.find((h) => h.id === form.hospitalId);
+  // The notice goes to the commune/sangkat of the parents' residence (not the hospital's).
+  const target = useAreaPath(form.parentsResidence.communeCode || null).data;
+  const targetName = target ? communeLabel(target, prefs.lang) : null;
+  const [residenceFromId, setResidenceFromId] = useState(false);
 
   const send = useMutation({
     mutationFn: (f: NoticeForm) =>
@@ -102,7 +124,8 @@ export default function Hospital() {
             ...(f.fatherNid ? { fatherNid: f.fatherNid } : {}),
             childGender: f.childGender,
             birthDatetime: new Date(f.birthLocal).toISOString(),
-            placeCode: hospitals.data?.find((h) => h.id === f.hospitalId)?.placeCode ?? '',
+            // The place of delivery is not sent from here: MoH takes it from the hospital's own village.
+            parentsResidence: f.parentsResidence,
             birthWeightGrams: Number(f.birthWeightGrams),
             proposedLastNameKh: f.proposedLastNameKh,
             proposedFirstNameKh: f.proposedFirstNameKh,
@@ -124,7 +147,14 @@ export default function Hospital() {
   });
 
   const result: I['CreateNotificationResultDto'] | undefined = send.data;
-  const valid = form.motherNid.length === 9 && form.proposedLastNameKh && form.proposedFirstNameKh && form.proposedLastNameEn && form.proposedFirstNameEn && hospital;
+  const valid =
+    form.motherNid.length === 9 &&
+    form.proposedLastNameKh &&
+    form.proposedFirstNameKh &&
+    form.proposedLastNameEn &&
+    form.proposedFirstNameEn &&
+    hospital &&
+    form.parentsResidence.villageCode;
 
   return (
     <Shell inst="hospital">
@@ -160,13 +190,40 @@ export default function Hospital() {
                 </Select>
               )}
             </Field>
-            <Field label={t('hospital.place')} locked>
-              <div className="min-h-10 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm" lang="km" data-testid="hospital-place">
+            {/* ទីកន្លែងសម្រាល: the health facility's village — MoH data only, never the place of birth */}
+            <Field label={t('hospital.placeOfDelivery')} hint={t('hospital.placeOfDeliveryHint')} locked>
+              <div className="min-h-10 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm" lang="km" data-testid="place-of-delivery">
                 {hospital ? <AreaName code={hospital.placeCode} /> : ''}
               </div>
             </Field>
-            <ParentLookup label={t('fields.motherNid')} value={form.motherNid} onChange={(v) => set({ motherNid: v })} />
+            <ParentLookup
+              label={t('fields.motherNid')}
+              value={form.motherNid}
+              onChange={(v) => set({ motherNid: v })}
+              onFound={(p) => {
+                // Pre-fill the parents' residence from the mother's ID record; it stays editable.
+                if (p.residence) {
+                  set({ parentsResidence: p.residence });
+                  setResidenceFromId(true);
+                }
+              }}
+            />
             <ParentLookup label={`${t('fields.fatherNid')} (optional)`} value={form.fatherNid} onChange={(v) => set({ fatherNid: v })} />
+            <div className="sm:col-span-2" data-testid="parents-residence">
+              <Field
+                label={`${t('hospital.parentsResidence')} *`}
+                hint={residenceFromId ? <span className="font-semibold text-emerald-700">{t('hospital.parentsResidenceFromId')}</span> : t('hospital.parentsResidenceHint')}
+              >
+                <VillagePicker
+                  villageCode={form.parentsResidence.villageCode}
+                  onChange={(c) => {
+                    set({ parentsResidence: c });
+                    setResidenceFromId(false);
+                  }}
+                  label={t('hospital.parentsResidence')}
+                />
+              </Field>
+            </div>
             <Field label={t('hospital.childSex')}>
               <div className="flex gap-2">
                 {(['M', 'F'] as const).map((s) => (
@@ -200,15 +257,15 @@ export default function Hospital() {
               <Input type="number" min={300} max={7000} value={form.birthWeightGrams} onChange={(e) => set({ birthWeightGrams: Number(e.target.value) })} />
             </Field>
             <div className="flex items-end">
-              <Button type="submit" className="w-full" icon={<Send className="size-4" />} loading={send.isPending} disabled={!valid}>
-                {t('hospital.send')}
+              <Button type="submit" className="w-full" icon={<Send className="size-4" />} loading={send.isPending} disabled={!valid} data-testid="send-notice">
+                {targetName ? t('hospital.sendTo', { commune: targetName }) : t('hospital.send')}
               </Button>
             </div>
           </form>
           {result && (
             <div className="mt-4">
               {result.moiDraft ? (
-                <Notice tone="success" title={t('hospital.sent')}>
+                <Notice tone="success" title={t('hospital.sentTo', { commune: prefs.lang === 'km' ? result.moiDraft.commune.nameKh : result.moiDraft.commune.nameEn })}>
                   {t('hospital.draftCreated', { id: result.moiDraft.registrationId.slice(0, 8), n: n(result.moiDraft.issues.length) })}
                 </Notice>
               ) : (

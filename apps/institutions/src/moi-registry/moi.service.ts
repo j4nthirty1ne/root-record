@@ -5,6 +5,7 @@ import {
   CAMBODIA_KH,
   CORRECTION_FIELDS,
   CorrectionType,
+  adminCodesOf,
   ErrorCode,
   EventType,
   GuardianRef,
@@ -41,6 +42,7 @@ import { Prisma, type AdminArea, type NationalIdCitizen, type Registration, type
 import { computeLunarDate } from './lunar';
 import { MoiPrisma } from './moi-prisma.service';
 import { certificateStatus, signQr, verifyQr } from './qr';
+import { placesFromNotification } from './places';
 import { allocateCertificateNo, allocateRootRecordId } from './root-record-id';
 import { CitizenRef, DraftFields, ValidationIssue, hasErrors, validateDraft } from './validation';
 
@@ -197,7 +199,7 @@ export class MoiService {
   // ── validation ──────────────────────────────────────────────────────────
   private async validate(
     f: DraftFields,
-    opts: { notification: { gender: string; birthDate: string; placeCode: string } | null; excludeRegistrationId?: string },
+    opts: { notification: { gender: string; birthDate: string } | null; excludeRegistrationId?: string },
   ): Promise<ValidationIssue[]> {
     const motherId = f.mother?.idNumber ?? null;
     const fatherId = f.father?.idNumber ?? null;
@@ -268,10 +270,17 @@ export class MoiService {
     };
   }
 
+  /** What the hospital notified. The place of delivery is shown to the clerk only; it is never part of the record. */
   private notificationOf(r: Registration) {
     return r.notifiedGender && r.notifiedBirthAt && r.notifiedPlaceCode
-      ? { gender: r.notifiedGender, birthDate: toIctDateString(r.notifiedBirthAt), placeCode: r.notifiedPlaceCode }
+      ? { gender: r.notifiedGender, birthDate: toIctDateString(r.notifiedBirthAt), placeOfDeliveryCode: r.notifiedPlaceCode }
       : null;
+  }
+
+  /** The commune/sangkat a registration is addressed to (the parents' residence), which issues the record. */
+  private async communeOf(code: string) {
+    const a = (await this.areas()).get(code);
+    return { code, nameKh: a?.nameKh ?? '', nameEn: a?.nameEn ?? '' };
   }
 
   private async present(r: Registration) {
@@ -280,6 +289,7 @@ export class MoiService {
       registrationId: r.id,
       status: r.status,
       notificationRef: r.notificationRef,
+      commune: await this.communeOf(r.communeCode),
       fields,
       placeOfBirth: await this.place(fields.placeOfBirthCode),
       residenceAtBirth: await this.residence(fields),
@@ -291,10 +301,10 @@ export class MoiService {
     };
   }
 
-  /** Registrar inbox (newest first). */
-  async listRegistrations(statuses: string[]) {
+  /** Registrar inbox (newest first); `communeCode` = only the notices addressed to that commune/sangkat. */
+  async listRegistrations(statuses: string[], communeCode?: string) {
     const rows = await this.db.registration.findMany({
-      where: { notificationRef: { not: null }, ...(statuses.length ? { status: { in: statuses } } : {}) },
+      where: { notificationRef: { not: null }, ...(statuses.length ? { status: { in: statuses } } : {}), ...(communeCode ? { communeCode } : {}) },
       orderBy: { createdAt: 'desc' },
       take: 50,
     });
@@ -338,10 +348,19 @@ export class MoiService {
   }
 
   // ── lookups for other institutions (gateway only) ───────────────────────
+  /** A parent from the national ID register: names and registered residence (pre-fills the hospital notice). */
   async citizenSummary(nid: string) {
     const c = await this.db.nationalIdCitizen.findUnique({ where: { nid } });
     if (!c) throw apiError(404, ErrorCode.NOT_FOUND, `NID ${nid} not found in the national ID register`);
-    return { nid: c.nid, lastNameKh: c.lastNameKh, firstNameKh: c.firstNameKh, lastNameEn: c.lastNameEn, firstNameEn: c.firstNameEn };
+    const home = villageChain(await this.areas(), c.residenceVillageCode);
+    return {
+      nid: c.nid,
+      lastNameKh: c.lastNameKh,
+      firstNameKh: c.firstNameKh,
+      lastNameEn: c.lastNameEn,
+      firstNameEn: c.firstNameEn,
+      residence: home ? adminCodesOf(home) : null,
+    };
   }
 
   /** The children of a parent, for the CamDigiKey family view. */
@@ -451,9 +470,6 @@ export class MoiService {
       dto.fatherIdNumber ? this.parentById(dto.fatherIdNumber) : Promise.resolve(null),
     ]);
     const dob = toIctDateString(dto.birthAt);
-    // Residence at birth = the mother's registered residence (else the village on the hospital notification).
-    const home = villageChain(await this.areas(), motherRow?.residenceVillageCode ?? dto.placeCode);
-    const residenceVillageCode = home?.village.code ?? motherRow?.residenceVillageCode ?? dto.placeCode;
     const fields: DraftFields = {
       lastNameKh: normaliseKhmerName(dto.lastNameKh),
       firstNameKh: normaliseKhmerName(dto.firstNameKh),
@@ -463,26 +479,23 @@ export class MoiService {
       dob,
       lunarDob: computeLunarDate(dob),
       nationality: 'KHM',
-      // MoI handbook: the place of birth is the parents' permanent residence at the time of birth, not the
-      // hospital. The hospital's village stays on the MoH notification (kept here only as notifiedPlaceCode).
-      placeOfBirthCode: residenceVillageCode,
-      provinceCode: home?.province.code ?? '',
-      districtCode: home?.district.code ?? '',
-      communeCode: home?.commune.code ?? '',
-      residenceVillageCode,
+      // MoI handbook: place of birth = residence at birth = the parents' permanent residence, and the draft is
+      // addressed to (and the record issued by) its commune/sangkat. The place of delivery is never copied in.
+      ...placesFromNotification(dto.parentsResidence),
       mother: motherRow ? await this.parentFromRegister(motherRow) : this.unknownParent(dto.motherIdNumber),
       father,
     };
-    const issues = await this.validate(fields, { notification: { gender: dto.gender, birthDate: dob, placeCode: dto.placeCode } });
+    const issues = await this.validate(fields, { notification: { gender: dto.gender, birthDate: dob } });
     const reg = await this.db.registration.create({
       data: {
         ...this.toDb(fields),
         birthAt: new Date(dto.birthAt),
         notificationRef: dto.notificationId,
-        hospitalId: dto.hospitalId,
+        // Notification snapshot for the clerk (hospital notice box) — not part of the birth record.
+        hospitalId: dto.placeOfDelivery.hospitalId,
         notifiedGender: dto.gender,
         notifiedBirthAt: new Date(dto.birthAt),
-        notifiedPlaceCode: dto.placeCode,
+        notifiedPlaceCode: dto.placeOfDelivery.villageCode,
         issues: json(issues),
       },
     });

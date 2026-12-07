@@ -44,3 +44,10 @@ export function areaLabel(a: Pick<Area, 'code' | 'nameKh' | 'nameEn'>): string {
   if (!a.nameKh && !a.nameEn) return `(${a.code})`;
   return a.nameKh && a.nameEn ? `${a.nameKh} · ${a.nameEn}` : a.nameKh || a.nameEn;
 }
+
+/** A commune/sangkat as people say it: "សង្កាត់ទន្លេបាសាក់" / "Sangkat Tonle Basak" (Khmer names already carry the type). */
+export function communeLabel(a: Pick<Area, 'type' | 'nameKh' | 'nameEn' | 'code'>, lang: 'km' | 'en'): string {
+  if (lang === 'km' && a.nameKh) return a.nameKh;
+  const kind = a.type === 'SANGKAT' ? 'Sangkat' : 'Commune';
+  return a.nameEn ? `${kind} ${a.nameEn}` : a.nameKh || a.code;
+}

@@ -106,7 +106,7 @@
             }
           }
         },
-        "summary": "Mother/father NID lookup via CamDX (MOI lookupParent, names only)",
+        "summary": "Mother/father NID lookup via CamDX (MOI lookupParent: names + registered residence)",
         "tags": [
           "moh"
         ]
@@ -197,12 +197,41 @@
       }
     },
     "schemas": {
+      "AdminCodesDto": {
+        "type": "object",
+        "properties": {
+          "provinceCode": {
+            "type": "string",
+            "example": "12"
+          },
+          "districtCode": {
+            "type": "string",
+            "example": "1201"
+          },
+          "communeCode": {
+            "type": "string",
+            "example": "120101",
+            "description": "Commune / sangkat"
+          },
+          "villageCode": {
+            "type": "string",
+            "example": "12010103"
+          }
+        },
+        "required": [
+          "provinceCode",
+          "districtCode",
+          "communeCode",
+          "villageCode"
+        ]
+      },
       "CreateNotificationDto": {
         "type": "object",
         "properties": {
           "hospitalId": {
             "type": "string",
-            "example": "H-PP-001"
+            "example": "H-PP-001",
+            "description": "The place of delivery (ទីកន្លែងសម្រាល) is this hospital’s village"
           },
           "motherNid": {
             "type": "string",
@@ -223,10 +252,13 @@
             "type": "string",
             "example": "2026-11-25T01:30:00.000Z"
           },
-          "placeCode": {
-            "type": "string",
-            "example": "12020203",
-            "description": "Village code of the place of birth (Ministry of Planning 2023 list)"
+          "parentsResidence": {
+            "description": "ទីលំនៅអចិន្ត្រៃយ៍របស់ឪពុកម្តាយ — the parents’ permanent residence. The notice goes to this commune/sangkat, and it becomes the child’s place of birth (MoI handbook).",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AdminCodesDto"
+              }
+            ]
           },
           "birthWeightGrams": {
             "type": "number",
@@ -256,7 +288,7 @@
           "motherNid",
           "childGender",
           "birthDatetime",
-          "placeCode",
+          "parentsResidence",
           "birthWeightGrams",
           "proposedLastNameKh",
           "proposedFirstNameKh",
@@ -340,7 +372,7 @@
           },
           "placeCode": {
             "type": "string",
-            "description": "Village code of the hospital"
+            "description": "Village code of the hospital (= place of delivery of its births)"
           }
         },
         "required": [
@@ -365,12 +397,21 @@
               "type": "object",
               "additionalProperties": true
             }
+          },
+          "commune": {
+            "description": "The commune/sangkat of the parents’ residence that received the notice",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ReceivingCommuneDto"
+              }
+            ]
           }
         },
         "required": [
           "registrationId",
           "status",
-          "issues"
+          "issues",
+          "commune"
         ]
       },
       "NotificationDto": {
@@ -400,8 +441,17 @@
             "type": "string",
             "format": "date-time"
           },
-          "placeCode": {
-            "type": "string"
+          "placeOfDeliveryCode": {
+            "type": "string",
+            "description": "ទីកន្លែងសម្រាល: village code of the hospital (MoH only — not the place of birth)"
+          },
+          "parentsResidence": {
+            "description": "ទីលំនៅអចិន្ត្រៃយ៍របស់ឪពុកម្តាយ (decides the receiving commune)",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AdminCodesDto"
+              }
+            ]
           },
           "birthWeightGrams": {
             "type": "number"
@@ -452,7 +502,8 @@
           "fatherNid",
           "childGender",
           "birthAt",
-          "placeCode",
+          "placeOfDeliveryCode",
+          "parentsResidence",
           "birthWeightGrams",
           "proposedLastNameKh",
           "proposedFirstNameKh",
@@ -482,6 +533,16 @@
           },
           "firstNameEn": {
             "type": "string"
+          },
+          "residence": {
+            "nullable": true,
+            "description": "Registered residence (pre-fills the parents’ residence on the notice)",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AdminCodesDto"
+              }
+            ]
           }
         },
         "required": [
@@ -489,7 +550,30 @@
           "lastNameKh",
           "firstNameKh",
           "lastNameEn",
-          "firstNameEn"
+          "firstNameEn",
+          "residence"
+        ]
+      },
+      "ReceivingCommuneDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "120101"
+          },
+          "nameKh": {
+            "type": "string",
+            "example": "សង្កាត់ទន្លេបាសាក់"
+          },
+          "nameEn": {
+            "type": "string",
+            "example": "Tonle Basak"
+          }
+        },
+        "required": [
+          "code",
+          "nameKh",
+          "nameEn"
         ]
       }
     }

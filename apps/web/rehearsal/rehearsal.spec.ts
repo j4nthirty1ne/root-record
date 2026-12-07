@@ -23,7 +23,7 @@ interface Plan {
 
 /** What must become visible after each step (English UI for stable assertions). */
 const PLAN: Plan[] = [
-  { scenario: 'A', step: 'A1', expect: [{ pane: 'L', text: 'Sent to the commune via CamDX' }, { pane: 'R', text: 'All checks passed' }, { exchange: /createDraft/ }] },
+  { scenario: 'A', step: 'A1', expect: [{ pane: 'L', text: 'Sent to Tonle Basak via CamDX' }, { pane: 'R', text: 'All checks passed' }, { exchange: /createDraft/ }] },
   { scenario: 'A', step: 'A2', expect: [{ pane: 'L', text: 'Waiting for the parents' }, { pane: 'R', text: 'Confirm your baby’s birth registration' }, { exchange: /registration\.awaiting_parent/ }] },
   { scenario: 'A', step: 'A3', expect: [{ pane: 'L', text: 'Registered — birth record issued' }, { pane: 'L', text: /\b1\d{9}\b/ }, { exchange: /confirmRegistration/ }] },
   { scenario: 'A', step: 'A4', expect: [{ pane: 'L', text: 'សេចក្តីចម្លងសំបុត្រកំណើត' }, { pane: 'L', text: 'Copy of birth certificate — prototype' }, { pane: 'R', text: 'Valid certificate' }] },

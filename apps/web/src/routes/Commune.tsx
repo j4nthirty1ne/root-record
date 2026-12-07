@@ -52,7 +52,7 @@ interface PendingEdit {
 // ── Inbox ───────────────────────────────────────────────────────────────────
 function InboxList({ selected, onSelect }: { selected: string | null; onSelect: (id: string) => void }) {
   const { t } = useTranslation();
-  const { time, n } = usePrefs();
+  const { prefs, time, n } = usePrefs();
   const interval = useLiveInterval();
   const q = useQuery({ queryKey: ['live', 'moi-inbox'], queryFn: () => call(inst.GET('/moi/registrations')), refetchInterval: interval });
   if (q.isLoading) return <Spinner />;
@@ -78,6 +78,8 @@ function InboxList({ selected, onSelect }: { selected: string | null; onSelect: 
               <div className="text-sm text-slate-600">{fullNameEn(r.fields)}</div>
               <div className="mt-1 flex items-center gap-2 text-xs text-slate-500">
                 <span>{time(r.createdAt)}</span>
+                {/* Addressed to the commune/sangkat of the parents' residence */}
+                <span lang={prefs.lang} data-testid="addressed-commune">→ {prefs.lang === 'km' ? r.commune.nameKh : r.commune.nameEn}</span>
                 {r.status !== 'CONFIRMED' &&
                   (errs ? <Badge tone="red">{t('commune.issues', { n: n(errs) })}</Badge> : <Badge tone="green">✓</Badge>)}
               </div>
@@ -330,7 +332,7 @@ function RegistrationEditor({ id, pending, onPendingDone }: { id: string; pendin
               {t('fields.dob')}: <b><KhDate date={r.notified.birthDate} /></b>
             </span>
             <span>
-              {t('commune.hospitalLocation')}: <b><AreaName code={r.notified.placeCode} /></b>
+              {t('commune.hospitalLocation')}: <b><AreaName code={r.notified.placeOfDeliveryCode} /></b>
             </span>
           </div>
         </div>

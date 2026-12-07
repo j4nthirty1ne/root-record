@@ -120,7 +120,7 @@
             }
           }
         },
-        "summary": "Mother/father NID lookup via CamDX (MOI lookupParent, names only)",
+        "summary": "Mother/father NID lookup via CamDX (MOI lookupParent: names + registered residence)",
         "tags": [
           "moh"
         ]
@@ -195,6 +195,16 @@
               "example": "DRAFT,AWAITING_PARENT",
               "type": "string"
             }
+          },
+          {
+            "name": "commune",
+            "required": false,
+            "in": "query",
+            "description": "Only notices addressed to this commune/sangkat (the parents’ residence)",
+            "schema": {
+              "example": "120101",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -249,7 +259,7 @@
             "gateway-signature": []
           }
         ],
-        "summary": "[gateway only] Create a draft registration from a hospital birth notification (MOH → MOI)",
+        "summary": "[gateway only] Create a draft registration from a hospital birth notification (MOH → MOI), addressed to the commune of the parents’ residence",
         "tags": [
           "moi-registry"
         ]
@@ -745,7 +755,7 @@
             "gateway-signature": []
           }
         ],
-        "summary": "[gateway only] Parent lookup for the hospital — names only",
+        "summary": "[gateway only] Parent lookup for the hospital — names and registered residence",
         "tags": [
           "moi-registry"
         ]
@@ -2096,7 +2106,7 @@
           },
           "placeCode": {
             "type": "string",
-            "description": "Village code of the hospital"
+            "description": "Village code of the hospital (= place of delivery of its births)"
           }
         },
         "required": [
@@ -2104,6 +2114,34 @@
           "name",
           "nameKh",
           "placeCode"
+        ]
+      },
+      "AdminCodesDto": {
+        "type": "object",
+        "properties": {
+          "provinceCode": {
+            "type": "string",
+            "example": "12"
+          },
+          "districtCode": {
+            "type": "string",
+            "example": "1201"
+          },
+          "communeCode": {
+            "type": "string",
+            "example": "120101",
+            "description": "Commune / sangkat"
+          },
+          "villageCode": {
+            "type": "string",
+            "example": "12010103"
+          }
+        },
+        "required": [
+          "provinceCode",
+          "districtCode",
+          "communeCode",
+          "villageCode"
         ]
       },
       "NotificationDto": {
@@ -2133,8 +2171,17 @@
             "type": "string",
             "format": "date-time"
           },
-          "placeCode": {
-            "type": "string"
+          "placeOfDeliveryCode": {
+            "type": "string",
+            "description": "ទីកន្លែងសម្រាល: village code of the hospital (MoH only — not the place of birth)"
+          },
+          "parentsResidence": {
+            "description": "ទីលំនៅអចិន្ត្រៃយ៍របស់ឪពុកម្តាយ (decides the receiving commune)",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AdminCodesDto"
+              }
+            ]
           },
           "birthWeightGrams": {
             "type": "number"
@@ -2185,7 +2232,8 @@
           "fatherNid",
           "childGender",
           "birthAt",
-          "placeCode",
+          "placeOfDeliveryCode",
+          "parentsResidence",
           "birthWeightGrams",
           "proposedLastNameKh",
           "proposedFirstNameKh",
@@ -2215,6 +2263,16 @@
           },
           "firstNameEn": {
             "type": "string"
+          },
+          "residence": {
+            "nullable": true,
+            "description": "Registered residence (pre-fills the parents’ residence on the notice)",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AdminCodesDto"
+              }
+            ]
           }
         },
         "required": [
@@ -2222,7 +2280,8 @@
           "lastNameKh",
           "firstNameKh",
           "lastNameEn",
-          "firstNameEn"
+          "firstNameEn",
+          "residence"
         ]
       },
       "CreateNotificationDto": {
@@ -2230,7 +2289,8 @@
         "properties": {
           "hospitalId": {
             "type": "string",
-            "example": "H-PP-001"
+            "example": "H-PP-001",
+            "description": "The place of delivery (ទីកន្លែងសម្រាល) is this hospital’s village"
           },
           "motherNid": {
             "type": "string",
@@ -2251,10 +2311,13 @@
             "type": "string",
             "example": "2026-11-25T01:30:00.000Z"
           },
-          "placeCode": {
-            "type": "string",
-            "example": "12020203",
-            "description": "Village code of the place of birth (Ministry of Planning 2023 list)"
+          "parentsResidence": {
+            "description": "ទីលំនៅអចិន្ត្រៃយ៍របស់ឪពុកម្តាយ — the parents’ permanent residence. The notice goes to this commune/sangkat, and it becomes the child’s place of birth (MoI handbook).",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AdminCodesDto"
+              }
+            ]
           },
           "birthWeightGrams": {
             "type": "number",
@@ -2284,12 +2347,34 @@
           "motherNid",
           "childGender",
           "birthDatetime",
-          "placeCode",
+          "parentsResidence",
           "birthWeightGrams",
           "proposedLastNameKh",
           "proposedFirstNameKh",
           "proposedLastNameEn",
           "proposedFirstNameEn"
+        ]
+      },
+      "ReceivingCommuneDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "120101"
+          },
+          "nameKh": {
+            "type": "string",
+            "example": "សង្កាត់ទន្លេបាសាក់"
+          },
+          "nameEn": {
+            "type": "string",
+            "example": "Tonle Basak"
+          }
+        },
+        "required": [
+          "code",
+          "nameKh",
+          "nameEn"
         ]
       },
       "MoiDraftAnswerDto": {
@@ -2307,12 +2392,21 @@
               "type": "object",
               "additionalProperties": true
             }
+          },
+          "commune": {
+            "description": "The commune/sangkat of the parents’ residence that received the notice",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ReceivingCommuneDto"
+              }
+            ]
           }
         },
         "required": [
           "registrationId",
           "status",
-          "issues"
+          "issues",
+          "commune"
         ]
       },
       "CreateNotificationResultDto": {
@@ -2584,15 +2678,15 @@
           "birthDate": {
             "type": "string"
           },
-          "placeCode": {
+          "placeOfDeliveryCode": {
             "type": "string",
-            "description": "Village code"
+            "description": "ទីកន្លែងសម្រាល: village code of the hospital (shown to the clerk; never on the birth record)"
           }
         },
         "required": [
           "gender",
           "birthDate",
-          "placeCode"
+          "placeOfDeliveryCode"
         ]
       },
       "ValidationIssueDto": {
@@ -2652,6 +2746,14 @@
             "type": "string",
             "nullable": true
           },
+          "commune": {
+            "description": "Commune/sangkat of the parents’ residence: receives the notice and issues the record",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ReceivingCommuneDto"
+              }
+            ]
+          },
           "fields": {
             "$ref": "#/components/schemas/DraftFieldsDto"
           },
@@ -2702,6 +2804,7 @@
           "registrationId",
           "status",
           "notificationRef",
+          "commune",
           "fields",
           "placeOfBirth",
           "residenceAtBirth",
@@ -2712,17 +2815,30 @@
           "updatedAt"
         ]
       },
+      "PlaceOfDeliveryInDto": {
+        "type": "object",
+        "properties": {
+          "hospitalId": {
+            "type": "string",
+            "example": "H-PP-001"
+          },
+          "villageCode": {
+            "type": "string",
+            "example": "12020203",
+            "description": "Village code of the hospital"
+          }
+        },
+        "required": [
+          "hospitalId",
+          "villageCode"
+        ]
+      },
       "CreateDraftDto": {
         "type": "object",
         "properties": {
           "notificationId": {
             "type": "string",
             "description": "MOH notification id"
-          },
-          "hospitalId": {
-            "type": "string",
-            "example": "H-PP-001",
-            "description": "Used only to check the place of birth"
           },
           "motherIdNumber": {
             "type": "string",
@@ -2743,10 +2859,16 @@
             "type": "string",
             "example": "2026-11-25T01:30:00.000Z"
           },
-          "placeCode": {
-            "type": "string",
-            "example": "12020203",
-            "description": "Village code of the place of birth (the hospital location)"
+          "parentsResidence": {
+            "description": "ទីលំនៅអចិន្ត្រៃយ៍របស់ឪពុកម្តាយ. The draft goes to this commune/sangkat (which issues the record); it becomes the place of birth and the residence at birth.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AdminCodesDto"
+              }
+            ]
+          },
+          "placeOfDelivery": {
+            "$ref": "#/components/schemas/PlaceOfDeliveryInDto"
           },
           "lastNameKh": {
             "type": "string",
@@ -2767,11 +2889,11 @@
         },
         "required": [
           "notificationId",
-          "hospitalId",
           "motherIdNumber",
           "gender",
           "birthAt",
-          "placeCode",
+          "parentsResidence",
+          "placeOfDelivery",
           "lastNameKh",
           "firstNameKh",
           "lastNameEn",
@@ -3439,6 +3561,16 @@
           },
           "firstNameEn": {
             "type": "string"
+          },
+          "residence": {
+            "nullable": true,
+            "description": "Registered residence (null when not in the admin-area list)",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AdminCodesDto"
+              }
+            ]
           }
         },
         "required": [
@@ -3446,7 +3578,8 @@
           "lastNameKh",
           "firstNameKh",
           "lastNameEn",
-          "firstNameEn"
+          "firstNameEn",
+          "residence"
         ]
       },
       "ChildDto": {

@@ -33,8 +33,11 @@ digit, and the gateway refuses a malformed subject with `400 INVALID_SUBJECT`.
 
 Place names are released in Khmer. MOI stores the child's place of birth and the residence as admin-area codes + village
 text and resolves them on read. Parents are filled from the national ID register when the hospital gives their ID
-number; the clerk can edit them, and a new ID number refills the parent from the register. The **hospital name stays at
-MoH** (it is only on the birth notification, never on the birth record).
+number; the clerk can edit them, and a new ID number refills the parent from the register. The birth notice carries
+the **parents’ permanent residence** (ទីលំនៅអចិន្ត្រៃយ៍របស់ឪពុកម្តាយ): it is delivered to that commune/sangkat, which issues
+the record, and it becomes both the place of birth and the residence at birth. The **place of delivery**
+(ទីកន្លែងសម្រាល: the hospital and its village) **stays at MoH**: MOI shows it to the clerk, but it is never on the birth
+record or the certificate.
 
 Validation covers every part, grouped by the 9 correction types: names per part (Khmer script, Latin script,
 romanisation — an error for the child, a warning for a parent, whose register spelling wins), gender and date vs the
@@ -167,10 +170,10 @@ tests/e2e/             cross-app HTTP tests
 
 | Route | Clients (ACL) | Consent | Notes |
 |---|---|---|---|
-| `POST /r1/CAMBODIA/GOV/MOI/CIVIL_REGISTRY/createDraft` | MOH/BIRTH_NOTIFY | no | birth notification → draft (birth weight is *not* sent) |
+| `POST /r1/CAMBODIA/GOV/MOI/CIVIL_REGISTRY/createDraft` | MOH/BIRTH_NOTIFY | no | birth notification → draft at the commune/sangkat of `parentsResidence` (admin codes; it becomes the place of birth and the residence at birth). `placeOfDelivery` (hospital id + village) is kept for the clerk only, never on the record; birth weight and hospital name are *not* sent |
 | `GET  /r1/CAMBODIA/GOV/MOI/CIVIL_REGISTRY/getRecord/{kidc}` | MOEYS, GDI, PASSPORT | **yes** | fields = ACL ∩ consent; age policy; invalid KIDC → `400 INVALID_SUBJECT` |
 | `GET  /r1/CAMBODIA/GOV/MOI/CIVIL_REGISTRY/getGuardians/{kidc}` | CAMDIGIKEY/CONSENT | no (ACL) | guardian ID numbers + DOB for approval rules |
-| `GET  …/MOI/CIVIL_REGISTRY/lookupParent/{nid}` | MOH | no (ACL: names only) | mother/father lookup on the hospital form |
+| `GET  …/MOI/CIVIL_REGISTRY/lookupParent/{nid}` | MOH | no (ACL: names + residence) | mother/father lookup on the hospital form; the mother’s registered residence pre-fills the parents’ residence |
 | `GET  …/MOI/CIVIL_REGISTRY/getChildren/{nid}` | CAMDIGIKEY | no (ACL) | CamDigiKey “My family” |
 | `POST …/MOI/CIVIL_REGISTRY/confirmRegistration/{registrationId}` | CAMDIGIKEY | — | parent confirms in CamDigiKey; MOI accepts confirmations **only** from CamDigiKey |
 | `POST …/CAMDIGIKEY/CONSENT/createConsentRequest` | MOEYS, GDI, PASSPORT | — | *Root Record extension (not part of the real CamDigiKey API).* Requester = the calling member (never the body); CamDigiKey looks up guardians + age at creation |
@@ -197,7 +200,7 @@ The audit log records returned and stripped paths (e.g. returned `mother.lastNam
 | lunarDob, residenceAtBirth, registerBookNo, certificateNo, registeredAt, issuedAtPlace, registrarName | – | ✓ | – |
 | **min subject age** (checked on the provider's answer *before* anything is released) | – | 15 | 18 |
 
-CAMDIGIKEY → getGuardians: `kidc, 4 name parts, dob, guardians`. MOH → lookupParent: `nid, 4 name parts`; createDraft.
+CAMDIGIKEY → getGuardians: `kidc, 4 name parts, dob, guardians`. MOH → lookupParent: `nid, 4 name parts, residence` (admin codes); createDraft.
 
 ### CamDigiKey KYC (mirrors the published API)
 
@@ -226,7 +229,7 @@ and only for changed fields they actually hold.
 
 | # | Scenario | What you see |
 |---|---|---|
-| A | Clean birth today | MOH notification → MOI draft with both parents filled from the ID register (residence at birth from the mother), lunar date auto-computed, **0 issues**; stranger can't confirm (`NOT_A_PARENT`); mother confirms → a new KIDC (prototype, e.g. `1xxxxxxxxx`), register book `01/<year>`, certificate `0001`, signed QR; place of birth = residence at birth (not the hospital); the certificate copy has both parents and the residence, the date of birth as `ថ្ងៃ… ទី… ខែ… ឆ្នាំ…` in Khmer numerals (no lunar date) and the chief's title from the commune type (ឃុំ → មេឃុំ, សង្កាត់ → ចៅសង្កាត់, + ស្តីទី when acting); `record.created` links the MOH notification; QR verify returns only `status / certificateNo / childNameKh / childNameEn / issueDate / issuingCommune`; forged or re-encoded QR → `status: invalid` |
+| A | Clean birth today | MOH notification → MOI draft with both parents filled from the ID register (residence at birth from the mother), lunar date auto-computed, **0 issues**; stranger can't confirm (`NOT_A_PARENT`); mother confirms → a new KIDC (prototype, e.g. `1xxxxxxxxx`), register book `01/<year>`, certificate `0001`, signed QR; delivered at Calmette (សង្កាត់វត្តភ្នំ) but the family lives in សង្កាត់ទន្លេបាសាក់ → the notice goes to Tonle Basak, which issues the record, and place of birth = residence at birth = the parents’ residence (the hospital is never on the certificate); the certificate copy has both parents and the residence, the date of birth as `ថ្ងៃ… ទី… ខែ… ឆ្នាំ…` in Khmer numerals (no lunar date) and the chief's title from the commune type (ឃុំ → មេឃុំ, សង្កាត់ → ចៅសង្កាត់, + ស្តីទី when acting); `record.created` links the MOH notification; QR verify returns only `status / certificateNo / childNameKh / childNameEn / issueDate / issuingCommune`; forged or re-encoded QR → `status: invalid` |
 | B | Inconsistent data | Hospital typed family name `KHAN` for `ចាន់` → `NAME_ROMANISATION_MISMATCH`; confirm blocked; clerk gender typo → `422` (`GENDER_MISMATCH_HOSPITAL`) and **nothing saved**; fix `lastNameEn` → clean → confirmed |
 | C | School enrolment (6-year-old) | MOEYS direct call to MOI → `403 GATEWAY_SIGNATURE_REQUIRED`; gateway call without consent → `403 CONSENT_REQUIRED`; stranger approval → `NOT_A_GUARDIAN`; mother approves; school over-asked for whole parents + `placeOfBirth` → gets the parents' **names only** (ID numbers, DOB, place of birth stripped); token replayed by GDI → `CONSENT_INVALID (WRONG_REQUESTER)` |
 | D | First ID at 15 (born exactly 15 years ago) | father → `SUBJECT_MUST_APPROVE`; teen approves with own CamDigiKey account; GDI application pre-filled with the whole birth record incl. both parents, `AWAITING_BIOMETRICS`; passport (18+) → `403 SUBJECT_TOO_YOUNG`, nothing released |

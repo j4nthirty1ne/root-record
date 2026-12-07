@@ -122,7 +122,7 @@ async function main(): Promise<void> {
       },
     });
   const cdk = subsystemId[MemberCode.CAMDIGIKEY]!;
-  const lookupParent = await svc(moi, ServiceCode.lookupParent, 'GET', '/moi/citizens/{path}/summary', 'Hospital looks up a parent by NID (names only)', { filter: true });
+  const lookupParent = await svc(moi, ServiceCode.lookupParent, 'GET', '/moi/citizens/{path}/summary', 'Hospital looks up a parent by NID (names + registered residence, to address the birth notice)', { filter: true });
   const getChildren = await svc(moi, ServiceCode.getChildren, 'GET', '/moi/parents/{path}/children', "A parent's own children (CamDigiKey 'My family')");
   const confirmRegistration = await svc(moi, ServiceCode.confirmRegistration, 'POST', '/moi/registrations/{path}/parent-confirm', 'Parent confirms a draft registration in CamDigiKey');
   const createConsentRequest = await svc(cdk, ServiceCode.createConsentRequest, 'POST', '/camdigikey/consent-requests', `${EXT}An institution asks for consent (requester = calling member)`);
@@ -136,7 +136,7 @@ async function main(): Promise<void> {
   const requesters = [MemberCode.MOEYS, MemberCode.GDI, MemberCode.PASSPORT];
   const acl = [
     { member: MemberCode.MOH, serviceId: createDraft.id, fields: [] as string[] },
-    { member: MemberCode.MOH, serviceId: lookupParent.id, fields: ['nid', ...NAMES] as string[] },
+    { member: MemberCode.MOH, serviceId: lookupParent.id, fields: ['nid', ...NAMES, 'residence'] as string[] },
     { member: MemberCode.CAMDIGIKEY, serviceId: getGuardians.id, fields: [F.kidc, ...NAMES, F.dob, 'guardians'] as string[] },
     { member: MemberCode.CAMDIGIKEY, serviceId: getChildren.id, fields: [] as string[] },
     { member: MemberCode.CAMDIGIKEY, serviceId: confirmRegistration.id, fields: [] as string[] },

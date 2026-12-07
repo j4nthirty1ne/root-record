@@ -62,7 +62,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Mother/father NID lookup via CamDX (MOI lookupParent, names only) */
+        /** Mother/father NID lookup via CamDX (MOI lookupParent: names + registered residence) */
         get: operations["Moh_lookup"];
         put?: never;
         post?: never;
@@ -132,7 +132,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** [gateway only] Create a draft registration from a hospital birth notification (MOH → MOI) */
+        /** [gateway only] Create a draft registration from a hospital birth notification (MOH → MOI), addressed to the commune of the parents’ residence */
         post: operations["Registrations_createDraft"];
         delete?: never;
         options?: never;
@@ -335,7 +335,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** [gateway only] Parent lookup for the hospital — names only */
+        /** [gateway only] Parent lookup for the hospital — names and registered residence */
         get: operations["MoiPeople_citizen"];
         put?: never;
         post?: never;
@@ -946,8 +946,21 @@ export interface components {
             id: string;
             name: string;
             nameKh: string;
-            /** @description Village code of the hospital */
+            /** @description Village code of the hospital (= place of delivery of its births) */
             placeCode: string;
+        };
+        AdminCodesDto: {
+            /** @example 12 */
+            provinceCode: string;
+            /** @example 1201 */
+            districtCode: string;
+            /**
+             * @description Commune / sangkat
+             * @example 120101
+             */
+            communeCode: string;
+            /** @example 12010103 */
+            villageCode: string;
         };
         NotificationDto: {
             id: string;
@@ -959,7 +972,10 @@ export interface components {
             childGender: string;
             /** Format: date-time */
             birthAt: string;
-            placeCode: string;
+            /** @description ទីកន្លែងសម្រាល: village code of the hospital (MoH only — not the place of birth) */
+            placeOfDeliveryCode: string;
+            /** @description ទីលំនៅអចិន្ត្រៃយ៍របស់ឪពុកម្តាយ (decides the receiving commune) */
+            parentsResidence: components["schemas"]["AdminCodesDto"];
             birthWeightGrams: number;
             proposedLastNameKh: string;
             proposedFirstNameKh: string;
@@ -979,9 +995,14 @@ export interface components {
             firstNameKh: string;
             lastNameEn: string;
             firstNameEn: string;
+            /** @description Registered residence (pre-fills the parents’ residence on the notice) */
+            residence: components["schemas"]["AdminCodesDto"] | null;
         };
         CreateNotificationDto: {
-            /** @example H-PP-001 */
+            /**
+             * @description The place of delivery (ទីកន្លែងសម្រាល) is this hospital’s village
+             * @example H-PP-001
+             */
             hospitalId: string;
             /** @example 100000001 */
             motherNid: string;
@@ -991,11 +1012,8 @@ export interface components {
             childGender: "M" | "F";
             /** @example 2026-11-25T01:30:00.000Z */
             birthDatetime: string;
-            /**
-             * @description Village code of the place of birth (Ministry of Planning 2023 list)
-             * @example 12020203
-             */
-            placeCode: string;
+            /** @description ទីលំនៅអចិន្ត្រៃយ៍របស់ឪពុកម្តាយ — the parents’ permanent residence. The notice goes to this commune/sangkat, and it becomes the child’s place of birth (MoI handbook). */
+            parentsResidence: components["schemas"]["AdminCodesDto"];
             /** @example 3200 */
             birthWeightGrams: number;
             /**
@@ -1013,12 +1031,22 @@ export interface components {
             /** @example SOVANN */
             proposedFirstNameEn: string;
         };
+        ReceivingCommuneDto: {
+            /** @example 120101 */
+            code: string;
+            /** @example សង្កាត់ទន្លេបាសាក់ */
+            nameKh: string;
+            /** @example Tonle Basak */
+            nameEn: string;
+        };
         MoiDraftAnswerDto: {
             registrationId: string;
             status: string;
             issues: {
                 [key: string]: unknown;
             }[];
+            /** @description The commune/sangkat of the parents’ residence that received the notice */
+            commune: components["schemas"]["ReceivingCommuneDto"];
         };
         CreateNotificationResultDto: {
             notification: components["schemas"]["NotificationDto"];
@@ -1100,8 +1128,8 @@ export interface components {
         NotifiedDto: {
             gender: string;
             birthDate: string;
-            /** @description Village code */
-            placeCode: string;
+            /** @description ទីកន្លែងសម្រាល: village code of the hospital (shown to the clerk; never on the birth record) */
+            placeOfDeliveryCode: string;
         };
         ValidationIssueDto: {
             /** @example GENDER_MISMATCH_HOSPITAL */
@@ -1123,6 +1151,8 @@ export interface components {
             /** @enum {string} */
             status: "DRAFT" | "AWAITING_PARENT" | "CONFIRMED";
             notificationRef: string | null;
+            /** @description Commune/sangkat of the parents’ residence: receives the notice and issues the record */
+            commune: components["schemas"]["ReceivingCommuneDto"];
             fields: components["schemas"]["DraftFieldsDto"];
             /** @description Place of birth resolved to names */
             placeOfBirth: components["schemas"]["PlaceDto"];
@@ -1135,14 +1165,18 @@ export interface components {
             createdAt: string;
             updatedAt: string;
         };
+        PlaceOfDeliveryInDto: {
+            /** @example H-PP-001 */
+            hospitalId: string;
+            /**
+             * @description Village code of the hospital
+             * @example 12020203
+             */
+            villageCode: string;
+        };
         CreateDraftDto: {
             /** @description MOH notification id */
             notificationId: string;
-            /**
-             * @description Used only to check the place of birth
-             * @example H-PP-001
-             */
-            hospitalId: string;
             /** @example 100000001 */
             motherIdNumber: string;
             /** @example 100000002 */
@@ -1151,11 +1185,9 @@ export interface components {
             gender: "M" | "F";
             /** @example 2026-11-25T01:30:00.000Z */
             birthAt: string;
-            /**
-             * @description Village code of the place of birth (the hospital location)
-             * @example 12020203
-             */
-            placeCode: string;
+            /** @description ទីលំនៅអចិន្ត្រៃយ៍របស់ឪពុកម្តាយ. The draft goes to this commune/sangkat (which issues the record); it becomes the place of birth and the residence at birth. */
+            parentsResidence: components["schemas"]["AdminCodesDto"];
+            placeOfDelivery: components["schemas"]["PlaceOfDeliveryInDto"];
             /** @example កែវ */
             lastNameKh: string;
             /** @example សុវណ្ណ */
@@ -1397,6 +1429,8 @@ export interface components {
             firstNameKh: string;
             lastNameEn: string;
             firstNameEn: string;
+            /** @description Registered residence (null when not in the admin-area list) */
+            residence: components["schemas"]["AdminCodesDto"] | null;
         };
         ChildDto: {
             kidc: string;
@@ -2018,6 +2052,8 @@ export interface operations {
             query?: {
                 /** @description Comma-separated statuses */
                 status?: string;
+                /** @description Only notices addressed to this commune/sangkat (the parents’ residence) */
+                commune?: string;
             };
             header?: never;
             path?: never;

@@ -1,5 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { AREA_LEVELS, AREA_TYPES } from '@rr/shared';
+import { AdminCodesDto, ReceivingCommuneDto } from '../common/admin-codes.dto';
 import { OBJ, ParentRecordDto, PlaceDto, ResidenceDto, RootRecordDto } from '../common/api-docs';
 
 export class ValidationIssueDto {
@@ -32,13 +33,14 @@ export class DraftFieldsDto {
 export class NotifiedDto {
   @ApiProperty() gender!: string;
   @ApiProperty() birthDate!: string;
-  @ApiProperty({ description: 'Village code' }) placeCode!: string;
+  @ApiProperty({ description: 'ទីកន្លែងសម្រាល: village code of the hospital (shown to the clerk; never on the birth record)' }) placeOfDeliveryCode!: string;
 }
 
 export class RegistrationDto {
   @ApiProperty() registrationId!: string;
   @ApiProperty({ enum: ['DRAFT', 'AWAITING_PARENT', 'CONFIRMED'] }) status!: string;
   @ApiProperty({ type: String, nullable: true }) notificationRef!: string | null;
+  @ApiProperty({ type: ReceivingCommuneDto, description: 'Commune/sangkat of the parents’ residence: receives the notice and issues the record' }) commune!: ReceivingCommuneDto;
   @ApiProperty({ type: DraftFieldsDto }) fields!: DraftFieldsDto;
   @ApiProperty({ type: PlaceDto, description: 'Place of birth resolved to names' }) placeOfBirth!: PlaceDto;
   @ApiProperty({ type: ResidenceDto, description: 'Residence at birth resolved to names' }) residenceAtBirth!: ResidenceDto;
@@ -189,6 +191,7 @@ export class CitizenSummaryDto {
   @ApiProperty() firstNameKh!: string;
   @ApiProperty() lastNameEn!: string;
   @ApiProperty() firstNameEn!: string;
+  @ApiProperty({ type: AdminCodesDto, nullable: true, description: 'Registered residence (null when not in the admin-area list)' }) residence!: AdminCodesDto | null;
 }
 
 export class ChildDto {

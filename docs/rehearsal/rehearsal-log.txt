@@ -1,67 +1,67 @@
-A1 [done] 1376ms · exchange +1 rows · "Draft 4a6057b7 — 0 issues"
-    L ✓ Sent to the commune via CamDX (+28ms)
-    R ✓ All checks passed (+17ms)
-    exchange ✓ /createDraft/ (+3ms)
-A2 [done] 1396ms · exchange +2 rows · "AWAITING_PARENT → CamDigiKey inbox"
-    L ✓ Waiting for the parents (+18ms)
-    R ✓ Confirm your baby’s birth registration (+15ms)
-    exchange ✓ /registration\.awaiting_parent/ (+3ms)
-A3 [done] 1400ms · exchange +2 rows · "1379780519"
-    L ✓ Registered — birth record issued (+8ms)
-    L ✓ /\b1\d{9}\b/ (+7ms)
-    exchange ✓ /confirmRegistration/ (+3ms)
-A4 [done] 1412ms · exchange +0 rows · "QR valid"
-    L ✓ សេចក្តីចម្លងសំបុត្រកំណើត (+24ms)
+A1 [done] 1365ms · exchange +1 rows · "Draft 544e5ded — 0 issues"
+    L ✓ Sent to Tonle Basak via CamDX (+15ms)
+    R ✓ All checks passed (+16ms)
+    exchange ✓ /createDraft/ (+2ms)
+A2 [done] 1377ms · exchange +2 rows · "AWAITING_PARENT → CamDigiKey inbox"
+    L ✓ Waiting for the parents (+15ms)
+    R ✓ Confirm your baby’s birth registration (+343ms)
+    exchange ✓ /registration\.awaiting_parent/ (+2ms)
+A3 [done] 1339ms · exchange +2 rows · "1153422506"
+    L ✓ Registered — birth record issued (+4ms)
+    L ✓ /\b1\d{9}\b/ (+4ms)
+    exchange ✓ /confirmRegistration/ (+2ms)
+A4 [done] 1424ms · exchange +1 rows · "QR valid"
+    L ✓ សេចក្តីចម្លងសំបុត្រកំណើត (+19ms)
     L ✓ Copy of birth certificate — prototype (+5ms)
-    R ✓ Valid certificate (+14ms)
-B1 [done] 1411ms · exchange +1 rows · "NAME_ROMANISATION_MISMATCH"
-    R ✓ NAME_ROMANISATION_MISMATCH (+25ms)
-B2 [done] 1397ms · exchange +0 rows · "Not saved: please fix the highlighted fields (VALIDATION_FAILED)"
-    L ✓ GENDER_MISMATCH_HOSPITAL (+25ms)
+    R ✓ Valid certificate (+13ms)
+B1 [done] 1389ms · exchange +1 rows · "NAME_ROMANISATION_MISMATCH"
+    R ✓ NAME_ROMANISATION_MISMATCH (+15ms)
+B2 [done] 1376ms · exchange +0 rows · "Not saved: please fix the highlighted fields (VALIDATION_FAILED)"
+    L ✓ GENDER_MISMATCH_HOSPITAL (+15ms)
     L ✓ Not saved (+4ms)
-B3 [done] 1347ms · exchange +0 rows · "Saved — 0 issues"
-    L ✓ All checks passed (+18ms)
-B4 [done] 2924ms · exchange +4 rows · "1025768256"
-    L ✓ Registered — birth record issued (+259ms)
-    R ✓ /\b1\d{9}\b/ (+22ms)
-C1 [done] 1433ms · exchange +2 rows · "Rejected: no consent from the family (CONSENT_REQUIRED)"
-    exchange ✓ /CONSENT_REQUIRED/ (+7ms)
-C2 [done] 1375ms · exchange +2 rows · "Waiting for approval (af3e9411)"
-    L ✓ Waiting for a parent to approve (+23ms)
-    R ✓ School system (MoEYS) (+16ms)
-    exchange ✓ /createConsentRequest/ (+3ms)
-C3 [done] 1395ms · exchange +1 rows · "Rejected: only a parent named on the birth record can approve (NOT_A_GUARDIAN)"
+B3 [done] 1334ms · exchange +0 rows · "Saved — 0 issues"
+    L ✓ All checks passed (+6ms)
+B4 [done] 2876ms · exchange +4 rows · "1204959919"
+    L ✓ Registered — birth record issued (+221ms)
+    R ✓ /\b1\d{9}\b/ (+14ms)
+C1 [done] 1360ms · exchange +1 rows · "Rejected: no consent from the family (CONSENT_REQUIRED)"
+    exchange ✓ /CONSENT_REQUIRED/ (+2ms)
+C2 [done] 1355ms · exchange +2 rows · "Waiting for approval (0867bb25)"
+    L ✓ Waiting for a parent to approve (+18ms)
+    R ✓ School system (MoEYS) (+15ms)
+    exchange ✓ /createConsentRequest/ (+2ms)
+C3 [done] 1349ms · exchange +1 rows · "Rejected: only a parent named on the birth record can approve (NOT_A_GUARDIAN)"
     
-C4 [done] 1867ms · exchange +5 rows · "READY: kidc, lastNameKh, firstNameKh, lastNameEn, firstNameEn, dob, gender, father, mother"
-    L ✓ Filled from the root record via CamDX (+213ms)
+C4 [done] 1861ms · exchange +5 rows · "READY: kidc, lastNameKh, firstNameKh, lastNameEn, firstNameEn, dob, gender, father, mother"
+    L ✓ Filled from the root record via CamDX (+4ms)
     L ✓ HENG DALIN (+4ms)
-    exchange ✓ /getRecord/ (+2ms)
-C5 [done] 1392ms · exchange +0 rows · "HENG DALIN enrolled"
-    L ✓ /Enrolled|HENG DALIN/ (+8ms)
-D1 [done] 44ms · exchange +0 rows · "PICH MAKARA turns 15 today and applies for a first ID card."
+    exchange ✓ /getRecord/ (+4ms)
+C5 [done] 1351ms · exchange +0 rows · "HENG DALIN enrolled"
+    L ✓ /Enrolled|HENG DALIN/ (+3ms)
+D1 [done] 70ms · exchange +0 rows · "PICH MAKARA turns 15 today and applies for a first ID card."
     
-D2 [done] 1387ms · exchange +2 rows · "Request sent — rule: SUBJECT (15+)"
-    R ✓ /Only .*PICH MAKARA.* can approve now/ (+15ms)
-D3 [done] 1384ms · exchange +1 rows · "Rejected: the young person is 15 or older — only they can approve (SUBJECT_MUST_APPROVE)"
+D2 [done] 1363ms · exchange +2 rows · "Request sent — rule: SUBJECT (15+)"
+    R ✓ /Only .*PICH MAKARA.* can approve now/ (+14ms)
+D3 [done] 1341ms · exchange +1 rows · "Rejected: the young person is 15 or older — only they can approve (SUBJECT_MUST_APPROVE)"
     
-D4 [done] 3418ms · exchange +4 rows · "AWAITING_BIOMETRICS"
-    L ✓ Awaiting photo & fingerprints (+19ms)
+D4 [done] 3394ms · exchange +4 rows · "AWAITING_BIOMETRICS"
+    L ✓ Awaiting photo & fingerprints (+14ms)
     L ✓ PICH MAKARA (+5ms)
-D5 [done] 1898ms · exchange +0 rows · "Rejected: the person is too young for this service — no data was released (SUBJECT_TOO_YOUNG)"
-    L ✓ under 15 (+12ms)
-    exchange ✓ /SUBJECT_TOO_YOUNG/ (+5ms)
-E1 [done] 2425ms · exchange +0 rows · "Both hold “TEP CHANMONEY”"
-    L ✓ TEP CHANMONEY (+22ms)
-    R ✓ TEP CHANMONEY (+20ms)
-E2 [done] 2941ms · exchange +0 rows · "v2: firstNameEn → pushed"
-    R ✓ Updated from root record (+20ms)
-    R ✓ TEP CHANMONY (+8ms)
-    exchange ✓ /record\.corrected · delivery/ (+4ms)
-E3 [done] 69ms · exchange +0 rows · "Only institutions that already hold the record are told, and only about fields they hold."
-    L ✓ TEP CHANMONY (+85ms)
-F1 [done] 1396ms · exchange +0 rows · "Rejected: this is not a simple correction — a court order is required (COURT_ORDER_REQUIRED)"
-    L ✓ Court order required (+19ms)
-    exchange ✓ /COURT_ORDER_REQUIRED/ (+3ms)
+D5 [done] 1860ms · exchange +0 rows · "Rejected: the person is too young for this service — no data was released (SUBJECT_TOO_YOUNG)"
+    L ✓ under 15 (+4ms)
+    exchange ✓ /SUBJECT_TOO_YOUNG/ (+3ms)
+E1 [done] 2405ms · exchange +0 rows · "Both hold “TEP CHANMONEY”"
+    L ✓ TEP CHANMONEY (+14ms)
+    R ✓ TEP CHANMONEY (+16ms)
+E2 [done] 2924ms · exchange +0 rows · "v2: firstNameEn → pushed"
+    R ✓ Updated from root record (+17ms)
+    R ✓ TEP CHANMONY (+4ms)
+    exchange ✓ /record\.corrected · delivery/ (+2ms)
+E3 [done] 50ms · exchange +0 rows · "Only institutions that already hold the record are told, and only about fields they hold."
+    L ✓ TEP CHANMONY (+88ms)
+F1 [done] 1347ms · exchange +0 rows · "Rejected: this is not a simple correction — a court order is required (COURT_ORDER_REQUIRED)"
+    L ✓ Court order required (+17ms)
+    exchange ✓ /COURT_ORDER_REQUIRED/ (+2ms)
 exchange detail ✓ signed headers + stripped fields
 
 FINDINGS:

@@ -35,7 +35,7 @@ L = left pane, R = right pane. They switch automatically when you press →.
 | Time | Press → | Screens (L \| R) | Say (one line) | Audience sees |
 |---|---|---|---|---|
 | 0:00 | — | Hospital \| Commune | “Today a Cambodian child needs paper copies of the birth certificate at every office. Root Record: register once at birth, reuse for life.” | Two separate systems, each with its own colours |
-| 0:12 | **A1** Hospital sends notice | Hospital \| Commune | “A boy is born at Calmette. The hospital notifies the commune through CamDX. His weight stays at the hospital.” | The notice appears in the commune inbox, pre-filled from the parents’ ID records, with the **lunar date computed** and **0 issues** |
+| 0:12 | **A1** Hospital sends notice | Hospital \| Commune | “A boy is born at Calmette, in Wat Phnom. His family lives in Tonle Basak, so the hospital notifies Tonle Basak through CamDX. His weight stays at the hospital.” | The button reads *ផ្ញើទៅសង្កាត់ទន្លេបាសាក់*; the notice appears in the commune inbox addressed to Tonle Basak, pre-filled from the parents’ ID records, with the **lunar date computed** and **0 issues** |
 | 0:24 | **A2** Registrar sends to parents | Commune \| Mother’s phone | “One click sends it to the parents.” | Card arrives on the phone: *Confirm your baby’s birth registration* |
 | 0:32 | **A3** Mother confirms | Commune \| Mother’s phone | “The mother confirms, and the birth record is issued.” | Commune shows **Registered — birth record issued** and a new 10-digit **KIDC (prototype)**, e.g. `1xxxxxxxxx` |
 | 0:40 | **A4** Certificate & QR check | Certificate \| Verify | “Anyone can check the QR: valid, which commune, which date. Nothing personal.” | Left: the certificate copy in the layout of the official form (សេចក្តីចម្លងសំបុត្រកំណើត): register book `01/<year>`, certificate no. and date, child, father \| mother side by side, residence at birth, “ធ្វើនៅ … ថ្ងៃទី …”, registrar and signature box, KIDC + QR, *Prototype — not an official document* watermark. Right: **Valid certificate** |
@@ -80,7 +80,7 @@ Good things to show live:
 | **Camera doesn’t work** | — | All QR inputs **default to paste**: the 📷 button is optional. Paste a KIDC (cheat sheet below) into School / ID office, or the verify code into /verify. The code is in the `/verify?code=…` link under the certificate. |
 | **Backend crashed** | toasts “Cannot reach the server” | In the terminal: `Ctrl+C`, then `pnpm start:all` (≈ 5 s). Data is kept in Postgres. Press **Reset demo** if the story is out of order. |
 | **Database down** | errors everywhere | `pnpm db:up`, wait 5 s, then **Reset demo**. |
-| **Everything fails** | — | Show the recorded run instead: the screenshots in `docs/rehearsal/` (in step order) and the CLI demo output `docs/demo-output.txt` (68 checks). Or run `pnpm demo` in a terminal: it tells the whole story in text. |
+| **Everything fails** | — | Show the recorded run instead: the screenshots in `docs/rehearsal/` (in step order) and the CLI demo output `docs/demo-output.txt` (72 checks). Or run `pnpm demo` in a terminal: it tells the whole story in text. |
 
 ---
 

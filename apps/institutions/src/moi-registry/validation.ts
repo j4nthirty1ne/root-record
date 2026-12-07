@@ -64,7 +64,7 @@ export interface CitizenRef {
 export interface ValidationContext {
   today: string;
   /** Hospital notification snapshot (null for corrections / non-hospital births). */
-  notification: { gender: string; birthDate: string; placeCode: string } | null;
+  notification: { gender: string; birthDate: string } | null;
   areas: Map<string, AreaRef>;
   /** Register entries for the parents' idNumbers (null when not given or not found). */
   mother: CitizenRef | null;

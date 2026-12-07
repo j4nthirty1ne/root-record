@@ -11,11 +11,15 @@ import {
   verifyEd25519,
 } from '@rr/shared';
 import request from 'supertest';
-import { CITIZENS, NID, scenarios } from '../../apps/institutions/prisma/fixtures';
+import { CITIZENS, HOSPITALS, NID, scenarios } from '../../apps/institutions/prisma/fixtures';
 import { waitFor } from '../../scripts/lib/http';
 import { GW, INST } from './env';
 
 const S = scenarios();
+/** Calmette: the hospital is in សង្កាត់វត្តភ្នំ (Wat Phnom); family A and C live in សង្កាត់ទន្លេបាសាក់ (Tonle Basak). */
+const CALMETTE = HOSPITALS.find((h) => h.id === 'H-PP-001')!;
+const WAT_PHNOM = '120202';
+const TONLE_BASAK = '120101';
 const route = (member: string, subsystem: string, service: string, p = '') => `/r1/CAMBODIA/GOV/${member}/${subsystem}/${service}${p ? `/${p}` : ''}`;
 const RECORD = (id: string) => route('MOI', 'CIVIL_REGISTRY', 'getRecord', id);
 const as = (member: string, subsystem: string) => ({
@@ -257,7 +261,8 @@ describe('birth registration + QR', () => {
     expect(JSON.stringify(cert.body)).not.toContain('Calmette'); // the hospital stays in MoH
     // Place of birth = the parents' residence at birth (MoI handbook), not the hospital's village (12020203).
     const rec = cert.body.record;
-    expect(rec.placeOfBirth.code).not.toBe(S.births.A.placeCode);
+    expect(rec.placeOfBirth.code).toBe(S.births.A.parentsResidence.villageCode);
+    expect(rec.placeOfBirth.code).not.toBe(CALMETTE.placeCode);
     expect(rec.placeOfBirth).toMatchObject({ ...rec.residenceAtBirth, country: 'កម្ពុជា' });
     // Date of birth as printed: Khmer solar date with Khmer numerals; the lunar date stays in the record only.
     expect(cert.body.dobKh).toMatch(/^ថ្ងៃ\S+ ទី[០-៩]{1,2} ខែ\S+ ឆ្នាំ[០-៩]{4}$/);
@@ -275,6 +280,68 @@ describe('birth registration + QR', () => {
     }
     const bad = await request(INST).get(`/moi/verify/${c.body.qrToken.slice(0, -2)}xx`).expect(200);
     expect(bad.body).toEqual({ status: 'invalid', reason: 'SIGNATURE_INVALID' });
+  });
+
+  it('hospital in Wat Phnom + family in Tonle Basak → record issued by Tonle Basak with Tonle Basak as place of birth', async () => {
+    expect(CALMETTE.placeCode.slice(0, 6)).toBe(WAT_PHNOM);
+    // The midwife looks up the mother through CamDX: her registered residence pre-fills the parents' residence.
+    const mother = await request(INST).get(`/moh/parents/${NID.C_MOTHER}`).expect(200);
+    expect(mother.body.residence).toEqual({ provinceCode: '12', districtCode: '1201', communeCode: TONLE_BASAK, villageCode: '12010103' });
+    const parentsResidence = mother.body.residence;
+
+    const n = await request(INST)
+      .post('/moh/notifications')
+      .send({
+        hospitalId: CALMETTE.id,
+        motherNid: NID.C_MOTHER,
+        fatherNid: NID.C_FATHER,
+        childGender: 'M',
+        birthDatetime: new Date(Date.now() - 60_000).toISOString(),
+        parentsResidence,
+        birthWeightGrams: 3100,
+        proposedLastNameKh: 'ហេង',
+        proposedFirstNameKh: 'វិសាល',
+        proposedLastNameEn: 'HENG',
+        proposedFirstNameEn: 'VISAL',
+      })
+      .expect(201);
+    // MoH keeps the place of delivery (the hospital's village in Wat Phnom) …
+    expect(n.body.notification).toMatchObject({ placeOfDeliveryCode: CALMETTE.placeCode, parentsResidence });
+    // … and the notice is delivered to the parents' sangkat.
+    expect(n.body.moiDraft.commune).toEqual({ code: TONLE_BASAK, nameKh: 'សង្កាត់ទន្លេបាសាក់', nameEn: 'Tonle Basak' });
+    expect(n.body.moiDraft.issues).toEqual([]);
+    const regId = n.body.moiDraft.registrationId;
+
+    const inbox = async (commune: string) =>
+      (await request(INST).get('/moi/registrations').query({ commune }).expect(200)).body.map((r: { registrationId: string }) => r.registrationId);
+    expect(await inbox(TONLE_BASAK)).toContain(regId);
+    expect(await inbox(WAT_PHNOM)).not.toContain(regId);
+
+    const reg = await request(INST).get(`/moi/registrations/${regId}`).expect(200);
+    expect(reg.body.fields).toMatchObject({ placeOfBirthCode: '12010103', residenceVillageCode: '12010103', communeCode: TONLE_BASAK, districtCode: '1201', provinceCode: '12' });
+    expect(reg.body.placeOfBirth.commune).toBe('សង្កាត់ទន្លេបាសាក់');
+    expect(reg.body.notified.placeOfDeliveryCode).toBe(CALMETTE.placeCode); // shown to the clerk only
+
+    await request(INST).post(`/moi/registrations/${regId}/send-to-parents`).expect(200);
+    const login = await request(INST).post('/camdigikey/login').send({ nid: NID.C_MOTHER }).expect(200);
+    const auth = { authorization: `Bearer ${login.body.sessionToken}` };
+    const arrived = await waitFor(async () => {
+      const box = await request(INST).get('/camdigikey/me/inbox').set(auth);
+      return box.body.registrations?.some((r: { registrationId: string }) => r.registrationId === regId);
+    });
+    expect(arrived).toBe(true);
+    const c = await request(INST).post(`/camdigikey/me/registrations/${regId}/confirm`).set(auth).expect(200);
+
+    const cert = await request(INST).get(`/moi/clerk/records/${c.body.kidc}/certificate`).expect(200);
+    expect(cert.body.issuingCommune).toMatchObject({ code: TONLE_BASAK, nameKh: 'សង្កាត់ទន្លេបាសាក់', nameEn: 'Tonle Basak' });
+    const rec = cert.body.record;
+    expect(rec.placeOfBirth).toMatchObject({ code: '12010103', commune: 'សង្កាត់ទន្លេបាសាក់', district: 'ខណ្ឌចំការមន', province: 'រាជធានីភ្នំពេញ' });
+    expect(rec.placeOfBirth).toEqual({ ...rec.residenceAtBirth, country: 'កម្ពុជា' });
+    const printed = JSON.stringify(cert.body);
+    for (const hospital of [CALMETTE.name, CALMETTE.nameKh, CALMETTE.placeCode, 'សង្កាត់វត្តភ្នំ']) expect(printed).not.toContain(hospital);
+
+    const v = await request(INST).get(`/moi/verify/${c.body.qrToken}`).expect(200);
+    expect(v.body).toMatchObject({ status: 'valid', childNameEn: 'HENG VISAL', issuingCommune: { code: TONLE_BASAK } });
   });
 
   it('validation blocks an inconsistent clerk edit without saving', async () => {

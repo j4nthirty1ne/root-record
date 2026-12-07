@@ -1,7 +1,7 @@
 import { Body, Controller, Get, HttpCode, Param, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiPropertyOptional, ApiQuery, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { AREA_LEVELS, AREA_TYPES, ErrorCode } from '@rr/shared';
-import { IsOptional, IsString } from 'class-validator';
+import { IsOptional, IsString, Matches } from 'class-validator';
 import { apiError } from '../common/api-error';
 import { RootRecordDto } from '../common/api-docs';
 import { GatewayRequest, GatewayRequestGuard } from '../common/gateway-request.guard';
@@ -28,6 +28,11 @@ class InboxQuery {
   @IsOptional()
   @IsString()
   status?: string;
+
+  @ApiPropertyOptional({ description: 'Only notices addressed to this commune/sangkat (the parents’ residence)', example: '120101' })
+  @IsOptional()
+  @Matches(/^\d{6}$/)
+  commune?: string;
 }
 
 class SearchQuery {
@@ -43,13 +48,13 @@ export class RegistrationsController {
   @ApiOperation({ summary: '[clerk] Registrar inbox: registrations created from hospital notifications' })
   @ApiOkResponse({ type: [RegistrationDto] })
   inbox(@Query() q: InboxQuery) {
-    return this.moi.listRegistrations((q.status ?? '').split(',').filter(Boolean));
+    return this.moi.listRegistrations((q.status ?? '').split(',').filter(Boolean), q.commune);
   }
 
   @Post('drafts')
   @UseGuards(GatewayRequestGuard)
   @ApiSecurity('gateway-signature')
-  @ApiOperation({ summary: '[gateway only] Create a draft registration from a hospital birth notification (MOH → MOI)' })
+  @ApiOperation({ summary: '[gateway only] Create a draft registration from a hospital birth notification (MOH → MOI), addressed to the commune of the parents’ residence' })
   @ApiCreatedResponse({ type: RegistrationDto })
   createDraft(@Body() dto: CreateDraftDto) {
     return this.moi.createDraft(dto);
@@ -178,7 +183,7 @@ export class MoiPeopleController {
   @Get('citizens/:nid/summary')
   @UseGuards(GatewayRequestGuard)
   @ApiSecurity('gateway-signature')
-  @ApiOperation({ summary: '[gateway only] Parent lookup for the hospital — names only' })
+  @ApiOperation({ summary: '[gateway only] Parent lookup for the hospital — names and registered residence' })
   @ApiOkResponse({ type: CitizenSummaryDto })
   citizen(@Param('nid') nid: string) {
     return this.moi.citizenSummary(nid);

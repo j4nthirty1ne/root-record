@@ -2,21 +2,35 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { ALL_CORRECTION_TYPES } from '@rr/shared';
 import { Type } from 'class-transformer';
 import { IsIn, IsISO8601, IsNotEmpty, IsObject, IsOptional, IsString, Matches, ValidateNested } from 'class-validator';
+import { AdminCodesDto } from '../common/admin-codes.dto';
 
 const NID = /^\d{9}$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 /** Admin-area code (Ministry of Planning 2023 list); whether it exists is checked by validation. */
 const AREA = /^\d{1,12}$/;
 
+/** ទីកន្លែងសម្រាល: where the baby was delivered. Shown to the clerk only — never copied into the birth record. */
+export class PlaceOfDeliveryInDto {
+  @ApiProperty({ example: 'H-PP-001' }) @IsString() @IsNotEmpty() hospitalId!: string;
+  @ApiProperty({ example: '12020203', description: 'Village code of the hospital' }) @Matches(AREA) villageCode!: string;
+}
+
 /** Sent by MOH (through the gateway) for each hospital birth. The hospital name is not sent. */
 export class CreateDraftDto {
   @ApiProperty({ description: 'MOH notification id' }) @IsString() @IsNotEmpty() notificationId!: string;
-  @ApiProperty({ example: 'H-PP-001', description: 'Used only to check the place of birth' }) @IsString() @IsNotEmpty() hospitalId!: string;
   @ApiProperty({ example: '100000001' }) @Matches(NID) motherIdNumber!: string;
   @ApiPropertyOptional({ example: '100000002' }) @IsOptional() @Matches(NID) fatherIdNumber?: string;
   @ApiProperty({ enum: ['M', 'F'] }) @IsIn(['M', 'F']) gender!: 'M' | 'F';
   @ApiProperty({ example: '2026-11-25T01:30:00.000Z' }) @IsISO8601() birthAt!: string;
-  @ApiProperty({ example: '12020203', description: 'Village code of the place of birth (the hospital location)' }) @Matches(AREA) placeCode!: string;
+  @ApiProperty({
+    type: AdminCodesDto,
+    description:
+      'ទីលំនៅអចិន្ត្រៃយ៍របស់ឪពុកម្តាយ. The draft goes to this commune/sangkat (which issues the record); it becomes the place of birth and the residence at birth.',
+  })
+  @ValidateNested()
+  @Type(() => AdminCodesDto)
+  parentsResidence!: AdminCodesDto;
+  @ApiProperty({ type: PlaceOfDeliveryInDto }) @ValidateNested() @Type(() => PlaceOfDeliveryInDto) placeOfDelivery!: PlaceOfDeliveryInDto;
   @ApiProperty({ example: 'កែវ' }) @IsString() @IsNotEmpty() lastNameKh!: string;
   @ApiProperty({ example: 'សុវណ្ណ' }) @IsString() @IsNotEmpty() firstNameKh!: string;
   @ApiProperty({ example: 'KEO' }) @IsString() @IsNotEmpty() lastNameEn!: string;

@@ -22,7 +22,7 @@ import {
   pathCovers,
   requireEnv,
 } from '@rr/shared';
-import { CITIZENS, NID, scenarios } from '../apps/institutions/prisma/fixtures';
+import { CITIZENS, HOSPITALS, NID, scenarios } from '../apps/institutions/prisma/fixtures';
 import { HttpResult, http, waitFor } from './lib/http';
 
 loadRootEnv();
@@ -140,11 +140,20 @@ async function main(): Promise<void> {
   info('residence at birth (from the mother)', draftA.residenceAtBirth);
   info('lunar DOB (auto)', draftA.fields.lunarDob);
   check('draft has no issues (no warnings, no errors)', draftA.issues.length === 0, draftA.issues);
+  const homeA = S.births.A.parentsResidence;
+  const hospitalA = HOSPITALS.find((h) => h.id === S.births.A.hospitalId)!;
+  info('addressed to', `${draftA.commune.nameKh} (${draftA.commune.code}) — the parents' residence; delivered at ${hospitalA.nameKh}, village ${hospitalA.placeCode}`);
   check(
-    "place of birth = the parents' residence at birth (MoI handbook), not the hospital's village",
-    draftA.fields.placeOfBirthCode === draftA.fields.residenceVillageCode && draftA.fields.placeOfBirthCode !== S.births.A.placeCode,
-    { placeOfBirth: draftA.placeOfBirth, residenceAtBirth: draftA.residenceAtBirth, hospitalVillage: S.births.A.placeCode },
+    "notice delivered to the commune of the parents' residence (ទន្លេបាសាក់), not the hospital's (វត្តភ្នំ)",
+    draftA.commune.code === homeA.communeCode && draftA.commune.code !== hospitalA.placeCode.slice(0, 6),
+    draftA.commune,
   );
+  check(
+    "place of birth = residence at birth = the parents' residence (MoI handbook), not the hospital's village",
+    draftA.fields.placeOfBirthCode === homeA.villageCode && draftA.fields.residenceVillageCode === homeA.villageCode && draftA.fields.communeCode === homeA.communeCode,
+    { placeOfBirth: draftA.placeOfBirth, residenceAtBirth: draftA.residenceAtBirth, hospitalVillage: hospitalA.placeCode },
+  );
+  check('MOH keeps the place of delivery (ទីកន្លែងសម្រាល = the hospital village)', nA.body.notification.placeOfDeliveryCode === hospitalA.placeCode, nA.body.notification);
   check('birth weight and hospital name NOT on the birth record', !('birthWeightGrams' in draftA.fields) && !JSON.stringify(draftA).includes(nA.body.notification.hospitalName));
 
   step('Registrar sends the draft to the parents (MOI → CamDigiKey event)');
@@ -197,6 +206,14 @@ async function main(): Promise<void> {
     certA.body.dobKh,
   );
   check('signer title from the commune type: សង្កាត់ → ចៅសង្កាត់', certA.body.registrar.titleKh === 'ចៅសង្កាត់', certA.body.registrar);
+  check(
+    "issued by the parents' sangkat; place of birth and residence at birth print the same address",
+    certA.body.issuingCommune.code === homeA.communeCode &&
+      recA.placeOfBirth.code === homeA.villageCode &&
+      ['code', 'village', 'commune', 'district', 'province'].every((k) => recA.placeOfBirth[k] === recA.residenceAtBirth[k]),
+    { issuingCommune: certA.body.issuingCommune, placeOfBirth: recA.placeOfBirth, residenceAtBirth: recA.residenceAtBirth },
+  );
+  check('hospital never on the certificate (name or village)', ![hospitalA.name, hospitalA.nameKh, hospitalA.placeCode].some((x) => JSON.stringify(certA.body).includes(x)));
 
   step('Public QR verification (like verify.gov.kh)');
   const vA = await http<Any>('GET', `${INST}/moi/verify/${cA.body.qrToken}`);

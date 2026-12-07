@@ -47,6 +47,19 @@ export interface AreaRef {
   parentCode: string | null;
 }
 
+/** A village with its commune, district and province, as admin codes (Ministry of Planning list). */
+export interface AdminCodes {
+  provinceCode: string;
+  districtCode: string;
+  communeCode: string;
+  villageCode: string;
+}
+
+/** The admin codes of a village chain. */
+export function adminCodesOf(c: AreaChain): AdminCodes {
+  return { provinceCode: c.province.code, districtCode: c.district.code, communeCode: c.commune.code, villageCode: c.village.code };
+}
+
 export interface AreaChain<A extends AreaRef = AreaRef> {
   province: A;
   district: A;

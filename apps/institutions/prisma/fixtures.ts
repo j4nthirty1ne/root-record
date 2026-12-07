@@ -4,7 +4,7 @@
  * Places are village codes from the admin-area list (prisma/admin-areas.ts); people, registrar names and
  * ID-card dates are fictional.
  */
-import { addYears, todayIct, type Place } from '@rr/shared';
+import { addYears, todayIct, type AdminCodes, type Place } from '@rr/shared';
 
 export interface CitizenFixture {
   nid: string;
@@ -72,6 +72,11 @@ export const VILLAGES: Record<string, string> = {
   '081101': '08110101',
 };
 
+/** Admin codes of a village (MoP shape: each parent code is the code without its last two digits). */
+export function adminCodesOfVillage(villageCode: string): AdminCodes {
+  return { provinceCode: villageCode.slice(0, 2), districtCode: villageCode.slice(0, 4), communeCode: villageCode.slice(0, 6), villageCode };
+}
+
 const citizen = (
   nid: string,
   [lastNameKh, firstNameKh]: [string, string],
@@ -103,8 +108,9 @@ export const CITIZENS: CitizenFixture[] = [
   citizen('100000003', ['ចាន់', 'ស្រីមុំ'], ['CHAN', 'SREYMOM'], 'F', '1998-01-20', PLACES.preyVeng, '120202', '2023-01-11'),
   citizen('100000004', ['លឹម', 'សុផល'], ['LIM', 'SOPHAL'], 'F', '1990-05-05', PLACES.phnomPenh, '120101', '2020-06-30'),
   citizen('100000005', ['ហេង', 'វុទ្ធី'], ['HENG', 'VUTHY'], 'M', '1988-09-14', PLACES.kampongCham, '120101', '2020-06-30'),
-  citizen('100000006', ['មាស', 'បុប្ផា'], ['MEAS', 'BOPHA'], 'F', '1982-02-02', PLACES.siemReap, '171001', '2019-03-15'),
-  citizen('100000007', ['ពេជ្រ', 'សម្បត្តិ'], ['PICH', 'SAMBATH'], 'M', '1980-10-10', PLACES.battambang, '171001', '2019-03-15'),
+  // Family D lives in Sla Kram; their son was delivered at the provincial hospital in Svay Dankum (H-SR-001).
+  citizen('100000006', ['មាស', 'បុប្ផា'], ['MEAS', 'BOPHA'], 'F', '1982-02-02', PLACES.siemReap, '171002', '2019-03-15'),
+  citizen('100000007', ['ពេជ្រ', 'សម្បត្តិ'], ['PICH', 'SAMBATH'], 'M', '1980-10-10', PLACES.battambang, '171002', '2019-03-15'),
   citizen('100000008', ['នូ', 'ស្រីលក្ខណ៍'], ['NOU', 'SREYLEAK'], 'F', '1985-04-04', PLACES.kandal, '120202', '2024-02-20'),
   citizen('100000009', ['ទេព', 'សុភ័ក្រ'], ['TEP', 'SOPHEAK'], 'M', '1983-06-06', PLACES.takeo, '120202', '2024-02-20'),
   citizen('100000010', ['សំ', 'វាសនា'], ['SAM', 'VEASNA'], 'M', '1979-12-12', PLACES.phnomPenh, '120102', '2018-11-05'),
@@ -184,7 +190,7 @@ export function scenarios(today: string = todayIct()) {
       firstNameEn: 'MAKARA',
       gender: 'M',
       dob: dobD,
-      communeCode: '171001',
+      communeCode: '171002',
       hospitalId: 'H-SR-001',
       motherNid: NID.D_MOTHER,
       fatherNid: NID.D_FATHER,
@@ -213,14 +219,18 @@ export function scenarios(today: string = todayIct()) {
     C: records[0]!,
     D: records[1]!,
     E: records[2]!,
-    /** New births used by the demo (scenarios A and B). */
+    /**
+     * New births used by the demo (scenarios A and B), as the hospital sends them. Both babies are delivered at
+     * Calmette (village 12020203, សង្កាត់វត្តភ្នំ); the notice goes to the commune of the parents' residence.
+     */
     births: {
       A: {
         hospitalId: 'H-PP-001',
         motherNid: NID.A_MOTHER,
         fatherNid: NID.A_FATHER,
         childGender: 'M' as const,
-        placeCode: '12020203',
+        // The family lives in សង្កាត់ទន្លេបាសាក់ (Tonle Basak), not in the hospital's sangkat.
+        parentsResidence: adminCodesOfVillage(VILLAGES['120101']!),
         birthWeightGrams: 3250,
         proposedLastNameKh: 'កែវ',
         proposedFirstNameKh: 'សុវណ្ណ',
@@ -231,7 +241,7 @@ export function scenarios(today: string = todayIct()) {
         hospitalId: 'H-PP-001',
         motherNid: NID.B_MOTHER,
         childGender: 'F' as const,
-        placeCode: '12020203',
+        parentsResidence: adminCodesOfVillage(VILLAGES['120202']!),
         birthWeightGrams: 2900,
         proposedLastNameKh: 'ចាន់',
         proposedFirstNameKh: 'សុភា',
