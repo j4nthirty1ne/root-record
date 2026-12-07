@@ -182,6 +182,28 @@
         ]
       }
     },
+    "/exchange/chain": {
+      "get": {
+        "operationId": "Exchange_chain",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChainCheckDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Re-compute the audit hash chain (tamper evidence)",
+        "tags": [
+          "exchange"
+        ]
+      }
+    },
     "/exchange/stream": {
       "get": {
         "operationId": "Exchange_stream",
@@ -1238,6 +1260,17 @@
               "type": "string"
             }
           },
+          "fieldsSent": {
+            "description": "Field names in the body the client sent (never values)",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "signed": {
+            "type": "boolean",
+            "description": "The gateway signed this message (its response, or the request it forwarded / delivered)"
+          },
           "consentIdShort": {
             "type": "string",
             "nullable": true
@@ -1273,6 +1306,8 @@
           "subjectMasked",
           "fieldsReturned",
           "fieldsStripped",
+          "fieldsSent",
+          "signed",
           "consentIdShort",
           "purpose",
           "status",
@@ -1339,6 +1374,33 @@
           "X-Road-Signature"
         ]
       },
+      "ChainEntryDto": {
+        "type": "object",
+        "properties": {
+          "seq": {
+            "type": "number",
+            "description": "Position in the audit hash chain"
+          },
+          "prevHash": {
+            "type": "string",
+            "description": "Hash of the entry before (64 zeros for the first)"
+          },
+          "hash": {
+            "type": "string",
+            "description": "sha256(prevHash + this entry)"
+          },
+          "verified": {
+            "type": "boolean",
+            "description": "Re-computed now: this entry is unchanged and linked to the one before it"
+          }
+        },
+        "required": [
+          "seq",
+          "prevHash",
+          "hash",
+          "verified"
+        ]
+      },
       "RequestDetailDto": {
         "type": "object",
         "properties": {
@@ -1401,12 +1463,34 @@
               "type": "string"
             }
           },
+          "fieldsSent": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "requestHeaders": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The message as it crossed CamDX: X-Road-Client, X-Road-Service, X-Road-Request-Id, X-Consent-Token (id only), X-Gateway-Signature"
+          },
           "responseHeaders": {
             "nullable": true,
             "type": "object",
             "allOf": [
               {
                 "$ref": "#/components/schemas/SignedHeadersDto"
+              }
+            ]
+          },
+          "chain": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ChainEntryDto"
               }
             ]
           }
@@ -1427,7 +1511,40 @@
           "fieldsRequested",
           "fieldsReturned",
           "fieldsStripped",
-          "responseHeaders"
+          "fieldsSent",
+          "requestHeaders",
+          "responseHeaders",
+          "chain"
+        ]
+      },
+      "ChainCheckDto": {
+        "type": "object",
+        "properties": {
+          "entries": {
+            "type": "number"
+          },
+          "intact": {
+            "type": "boolean"
+          },
+          "brokenAtSeq": {
+            "type": "number",
+            "nullable": true
+          },
+          "headSeq": {
+            "type": "number",
+            "nullable": true
+          },
+          "headHash": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "entries",
+          "intact",
+          "brokenAtSeq",
+          "headSeq",
+          "headHash"
         ]
       },
       "PublishEventDto": {

@@ -11,7 +11,7 @@ import { usePrefs } from '../lib/prefs';
 import { useLiveInterval } from '../realtime/ExchangeProvider';
 import { Shell } from '../ui/Shell';
 import { KhDate, QrInput } from '../ui/widgets';
-import { Badge, Button, Card, Empty, Notice, ReadOnlyValue, Spinner, StatusBadge } from '../ui/ui';
+import { Badge, Button, Card, Empty, Notice, ReadOnlyValue, SourceBadge, Spinner, StatusBadge } from '../ui/ui';
 
 function Application({ app }: { app: I['IdApplicationDto'] }) {
   const { t } = useTranslation();
@@ -22,7 +22,11 @@ function Application({ app }: { app: I['IdApplicationDto'] }) {
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between">
-        <span className="font-mono text-sm text-slate-500">{app.rootRecordId}</span>
+        <span className="flex flex-wrap items-center gap-2">
+          <span className="font-mono text-sm text-slate-500">{app.rootRecordId}</span>
+          <SourceBadge source="MOI" what={t('fields.parents')} service="MOI/CIVIL_REGISTRY/getRecord" at={app.createdAt} />
+          <SourceBadge source="CamDigiKey" what="consent" service="CAMDIGIKEY/CONSENT/getConsentToken" at={app.createdAt} />
+        </span>
         <StatusBadge status={app.status} />
       </div>
       <div className="grid gap-2 sm:grid-cols-2">

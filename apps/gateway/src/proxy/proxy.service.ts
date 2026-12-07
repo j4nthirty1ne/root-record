@@ -13,6 +13,7 @@ import {
 } from '@rr/shared';
 import { randomUUID } from 'node:crypto';
 import { AuditEntry, AuditService } from '../audit/audit.service';
+import { bodyFieldPaths } from '../audit/hash-chain';
 import { effectiveFields, filterBody } from '../common/field-filter';
 import { GatewayError } from '../common/gateway-error';
 import { gatewayConfig } from '../config';
@@ -62,6 +63,8 @@ export class ProxyService {
       httpStatus: 500,
       kind: 'REQUEST',
       providerMember: input.member,
+      // Names of the fields the client sent (never their values).
+      fieldsSent: ['GET', 'HEAD'].includes(input.method.toUpperCase()) ? [] : bodyFieldPaths(input.body),
     };
     let result: SignedResponse | null = null;
 
@@ -150,6 +153,7 @@ export class ProxyService {
         cfg.gatewayPrivateKey,
         canonicalRequest({ method, path: upstreamPath, requestId, timestamp, client: client.clientId, body: bodyStr }),
       );
+      entry.requestSignature = signature;
 
       let upstream: Response;
       try {

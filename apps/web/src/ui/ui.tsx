@@ -26,7 +26,7 @@ export function Button({
       {...rest}
       disabled={rest.disabled || loading}
       className={cx(
-        'inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 font-semibold transition disabled:cursor-not-allowed disabled:opacity-50',
+        'inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 short:py-1.5 font-semibold transition disabled:cursor-not-allowed disabled:opacity-50',
         VARIANT[variant],
         className,
       )}
@@ -39,9 +39,9 @@ export function Button({
 
 export function Card({ children, className, title, actions }: { children: ReactNode; className?: string; title?: ReactNode; actions?: ReactNode }) {
   return (
-    <section className={cx('rounded-xl border border-slate-200 bg-white p-4 shadow-sm', className)}>
+    <section className={cx('rounded-xl border border-slate-200 bg-white p-4 shadow-sm short:p-3', className)}>
       {(title || actions) && (
-        <header className="mb-3 flex items-center justify-between gap-2">
+        <header className="mb-3 flex items-center justify-between gap-2 short:mb-2">
           {title && <h2 className="text-lg font-bold text-slate-900">{title}</h2>}
           {actions}
         </header>
@@ -138,19 +138,28 @@ export function Field({
   issues,
   hint,
   locked,
+  name,
+  source,
+  className,
 }: {
   label: ReactNode;
   children: ReactNode;
   issues?: IssueLike[];
   hint?: ReactNode;
   locked?: boolean;
+  /** data-field, so the presenter can spotlight it. */
+  name?: string;
+  /** Where an auto-filled value came from (SourceBadge). */
+  source?: ReactNode;
+  className?: string;
 }) {
   const hasError = issues?.some((i) => i.severity === 'ERROR');
   return (
-    <label className="block">
-      <span className="mb-1 flex items-center gap-1.5 text-sm font-semibold text-slate-700">
+    <label className={cx('block', className)} data-field={name}>
+      <span className="mb-1 flex flex-wrap items-center gap-1.5 text-sm font-semibold text-slate-700 short:mb-0.5">
         {locked && <Lock className="size-3.5 text-slate-400" />}
         {label}
+        {source}
       </span>
       <div className={cx(hasError && 'rounded-lg ring-2 ring-red-400')}>{children}</div>
       {hint && <div className="mt-1 text-xs text-slate-500">{hint}</div>}
@@ -159,7 +168,7 @@ export function Field({
   );
 }
 
-const control = 'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base outline-none focus:border-accent focus:ring-2 focus:ring-accent/30 disabled:bg-slate-100 disabled:text-slate-700 read-only:bg-slate-50';
+const control = 'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 short:py-1.5 text-base outline-none placeholder:text-slate-400 focus:border-accent focus:ring-2 focus:ring-accent/30 disabled:bg-slate-100 disabled:text-slate-700 read-only:bg-slate-50';
 
 export function Input(props: InputHTMLAttributes<HTMLInputElement>) {
   return <input {...props} className={cx(control, props.className)} />;
@@ -178,7 +187,7 @@ export function Notice({ tone, title, children }: { tone: 'success' | 'error' | 
   } as const;
   const [cls, icon] = map[tone];
   return (
-    <div className={cx('flex gap-3 rounded-xl border p-4', cls)} role={tone === 'error' ? 'alert' : 'status'}>
+    <div className={cx('flex gap-3 rounded-xl border p-4 short:p-3', cls)} role={tone === 'error' ? 'alert' : 'status'}>
       {icon}
       <div>
         <div className="font-bold">{title}</div>
@@ -202,5 +211,25 @@ export function ReadOnlyValue({ label, value }: { label: ReactNode; value: React
       </div>
       <div className="text-base font-semibold text-slate-900">{value}</div>
     </div>
+  );
+}
+
+/**
+ * "ពី GDI ✓": where an auto-filled value came from. The tooltip names the CamDX service and the time.
+ */
+export function SourceBadge({ source, what, service, at }: { source: string; what?: string; service: string; at?: string | Date | null }) {
+  const { t, i18n } = useTranslation();
+  const time = at ? new Date(at).toLocaleTimeString(i18n.language === 'km' ? 'km-KH' : 'en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '';
+  const tip = t('common.fromTip', { what: what ?? source, service, time });
+  return (
+    <span
+      className="inline-flex shrink-0 items-center rounded-full border border-emerald-300 bg-emerald-50 px-2 py-px text-xs font-semibold text-emerald-800"
+      title={tip}
+      aria-label={tip}
+      data-testid="source-badge"
+      data-source={source}
+    >
+      {t('common.from', { source })}
+    </span>
   );
 }

@@ -42,6 +42,8 @@ export interface Step {
 export interface Scenario {
   key: 'A' | 'B' | 'C' | 'D' | 'E' | 'F';
   title: { en: string; km: string };
+  /** Tab label next to the letter. */
+  short: { en: string; km: string };
   steps: Step[];
 }
 
@@ -146,6 +148,7 @@ export const SCENARIOS: Scenario[] = [
   {
     key: 'A',
     title: { en: 'A · Birth registered once', km: 'A · ចុះបញ្ជីកំណើតតែម្តង' },
+    short: { en: 'Register birth', km: 'ចុះបញ្ជីកំណើត' },
     steps: [
       {
         id: 'A1',
@@ -207,6 +210,7 @@ export const SCENARIOS: Scenario[] = [
   {
     key: 'B',
     title: { en: 'B · Errors caught before saving', km: 'B · រកឃើញកំហុសមុនរក្សាទុក' },
+    short: { en: 'Errors caught', km: 'រកឃើញកំហុស' },
     steps: [
       {
         id: 'B1',
@@ -266,6 +270,7 @@ export const SCENARIOS: Scenario[] = [
   {
     key: 'C',
     title: { en: 'C · School enrolment, no paper', km: 'C · ចុះឈ្មោះចូលរៀន គ្មានក្រដាស' },
+    short: { en: 'School entry', km: 'ចូលសាលា' },
     steps: [
       {
         id: 'C1',
@@ -338,6 +343,7 @@ export const SCENARIOS: Scenario[] = [
   {
     key: 'D',
     title: { en: 'D · At 15 the teen decides', km: 'D · អាយុ ១៥ យុវជនសម្រេចចិត្ត' },
+    short: { en: 'Age 15', km: 'អាយុ ១៥' },
     steps: [
       {
         id: 'D1',
@@ -410,6 +416,7 @@ export const SCENARIOS: Scenario[] = [
   {
     key: 'E',
     title: { en: 'E · Correct once, updated everywhere', km: 'E · កែតម្រូវម្តង ធ្វើបច្ចុប្បន្នភាពគ្រប់ទីកន្លែង' },
+    short: { en: 'Correction', km: 'កែតម្រូវ' },
     steps: [
       {
         id: 'E1',
@@ -450,6 +457,7 @@ export const SCENARIOS: Scenario[] = [
   {
     key: 'F',
     title: { en: 'F · A new name needs a court', km: 'F · ឈ្មោះថ្មីត្រូវការតុលាការ' },
+    short: { en: 'Court', km: 'តុលាការ' },
     steps: [
       {
         id: 'F1',

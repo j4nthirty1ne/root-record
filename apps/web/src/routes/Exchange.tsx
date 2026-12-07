@@ -1,12 +1,14 @@
 import { useQuery } from '@tanstack/react-query';
-import { Baby, Building2, GraduationCap, IdCard, KeyRound, Network, Plane, X } from 'lucide-react';
+import { Baby, Building2, GraduationCap, IdCard, KeyRound, Network, Plane } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { call, gw } from '../api/client';
+import { isOk, okStatus, shortService } from '../lib/exchange';
 import { useFieldLabel } from '../lib/fields';
 import { usePrefs } from '../lib/prefs';
 import { useExchange, useLiveInterval, type FeedRow } from '../realtime/ExchangeProvider';
+import { MessageDrawer } from '../ui/MessageDrawer';
 import { Shell } from '../ui/Shell';
 import { cx } from '../ui/ui';
 
@@ -24,9 +26,6 @@ const ICON: Record<Node, typeof Baby> = { MOH: Baby, MOI: Building2, CAMDIGIKEY:
 const COLOR: Record<Node, string> = { MOH: '#14b8a6', MOI: '#818cf8', CAMDIGIKEY: '#60a5fa', MOEYS: '#4ade80', GDI: '#fbbf24', PASSPORT: '#f472b6', GATEWAY: '#38bdf8' };
 
 const asNode = (m: string): Node => (m in POS ? (m as Node) : 'GATEWAY');
-const okStatus = (s: string) => ['OK', 'DELIVERED', 'ACCEPTED'].includes(s);
-/** A published correction.rejected is a refusal even though the event itself was accepted. */
-const isOk = (r: { status: string; detail: string | null }) => okStatus(r.status) && r.detail !== 'COURT_ORDER_REQUIRED';
 
 interface Dot {
   id: string;
@@ -144,73 +143,6 @@ function Counters() {
   );
 }
 
-function shortService(s: string): string {
-  const ev = /^EVENT (\S+) \((\w+)\)$/.exec(s);
-  if (ev) return `${ev[1]} · ${ev[2]}`;
-  return s.split('/').pop() ?? s;
-}
-
-function DetailDrawer({ requestId, onClose }: { requestId: string; onClose: () => void }) {
-  const { t } = useTranslation();
-  const q = useQuery({ queryKey: ['exchange-detail', requestId], queryFn: () => call(gw.GET('/exchange/requests/{requestId}', { params: { path: { requestId } } })) });
-  const r = q.data?.[0];
-  const label = useFieldLabel();
-  return (
-    <motion.aside
-      initial={{ x: 480 }}
-      animate={{ x: 0 }}
-      exit={{ x: 480 }}
-      className="fixed inset-y-0 right-0 z-30 w-[480px] max-w-full overflow-y-auto border-l border-white/10 bg-slate-950 p-5 shadow-2xl"
-    >
-      <div className="mb-4 flex items-center justify-between">
-        <h2 className="text-xl font-bold">{t('exchange.detail')}</h2>
-        <button onClick={onClose} className="rounded p-1 hover:bg-white/10" aria-label={t('common.close')}>
-          <X className="size-5" />
-        </button>
-      </div>
-      {!r ? (
-        <div className="text-slate-400">{t('common.loading')}</div>
-      ) : (
-        <div className="space-y-4 text-base">
-          <div className="font-mono text-sm text-slate-400">{r.requestId}</div>
-          <div>
-            <b>{r.client}</b> → <b>{r.providerMember}</b>
-            <div className="text-slate-300">{r.service}</div>
-            <div className={okStatus(r.status) ? 'text-emerald-400' : 'text-red-400'}>
-              {r.status} {r.detail && `· ${r.detail}`} · HTTP {r.httpStatus}
-            </div>
-            {r.purpose && <div className="text-slate-400">{r.purpose}</div>}
-          </div>
-          <div>
-            <div className="mb-1 text-sm font-semibold text-slate-400">{t('exchange.signedHeaders')}</div>
-            {r.responseHeaders ? (
-              <pre className="whitespace-pre-wrap break-all rounded-lg bg-black/50 p-3 font-mono text-xs text-emerald-300">
-                {Object.entries(r.responseHeaders)
-                  .map(([k, v]) => `${k}: ${v}`)
-                  .join('\n')}
-              </pre>
-            ) : (
-              <div className="text-sm text-slate-500">—</div>
-            )}
-          </div>
-          {[
-            [t('exchange.requested'), r.fieldsRequested, 'bg-white/10 text-slate-200'],
-            [t('exchange.returned'), r.fieldsReturned, 'bg-emerald-500/20 text-emerald-300'],
-            [t('exchange.strippedTitle'), r.fieldsStripped, 'bg-red-500/20 text-red-300 line-through'],
-          ].map(([title, list, cls]) => (
-            <div key={title as string}>
-              <div className="mb-1 text-sm font-semibold text-slate-400">{title as string}</div>
-              <div className="flex flex-wrap gap-1">
-                {(list as string[]).length ? (list as string[]).map((f) => <span key={f} className={cx('rounded px-2 py-0.5 text-sm', cls as string)}>{label(f)}</span>) : <span className="text-slate-500">—</span>}
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-    </motion.aside>
-  );
-}
-
 export default function Exchange() {
   const { t } = useTranslation();
   const label = useFieldLabel();
@@ -300,7 +232,7 @@ export default function Exchange() {
           </div>
         </div>
       </div>
-      <AnimatePresence>{selected && <DetailDrawer requestId={selected} onClose={() => setSelected(null)} />}</AnimatePresence>
+      <AnimatePresence>{selected && <MessageDrawer requestId={selected} onClose={() => setSelected(null)} />}</AnimatePresence>
     </Shell>
   );
 }

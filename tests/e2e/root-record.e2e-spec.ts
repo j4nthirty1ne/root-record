@@ -428,4 +428,25 @@ describe('audit', () => {
     expect(statuses).toEqual(expect.arrayContaining(['DENIED:CONSENT_REQUIRED', 'OK:']));
     expect(res.body.every((r: { requestId: string }) => !!r.requestId)).toBe(true);
   });
+
+  it('is a hash chain: every entry links to the one before, and each message shows its X-Road headers', async () => {
+    const chain = await request(GW).get('/exchange/chain').expect(200);
+    expect(chain.body).toMatchObject({ intact: true, brokenAtSeq: null });
+    expect(chain.body.entries).toBeGreaterThan(10);
+    expect(chain.body.headHash).toMatch(/^[0-9a-f]{64}$/);
+
+    const feed = await request(GW).get('/exchange/feed?limit=50').expect(200);
+    const read = feed.body.find((r: { service: string; status: string }) => r.service.endsWith('/getRecord') && r.status === 'OK');
+    expect(read).toBeDefined();
+    expect(read.signed).toBe(true);
+    const detail = await request(GW).get(`/exchange/requests/${read.requestId}`).expect(200);
+    const d = detail.body[0];
+    expect(d.requestHeaders['X-Road-Client']).toMatch(/^CAMBODIA\/GOV\/[A-Z]+\//);
+    expect(d.requestHeaders['X-Road-Service']).toBe('CAMBODIA/GOV/MOI/CIVIL_REGISTRY/getRecord');
+    expect(d.requestHeaders['X-Consent-Token']).toMatch(/^jti=[0-9a-f-]{8}… \(CamDigiKey\)$/);
+    expect(d.chain).toMatchObject({ verified: true });
+    expect(d.chain.hash).toMatch(/^[0-9a-f]{64}$/);
+    // Values never leave the private log: the detail carries field names only.
+    expect(JSON.stringify(d)).not.toContain(S.C.kidc);
+  });
 });

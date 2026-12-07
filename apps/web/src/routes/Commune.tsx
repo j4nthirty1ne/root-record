@@ -9,11 +9,12 @@ import { fullNameEn, fullNameKh, placeText, useFieldLabel } from '../lib/fields'
 import { usePrefs } from '../lib/prefs';
 import { CORRECTION_INPUTS, CORRECTION_TYPES, type CorrectionType } from '../lib/queries';
 import { useRemoteCommand } from '../lib/remote';
+import { spotlight, spotlightWhenReady } from '../lib/spotlight';
 import { useLiveInterval } from '../realtime/ExchangeProvider';
 import { AreaName, VillagePicker } from '../ui/AreaPicker';
 import { Shell } from '../ui/Shell';
 import { KhDate, Kidc } from '../ui/widgets';
-import { Badge, Button, Card, Empty, Field, Input, IssueLine, Notice, Select, Spinner, StatusBadge, cx } from '../ui/ui';
+import { Badge, Button, Card, Empty, Field, Input, IssueLine, Notice, Select, SourceBadge, Spinner, StatusBadge, cx } from '../ui/ui';
 import { toast } from 'sonner';
 
 type Fields = I['DraftFieldsDto'];
@@ -122,12 +123,15 @@ function ParentColumn({
   onChange,
   issues,
   editable,
+  fromRegisterAt,
 }: {
   role: Role;
   value: Parent | null;
   onChange: (p: Parent | null) => void;
   issues: Issue[];
   editable: boolean;
+  /** Filled from the national ID register when the draft was created. */
+  fromRegisterAt?: string;
 }) {
   const { t } = useTranslation();
   const label = useFieldLabel();
@@ -152,28 +156,33 @@ function ParentColumn({
   const setAbroad = (on: boolean) =>
     onChange({ ...value, placeOfBirth: { code: null, village: '', commune: '', district: '', province: '', country: on ? '' : CAMBODIA } });
   return (
-    <div className="space-y-3 rounded-lg border border-slate-200 p-3">
-      <div className="font-bold">{t(`fields.${role}`)}</div>
+    <div className="space-y-3 rounded-lg border border-slate-200 p-3" data-field={role}>
+      <div className="flex flex-wrap items-center gap-2 font-bold">
+        {t(`fields.${role}`)}
+        {fromRegisterAt && value.idNumber && !forField('idNumber').some((i) => i.code.endsWith('_ID_NOT_FOUND')) && (
+          <SourceBadge source="GDI" what={t('commune.fromIdRegister')} service="MOI/CIVIL_REGISTRY/createDraft" at={fromRegisterAt} />
+        )}
+      </div>
       <Field label={label('idNumber')} issues={forField('idNumber')} hint={t('commune.idRefills')} locked={!editable}>
         <Input value={value.idNumber ?? ''} onChange={(e) => set({ idNumber: e.target.value.replace(/\D/g, '').slice(0, 9) || null })} disabled={!editable} className="font-mono" />
       </Field>
       <div className="grid grid-cols-2 gap-2">
-        <Field label={label('lastNameKh')} issues={forField('lastNameKh')} locked={!editable}>
+        <Field label={label('lastNameKh')} issues={forField('lastNameKh')} locked={!editable} name="lastNameKh">
           <Input value={value.lastNameKh} onChange={(e) => set({ lastNameKh: e.target.value })} disabled={!editable} lang="km" />
         </Field>
-        <Field label={label('firstNameKh')} issues={forField('firstNameKh')} locked={!editable}>
+        <Field label={label('firstNameKh')} issues={forField('firstNameKh')} locked={!editable} name="firstNameKh">
           <Input value={value.firstNameKh} onChange={(e) => set({ firstNameKh: e.target.value })} disabled={!editable} lang="km" />
         </Field>
-        <Field label={label('lastNameEn')} issues={forField('lastNameEn')} locked={!editable}>
+        <Field label={label('lastNameEn')} issues={forField('lastNameEn')} locked={!editable} name="lastNameEn">
           <Input value={value.lastNameEn} onChange={(e) => set({ lastNameEn: e.target.value.toUpperCase() })} disabled={!editable} />
         </Field>
-        <Field label={label('firstNameEn')} issues={forField('firstNameEn')} locked={!editable}>
+        <Field label={label('firstNameEn')} issues={forField('firstNameEn')} locked={!editable} name="firstNameEn">
           <Input value={value.firstNameEn} onChange={(e) => set({ firstNameEn: e.target.value.toUpperCase() })} disabled={!editable} />
         </Field>
         <Field label={label('nationality')} issues={forField('nationality')} locked={!editable}>
           <Input value={value.nationality} onChange={(e) => set({ nationality: e.target.value.toUpperCase() })} disabled={!editable} />
         </Field>
-        <Field label={label('dob')} issues={forField('dob')} locked={!editable}>
+        <Field label={label('dob')} issues={forField('dob')} locked={!editable} name="dob">
           <Input type="date" value={value.dob} onChange={(e) => set({ dob: e.target.value })} disabled={!editable} />
         </Field>
       </div>
@@ -279,11 +288,20 @@ function RegistrationEditor({ id, pending, onPendingDone }: { id: string; pendin
     },
   });
 
+  // Presenter: the notice just arrived (or the parents just confirmed) — bring it to the middle of the pane.
+  const status = reg.data?.status;
+  useEffect(() => {
+    if (status === 'CONFIRMED') spotlightWhenReady('[data-testid="registered"]');
+    else if (status === 'DRAFT') spotlightWhenReady('[data-testid="hospital-notice"]');
+  }, [status]);
+
   // Presenter remote edit: type into this form, then press Save — the audience sees the inline rule.
   useEffect(() => {
     if (!pending || pending.regId !== id || !reg.data || !form) return;
     const next = { ...form, ...pending.patch } as Fields;
     setForm(next);
+    const first = Object.keys(pending.patch)[0];
+    if (first) window.setTimeout(() => spotlight(`[data-field="${first}"]`), 50);
     const p = pending;
     onPendingDone();
     save.mutateAsync(diff(next)).then(p.resolve, p.reject);
@@ -311,19 +329,25 @@ function RegistrationEditor({ id, pending, onPendingDone }: { id: string; pendin
         </Notice>
       )}
       {r.status === 'CONFIRMED' && r.kidc && (
+        <div data-testid="registered">
         <Notice tone="success" title={t('commune.confirmed')}>
           <div className="flex flex-wrap items-center gap-3">
+            <SourceBadge source="CamDigiKey" what={t('commune.confirmedVia')} service="MOI/CIVIL_REGISTRY/confirmRegistration" at={r.updatedAt} />
             <Kidc id={r.kidc} className="text-base" />
             <Link to={`/commune/certificate/${r.kidc}`} className="inline-flex items-center gap-1 font-semibold text-accent underline">
               <FileText className="size-4" /> {t('commune.printCertificate')}
             </Link>
           </div>
         </Notice>
+        </div>
       )}
 
       {r.notified && (
-        <div className="rounded-lg border border-teal-200 bg-teal-50 p-3 text-sm text-teal-900">
-          <div className="font-bold">{t('commune.hospitalNotice')}</div>
+        <div className="rounded-lg border border-teal-200 bg-teal-50 p-3 text-sm text-teal-900" data-testid="hospital-notice">
+          <div className="flex flex-wrap items-center gap-2 font-bold">
+            {t('commune.hospitalNotice')}
+            <SourceBadge source="MOH" what={t('commune.fromHospitalNotice')} service="MOI/CIVIL_REGISTRY/createDraft" at={r.createdAt} />
+          </div>
           <div className="mt-1 flex flex-wrap gap-x-4">
             <span>
               {t('fields.gender')}: <b>{t(`common.sex_${r.notified.gender}`)}</b>
@@ -352,7 +376,7 @@ function RegistrationEditor({ id, pending, onPendingDone }: { id: string; pendin
         <Field label={label('firstNameEn')} issues={forField('firstNameEn')} locked={!editable}>
           <Input value={form.firstNameEn} onChange={(e) => set({ firstNameEn: e.target.value.toUpperCase() })} disabled={!editable} />
         </Field>
-        <Field label={label('gender')} issues={forField('gender')} locked={!editable}>
+        <Field label={label('gender')} issues={forField('gender')} locked={!editable} name="gender">
           <Select value={form.gender} onChange={(e) => set({ gender: e.target.value as Fields['gender'] })} disabled={!editable}>
             <option value="M">{t('common.sex_M')}</option>
             <option value="F">{t('common.sex_F')}</option>
@@ -387,7 +411,15 @@ function RegistrationEditor({ id, pending, onPendingDone }: { id: string; pendin
       <h3 className="font-display text-lg font-bold">{t('fields.parents')}</h3>
       <div className="grid gap-4 md:grid-cols-2">
         {(['father', 'mother'] as const).map((role) => (
-          <ParentColumn key={role} role={role} value={form[role]} onChange={(p) => set({ [role]: p } as Partial<Fields>)} issues={issues} editable={editable} />
+          <ParentColumn
+            key={role}
+            role={role}
+            value={form[role]}
+            onChange={(p) => set({ [role]: p } as Partial<Fields>)}
+            issues={issues}
+            editable={editable}
+            fromRegisterAt={r.notified ? r.createdAt : undefined}
+          />
         ))}
       </div>
 
@@ -545,6 +577,10 @@ function CorrectionsTab({ initialRecord, pending, onPendingDone }: { initialReco
   const [reason, setReason] = useState('');
   const [clerk, setClerk] = useState('CLERK-01');
   const [outcome, setOutcome] = useState<{ kind: 'preview' | 'applied'; result: CorrectionResult } | { kind: 'error'; error: ApiError } | null>(null);
+  // Presenter: bring the result (diff, or the court-order refusal) into view.
+  useEffect(() => {
+    if (outcome) spotlightWhenReady('[data-testid="correction-outcome"] > :first-child', 2000);
+  }, [outcome]);
 
   useEffect(() => {
     if (initialRecord) setRecordId(initialRecord);
@@ -724,9 +760,9 @@ function CorrectionsTab({ initialRecord, pending, onPendingDone }: { initialReco
         </div>
       </Card>
 
-      <div className="space-y-4">
+      <div className="space-y-4" data-testid="correction-outcome">
         {outcome?.kind === 'error' && outcome.error.code === 'COURT_ORDER_REQUIRED' && (
-          <div className="rounded-xl border-4 border-red-500 bg-red-50 p-5 text-red-900" role="alert">
+          <div className="rounded-xl border-4 border-red-500 bg-red-50 p-5 text-red-900" role="alert" data-testid="court-order">
             <div className="flex items-center gap-3">
               <Gavel className="size-10 shrink-0 text-red-600" />
               <div>
@@ -802,6 +838,26 @@ export default function Commune() {
     return new Promise((resolve, reject) => setPendingCorrection({ ...p, resolve, reject }));
   });
 
+  // Notices arriving while this screen is open: toast + pulse the inbox tab.
+  const interval = useLiveInterval();
+  const inbox = useQuery({ queryKey: ['live', 'moi-inbox'], queryFn: () => call(inst.GET('/moi/registrations')), refetchInterval: interval });
+  const knownIds = useRef<Set<string> | null>(null);
+  const [pulse, setPulse] = useState(0);
+  useEffect(() => {
+    if (!inbox.data) return;
+    const ids = new Set(inbox.data.map((r) => r.registrationId));
+    if (knownIds.current) {
+      const fresh = inbox.data.filter((r) => !knownIds.current!.has(r.registrationId));
+      if (fresh.length) {
+        const r = fresh[0]!;
+        toast.info(t('commune.newNotice', { name: `${fullNameKh(r.fields)} · ${fullNameEn(r.fields)}` }));
+        setPulse((p) => p + 1);
+      }
+    }
+    knownIds.current = ids;
+  }, [inbox.data, t]);
+  const waiting = tab === 'inbox' && !regId && inbox.data?.length === 0;
+
   const tabs = useMemo(
     () => [
       { key: 'inbox', icon: Inbox, label: t('commune.inbox') },
@@ -816,15 +872,28 @@ export default function Commune() {
       <nav className="mb-4 flex gap-1 rounded-xl bg-white p-1 shadow-sm">
         {tabs.map(({ key, icon: Icon, label }) => (
           <button
-            key={key}
+            key={key === 'inbox' ? `inbox-${pulse}` : key}
             onClick={() => go({ tab: key })}
-            className={cx('flex flex-1 items-center justify-center gap-2 rounded-lg px-3 py-2 font-semibold', tab === key ? 'bg-accent text-accent-ink' : 'text-slate-600 hover:bg-slate-100')}
+            data-testid={`tab-${key}`}
+            className={cx(
+              'flex flex-1 items-center justify-center gap-2 rounded-lg px-3 py-2 font-semibold',
+              tab === key ? 'bg-accent text-accent-ink' : 'text-slate-600 hover:bg-slate-100',
+              key === 'inbox' && pulse > 0 && 'rr-pulse',
+            )}
           >
             <Icon className="size-4" /> {label}
           </button>
         ))}
       </nav>
-      {tab === 'inbox' && (
+      {waiting && (
+        <Card>
+          <div className="flex items-center justify-center gap-3 py-10 text-lg text-slate-600" data-testid="waiting-notice" role="status">
+            <span className="rr-breathe inline-block size-3 rounded-full bg-accent" aria-hidden />
+            {t('commune.waitingNotice')}
+          </div>
+        </Card>
+      )}
+      {tab === 'inbox' && !waiting && (
         <div className="grid gap-4 lg:grid-cols-[320px_1fr]">
           <Card title={t('commune.inbox')}>
             <InboxList selected={regId} onSelect={(id) => go({ reg: id })} />

@@ -131,6 +131,7 @@ export class OutboxWorker implements OnApplicationBootstrap, OnModuleDestroy {
         kind: 'EVENT_DELIVERY' as const,
         providerMember: d.subscription.memberCode,
         feedClientMember: 'GATEWAY',
+        requestSignature: signature,
       };
       try {
         const res = await fetch(url, {

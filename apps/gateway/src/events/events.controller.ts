@@ -1,10 +1,11 @@
 import { Body, Controller, Headers, HttpCode, Post, Res } from '@nestjs/common';
 import { ApiHeader, ApiOperation, ApiProperty, ApiTags } from '@nestjs/swagger';
-import { ErrorCode, EventType, MemberCode } from '@rr/shared';
+import { ErrorCode, EventType, H, MemberCode } from '@rr/shared';
 import type { Response } from 'express';
 import { IsEnum, IsObject, IsOptional } from 'class-validator';
 import { randomUUID } from 'node:crypto';
 import { AuditService } from '../audit/audit.service';
+import { bodyFieldPaths } from '../audit/hash-chain';
 import { GatewayError } from '../common/gateway-error';
 import { IsKidc, KIDC_DESCRIPTION, KIDC_EXAMPLE } from '../common/is-kidc';
 import { PrismaService } from '../prisma.service';
@@ -72,21 +73,25 @@ export class EventsController {
           payload: dto.data as object,
         },
       });
+      out = this.proxy.respond(202, { eventId: event.id, requestId }, requestId);
       await this.audit.write({
         requestId,
         client,
         service: `EVENT ${dto.eventType} (publish)`,
         subjectRootRecordId: dto.subjectRootRecordId,
         fieldsReturned: [],
+        fieldsSent: bodyFieldPaths(dto.data),
         status: 'ACCEPTED',
         httpStatus: 202,
         kind: 'EVENT_PUBLISH',
         providerMember: 'GATEWAY',
         detail: dto.eventType === EventType.CorrectionRejected ? 'COURT_ORDER_REQUIRED' : null,
+        responseTimestamp: out.headers[H.timestamp] ?? null,
+        responseSignature: out.headers[H.responseSignature] ?? null,
       });
-      out = this.proxy.respond(202, { eventId: event.id, requestId }, requestId);
     } catch (err) {
       const e = err instanceof GatewayError ? err : new GatewayError(500, ErrorCode.UPSTREAM_UNREACHABLE, String(err), 'ERROR');
+      out = this.proxy.respond(e.status, { error: e.code, message: e.message, requestId }, requestId);
       await this.audit.write({
         requestId,
         client,
@@ -97,8 +102,9 @@ export class EventsController {
         detail: e.code,
         kind: 'EVENT_PUBLISH',
         providerMember: 'GATEWAY',
+        responseTimestamp: out.headers[H.timestamp] ?? null,
+        responseSignature: out.headers[H.responseSignature] ?? null,
       });
-      out = this.proxy.respond(e.status, { error: e.code, message: e.message, requestId }, requestId);
     }
     res.status(out.status).set(out.headers).send(out.body);
   }

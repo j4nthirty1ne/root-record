@@ -31,6 +31,8 @@ function fromDb(r: Record<string, unknown>): FeedRow {
     subjectMasked: (r.subject_masked as string | null) ?? null,
     fieldsReturned: (r.fields_returned as string[]) ?? [],
     fieldsStripped: (r.fields_stripped as string[]) ?? [],
+    fieldsSent: (r.fields_sent as string[]) ?? [],
+    signed: Boolean(r.signed),
     consentIdShort: (r.consent_id_short as string | null) ?? null,
     purpose: (r.purpose as string | null) ?? null,
     status: String(r.status),

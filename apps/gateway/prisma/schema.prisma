@@ -95,6 +95,14 @@ model AuditLog {
   fieldsStripped      String[] @map("fields_stripped")
   responseTimestamp   String?  @map("response_timestamp")
   responseSignature   String?  @map("response_signature")
+  /// Gateway signature on the message it forwarded to the provider or delivered to a subscriber (X-Gateway-Signature).
+  requestSignature    String?  @map("request_signature")
+  /// Field paths in the body the client sent (names only — values are never logged).
+  fieldsSent          String[] @default([]) @map("fields_sent")
+  /// Tamper-evident hash chain: entries in write order; hash = sha256(prevHash + this entry).
+  seq                 Int      @unique @default(autoincrement())
+  prevHash            String?  @map("prev_hash")
+  hash                String?
   createdAt           DateTime @default(now()) @map("created_at")
 
   @@index([subjectRootRecordId, createdAt])
@@ -178,6 +186,10 @@ model ExchangeFeed {
   subjectMasked  String?  @map("subject_masked")
   fieldsReturned String[] @map("fields_returned")
   fieldsStripped String[] @map("fields_stripped")
+  /// Field paths in the body the client sent (names only).
+  fieldsSent     String[] @default([]) @map("fields_sent")
+  /// The gateway signed this message (its response, or the request it forwarded / delivered).
+  signed         Boolean  @default(false)
   consentIdShort String?  @map("consent_id_short")
   purpose        String?
   status         String

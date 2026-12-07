@@ -496,6 +496,12 @@ async function main(): Promise<void> {
   check('MOEYS never received placeOfBirth / lunarDob / residence / parent ID numbers or DOBs', !moeysGot.some((f) => forbidden.some((x) => pathCovers(f, x) || pathCovers(x, f))), moeysGot);
   check('PASSPORT received nothing (only under-age request was refused)', !received.has('PASSPORT'));
 
+  // ══ Tamper-evident audit log ════════════════════════════════════════════
+  section('Audit hash chain — each entry hashes the one before it');
+  const chain = (await http<Any>('GET', `${GW}/exchange/chain`)).body;
+  info('chain', `${chain.entries} entries, head #${chain.headSeq} ${String(chain.headHash).slice(0, 16)}…`);
+  check(`audit log is an intact hash chain (${chain.entries} entries)`, chain.intact === true && chain.entries >= all.length, chain);
+
   // ══ Summary ═════════════════════════════════════════════════════════════
   section('Summary');
   console.log(`     ${passed} checks passed, ${failures.length} failed`);

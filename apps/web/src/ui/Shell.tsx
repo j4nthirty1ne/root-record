@@ -61,6 +61,7 @@ export function Shell({
   dark,
   projector,
   bare,
+  fill,
 }: {
   inst: Institution;
   title?: ReactNode;
@@ -69,6 +70,8 @@ export function Shell({
   dark?: boolean;
   projector?: boolean;
   bare?: boolean;
+  /** Exactly one viewport high, no page scroll (the presenter). */
+  fill?: boolean;
 }) {
   const { t } = useTranslation();
   const { refreshAll } = useExchange();
@@ -76,8 +79,9 @@ export function Shell({
   const Icon = theme.icon;
   const style = { '--accent': theme.accent, '--accent-soft': theme.soft, '--accent-ink': dark ? '#0b1120' : '#ffffff' } as CSSProperties;
   return (
-    <div style={style} className={cx('flex min-h-screen flex-col', dark ? 'dark-surface' : 'bg-slate-50', projector && 'projector')}>
-      {!bare && (
+    <div style={style} className={cx('flex flex-col', fill ? 'h-dvh overflow-hidden' : 'min-h-screen', dark ? 'dark-surface' : 'bg-slate-50', projector && 'projector')}>
+      {/* Inside the presenter's panes the presenter draws the coloured header (it is the screen picker). */}
+      {!bare && !IS_EMBEDDED && (
         <header className={cx('no-print border-b', dark ? 'border-white/10 bg-[#0b1120]' : 'border-transparent bg-accent text-accent-ink')}>
           <div className={cx('mx-auto flex items-center gap-3 px-4 py-2.5', wide ? 'max-w-none' : 'max-w-6xl')}>
             {/* Mock emblem: a generic icon in a circle — no real government logos or seals. */}
@@ -101,9 +105,10 @@ export function Shell({
           </div>
         </header>
       )}
-      <main className={cx('mx-auto w-full flex-1 px-4 py-4', wide ? 'max-w-none' : 'max-w-6xl')}>{children}</main>
-      <footer className={cx('no-print py-2 text-center text-xs', dark ? 'text-slate-500' : 'text-slate-500')}>{t('common.prototype')}</footer>
-      <Toaster richColors position={IS_EMBEDDED ? 'bottom-center' : projector ? 'bottom-right' : 'top-right'} toastOptions={{ style: { fontFamily: 'var(--font-sans)', fontSize: projector ? 17 : 15 } }} />
+      <main className={cx('mx-auto w-full flex-1', fill ? 'flex min-h-0 flex-col px-2 pt-2' : IS_EMBEDDED ? 'px-3 py-3' : 'px-4 py-4', wide ? 'max-w-none' : 'max-w-6xl')}>{children}</main>
+      {/* Shown once: the presenter has its own, so its panes leave it out. */}
+      {!IS_EMBEDDED && <footer className={cx('no-print text-center text-xs text-slate-500', fill ? 'py-1' : 'py-2')}>{t('common.prototype')}</footer>}
+      <Toaster richColors position={IS_EMBEDDED ? 'bottom-center' : fill ? 'top-center' : projector ? 'bottom-right' : 'top-right'} toastOptions={{ style: { fontFamily: 'var(--font-sans)', fontSize: projector ? 17 : 15 } }} />
     </div>
   );
 }

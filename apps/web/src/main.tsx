@@ -4,7 +4,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { StrictMode, Suspense, lazy } from 'react';
 import { createRoot } from 'react-dom/client';
 import { RouterProvider, createBrowserRouter } from 'react-router';
+import { IS_EMBEDDED } from './lib/env';
 import { PrefsProvider } from './lib/prefs';
+import { listenRemote } from './lib/remote';
+import { initZoom } from './lib/zoom';
 import { ExchangeProvider } from './realtime/ExchangeProvider';
 import Home from './routes/Home';
 
@@ -40,6 +43,14 @@ const router = createBrowserRouter([
   { path: '/exchange', element: page(<Exchange />) },
   { path: '*', element: <Home /> },
 ]);
+
+initZoom();
+// Presenter: move this pane to another URL of the same screen without reloading it (keeps toasts and scroll).
+if (IS_EMBEDDED) {
+  listenRemote<{ url: string }>('pane.navigate', async ({ url }) => {
+    await router.navigate(url, { replace: true });
+  });
+}
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

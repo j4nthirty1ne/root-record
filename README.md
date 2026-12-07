@@ -114,7 +114,7 @@ writes `apps/web/src/api/{gateway,institutions}.d.ts` — no hand-written fetch 
 
 | Route | Screen | Accent |
 |---|---|---|
-| `/presenter` | Scenario stepper A–F (→ / PageDown / Space = next step; *Short (3 min)* skips optional steps), split view of any two screens in iframes, **Reset demo**, “15 years later” transition | violet |
+| `/presenter` | Scenario stepper A–F (→ / PageDown / Space = next step; *Short (3 min)* skips optional steps) next to two screens in iframes, with the **CamDX lane** between them: every message animates sender → security server → CamDX → security server → receiver with chips (✓ signed, consent, fields n/total, service); click one for its X-Road headers, minimised payload and hash-chain entry. The coloured pane headers pick the screen; ⚙ holds the options, language, numerals, zoom (100/115/125 %) and a 2-second hold-to-reset. “15 years later” transition | neutral bar |
 | `/hospital` | MoH birth notification: family / given name in Khmer and Latin, gender, parent ID lookup via CamDX, presets A/B | teal |
 | `/commune` | MoI registrar: live inbox, pre-filled form (child, father \| mother side by side) with inline rule messages, admin-area drop-downs, send to parents, records, A4 certificate copy in the layout of the official form (`/commune/certificate/:id`), corrections with preview diff + court-order panel | indigo |
 | `/citizen` | CamDigiKey phone (390 px frame): demo login picker (`?as=U-…`), birth confirmations, consent requests (who / purpose / exact fields / validity; “Only X can approve now” for 15+), family QR, “who used my data” | dark blue |
@@ -135,8 +135,9 @@ policy — `audit_log`, `outbox_event` and `delivery` stay private because the a
 `BroadcastChannel` command bus; if no pane acknowledges within 6 s the presenter calls the API directly instead.
 
 **Rehearsal.** `pnpm rehearse` (Playwright, with `pnpm start:all` running) drives `/presenter` through A–F, asserts that
-the right panes and `/exchange` update, blocks the live stream to prove the polling fallback, walks the 3-minute path
-with the keyboard only, and saves timings + screenshots to `docs/rehearsal/`.
+the right panes, the CamDX lane and `/exchange` update (A1 puts a signed packet with its consent chip on the lane; F1’s
+refusal shows in red), opens a packet’s headers and hash-chain entry, blocks the live stream to prove the polling
+fallback, walks the 3-minute path with the keyboard only, and saves timings + screenshots to `docs/rehearsal/`.
 
 Deploy target is Vercel (`apps/web/vercel.json`, env in `apps/web/.env.example`) — but for the pitch run everything locally.
 
@@ -181,7 +182,8 @@ tests/e2e/             cross-app HTTP tests
 | `POST /r1/CAMBODIA/GOV/CAMDX-20201222/CAMDIGIKEY_KYC/{info-v2.1 \| info-face-v2.1 \| ocr-idcard-v2.1}` | MOH, MOI, GDI | no | **mirrors the real CamDigiKey KYC API** (see below) |
 | `POST /events` | MOI, CAMDIGIKEY | — | `record.created`, `record.corrected`, `registration.awaiting_parent`, `correction.rejected` (MOI); `consent.decided` (CamDigiKey, delivered only to the requester) |
 | `GET /audit?subject=` · `GET /registry` · `GET /health` | — | — | family view, ACL matrix |
-| `GET /exchange/feed` · `/exchange/stats` · `/exchange/requests/:id` · `/exchange/stream` (SSE) | — | — | masked live dashboard data; drill-down shows signed headers + stripped fields |
+| `GET /exchange/feed` · `/exchange/stats` · `/exchange/requests/:id` · `/exchange/stream` (SSE) | — | — | masked live dashboard data; drill-down shows the X-Road request headers, signed response headers, field names sent / released / stripped, and the entry’s place in the hash chain |
+| `GET /exchange/chain` | — | — | re-computes the audit hash chain: `{ entries, intact, brokenAtSeq, headSeq, headHash }` |
 | `POST /admin/reset` (both apps) | — | — | demo only, requires `DEMO_ADMIN=true` |
 
 ### ACL matrix (getRecord) — field-level minimisation
@@ -189,6 +191,13 @@ tests/e2e/             cross-app HTTP tests
 ACL and consent entries are top-level fields or **dotted paths into a parent** (`mother.lastNameKh`). The gateway
 releases ACL ∩ consent down to that level, so asking for `mother` gives a school only the parent paths its ACL allows.
 The audit log records returned and stripped paths (e.g. returned `mother.lastNameKh`, stripped `mother.idNumber`).
+
+**Tamper-evident audit log.** Every audit row is chained in write order: `hash = sha256(prevHash + "\n" + canonical entry)`,
+starting from 64 zeros. Writes are serialised with a Postgres advisory lock, so concurrent requests can’t fork the chain.
+Editing, deleting or reordering any past row breaks every hash after it; `GET /exchange/chain` re-checks the whole log and
+each message drill-down re-checks its own link. The log also keeps the gateway’s signature on the request it forwarded
+(`X-Gateway-Signature`) and the **names** of the fields the client sent, never their values (migration
+`gateway/0003_audit_hash_chain`; rows written before it are skipped by the check).
 
 | Field | MOEYS | GDI | PASSPORT |
 |---|:-:|:-:|:-:|

@@ -69,11 +69,11 @@ test('rehearse the full demo through /presenter', async ({ page, context, reques
   await expect(exchange.getByText('Live').first()).toBeVisible({ timeout: 10_000 });
 
   await page.goto('/presenter');
-  await expect(page.getByText('Presenter').first()).toBeVisible();
+  await expect(page.getByTestId('presenter-bar')).toBeVisible();
   page.on('dialog', (d) => void d.accept());
 
   for (const p of PLAN) {
-    await page.getByRole('button', { name: p.scenario, exact: true }).first().click();
+    await page.getByTestId(`scenario-${p.scenario}`).click();
     const li = page.locator(`li[data-step="${p.step}"]`);
     const rowsBefore = await exchange.locator('tbody tr').count();
     const t0 = Date.now();
@@ -81,7 +81,7 @@ test('rehearse the full demo through /presenter', async ({ page, context, reques
     await expect(li).toHaveAttribute('data-status', /done|failed/, { timeout: 60_000 });
     const stepMs = Date.now() - t0;
     const status = await li.getAttribute('data-status');
-    const message = (await li.locator('div.font-semibold.text-sm, .mt-1.text-sm').last().textContent().catch(() => '')) ?? '';
+    const message = (await li.getByTestId('step-message').textContent().catch(() => '')) ?? '';
     if (status === 'failed') findings.push(`BROKEN ${p.step}: step failed — ${message}`);
 
     const checks: string[] = [];
@@ -101,6 +101,17 @@ test('rehearse the full demo through /presenter', async ({ page, context, reques
         const where = 'exchange' in c ? 'exchange' : `pane ${c.pane}`;
         findings.push(`BROKEN ${p.step}: ${where} never showed "${String('exchange' in c ? c.exchange : c.text)}"`);
         checks.push(`✘ ${where} ${String('exchange' in c ? c.exchange : c.text)}`);
+      }
+    }
+    // The CamDX lane between the panes is the main view: the step's messages must land there too.
+    if (p.step === 'F1') {
+      const refused = page.getByTestId('lane-packet').filter({ hasText: 'COURT_ORDER_REQUIRED' }).first();
+      try {
+        await expect(refused).toBeVisible({ timeout: 8_000 });
+        await expect(refused).toHaveAttribute('data-status', 'rejected');
+        checks.push('lane ✓ refused packet (red)');
+      } catch {
+        findings.push('BROKEN F1: lane never showed the refused correction in red');
       }
     }
     const newRows = (await exchange.locator('tbody tr').count()) - rowsBefore;
@@ -140,6 +151,46 @@ test('rehearse the full demo through /presenter', async ({ page, context, reques
   writeFileSync(path.join(OUT, 'rehearsal-log.txt'), [...log, '', 'FINDINGS:', ...(findings.length ? findings : ['none'])].join('\n'));
   console.log('\nFINDINGS:\n' + (findings.join('\n') || 'none'));
   expect(findings.filter((f) => f.startsWith('BROKEN'))).toEqual([]);
+});
+
+test('CamDX lane: A1 puts a packet with a consent chip on the lane; it opens with headers and its hash-chain entry', async ({ page, context, request }) => {
+  await request.post(`${GW}/admin/reset`);
+  await request.post(`${INST}/admin/reset`);
+  await context.addInitScript(() => {
+    localStorage.setItem('rr:prefs', JSON.stringify({ lang: 'en', khmerNumerals: false, showLunar: true }));
+    sessionStorage.removeItem('rr:presenter');
+  });
+  await page.goto('/presenter');
+  const lane = page.getByTestId('exchange-lane');
+  await expect(lane).toBeVisible();
+  await expect(lane.getByText('Waiting for messages…')).toBeVisible();
+
+  const li = page.locator('li[data-step="A1"]');
+  await li.getByRole('button', { name: 'Run A1' }).click();
+  await expect(li).toHaveAttribute('data-status', 'done', { timeout: 60_000 });
+
+  // The birth notice MOH → MOI: signed, with its consent chip and the service name.
+  const packet = lane.getByTestId('lane-packet').filter({ hasText: 'createDraft' }).first();
+  await expect(packet).toBeVisible({ timeout: 10_000 });
+  await expect(packet).toHaveAttribute('data-status', 'ok');
+  await expect(packet.getByTestId('chip-consent')).toBeVisible();
+  await expect(packet.getByTestId('chip-signed')).toHaveText('✓ signed');
+  await expect(packet.getByTestId('chip-service')).toHaveText('moi-civil-registry/createDraft');
+  await expect(packet.getByText('MOH')).toBeVisible();
+
+  // Click → drawer: X-Road headers, minimised payload, hash-chain entry.
+  mkdirSync(OUT, { recursive: true });
+  await page.screenshot({ path: path.join(OUT, 'lane-A1.png') });
+  await packet.click();
+  const drawer = page.getByTestId('message-drawer');
+  await expect(drawer.getByText(/X-Road-Client: CAMBODIA\/GOV\/MOH\//)).toBeVisible();
+  await expect(drawer.getByTestId('payload-shape')).toBeVisible();
+  await expect(drawer.getByTestId('chain-entry')).toContainText('Unchanged and linked');
+  await expect(drawer.getByTestId('chain-status')).toContainText('intact');
+  await page.waitForTimeout(400); // let the drawer finish sliding in
+  await page.screenshot({ path: path.join(OUT, 'lane-A1-message.png') });
+  await page.keyboard.press('Escape');
+  await expect(drawer).toBeHidden();
 });
 
 test('backup plan: realtime stream down → polling, manual refresh, paste instead of camera', async ({ page, context, request }) => {

@@ -1,4 +1,5 @@
 import { CONSENT_TTL_SECONDS, ConsentClaims, RecordField, generateEd25519KeyPair, signJwt } from '@rr/shared';
+import { GENESIS_HASH, bodyFieldPaths, chainHash, verifyChain, type ChainRow, type ChainedEntry } from './audit/hash-chain';
 import { effectiveFields, filterBody } from './common/field-filter';
 import { verifyConsentToken } from './consent/consent-verifier';
 
@@ -60,5 +61,72 @@ describe('consent verification', () => {
     });
     expect(verifyConsentToken(token, keys.publicKey, expected, now + CONSENT_TTL_SECONDS + 1)).toEqual({ ok: false, reason: 'EXPIRED' });
     expect(verifyConsentToken(token, generateEd25519KeyPair().publicKey, expected)).toEqual({ ok: false, reason: 'BAD_SIGNATURE' });
+  });
+});
+
+describe('audit hash chain', () => {
+  const entry = (n: number): ChainedEntry => ({
+    requestId: `r${n}`,
+    client: 'CAMBODIA/GOV/MOEYS/SIS',
+    service: 'MOI/CIVIL_REGISTRY/getRecord',
+    subjectRootRecordId: '1760895687',
+    fieldsReturned: ['kidc', 'lastNameKh'],
+    fieldsRequested: ['lastNameKh'],
+    fieldsStripped: ['mother.idNumber'],
+    fieldsSent: [],
+    consentId: 'c1',
+    purpose: 'SCHOOL_ENROLLMENT',
+    status: 'OK',
+    httpStatus: 200,
+    detail: null,
+    kind: 'REQUEST',
+    providerMember: 'MOI',
+    responseTimestamp: '2026-12-07T03:00:00.000Z',
+    responseSignature: 'sig',
+    requestSignature: 'fwd',
+    createdAt: new Date(Date.UTC(2026, 11, 7, 3, 0, n)),
+  });
+  const build = (n: number): ChainRow[] => {
+    const rows: ChainRow[] = [];
+    let prev = GENESIS_HASH;
+    for (let i = 1; i <= n; i++) {
+      const e = entry(i);
+      const hash = chainHash(prev, e);
+      rows.push({ ...e, seq: i, prevHash: prev, hash });
+      prev = hash;
+    }
+    return rows;
+  };
+
+  it('links every entry to the one before it', () => {
+    const rows = build(3);
+    expect(rows[1]!.prevHash).toBe(rows[0]!.hash);
+    expect(verifyChain(rows)).toEqual({ entries: 3, intact: true, brokenAtSeq: null, headSeq: 3, headHash: rows[2]!.hash });
+  });
+
+  it('detects an edited, removed or re-ordered entry', () => {
+    const edited = build(3);
+    edited[1] = { ...edited[1]!, fieldsReturned: ['kidc', 'lastNameKh', 'mother.idNumber'] };
+    expect(verifyChain(edited)).toMatchObject({ intact: false, brokenAtSeq: 2 });
+    const removed = build(3).filter((r) => r.seq !== 2);
+    expect(verifyChain(removed)).toMatchObject({ intact: false, brokenAtSeq: 3 });
+    const swapped = build(3);
+    expect(verifyChain([swapped[1]!, swapped[0]!, swapped[2]!])).toMatchObject({ intact: false, brokenAtSeq: 2 });
+  });
+
+  it('skips entries written before the chain existed', () => {
+    const legacy: ChainRow = { ...entry(0), seq: 0, prevHash: null, hash: null };
+    expect(verifyChain([legacy, ...build(2)])).toMatchObject({ entries: 2, intact: true });
+  });
+
+  it('lists the field names of a body, never its values', () => {
+    expect(bodyFieldPaths({ notificationId: 'n1', gender: 'M', parentsResidence: { communeCode: '120101', villageCode: '12010103' }, fatherIdNumber: null })).toEqual([
+      'notificationId',
+      'gender',
+      'parentsResidence.communeCode',
+      'parentsResidence.villageCode',
+      'fatherIdNumber',
+    ]);
+    expect(bodyFieldPaths('x')).toEqual([]);
   });
 });

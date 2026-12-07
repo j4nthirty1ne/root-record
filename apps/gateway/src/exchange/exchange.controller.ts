@@ -16,6 +16,8 @@ export class FeedRowDto {
   @ApiProperty({ type: String, nullable: true, example: '1••••••687' }) subjectMasked!: string | null;
   @ApiProperty({ type: [String] }) fieldsReturned!: string[];
   @ApiProperty({ type: [String] }) fieldsStripped!: string[];
+  @ApiProperty({ type: [String], description: 'Field names in the body the client sent (never values)' }) fieldsSent!: string[];
+  @ApiProperty({ description: 'The gateway signed this message (its response, or the request it forwarded / delivered)' }) signed!: boolean;
   @ApiProperty({ type: String, nullable: true }) consentIdShort!: string | null;
   @ApiProperty({ type: String, nullable: true }) purpose!: string | null;
   @ApiProperty({ example: 'OK' }) status!: string;
@@ -41,6 +43,21 @@ class SignedHeadersDto {
   @ApiProperty({ name: 'X-Road-Signature' }) 'X-Road-Signature'!: string;
 }
 
+export class ChainEntryDto {
+  @ApiProperty({ description: 'Position in the audit hash chain' }) seq!: number;
+  @ApiProperty({ description: 'Hash of the entry before (64 zeros for the first)' }) prevHash!: string;
+  @ApiProperty({ description: 'sha256(prevHash + this entry)' }) hash!: string;
+  @ApiProperty({ description: 'Re-computed now: this entry is unchanged and linked to the one before it' }) verified!: boolean;
+}
+
+export class ChainCheckDto {
+  @ApiProperty() entries!: number;
+  @ApiProperty() intact!: boolean;
+  @ApiProperty({ type: Number, nullable: true }) brokenAtSeq!: number | null;
+  @ApiProperty({ type: Number, nullable: true }) headSeq!: number | null;
+  @ApiProperty({ type: String, nullable: true }) headHash!: string | null;
+}
+
 export class RequestDetailDto {
   @ApiProperty() requestId!: string;
   @ApiProperty() createdAt!: string;
@@ -57,7 +74,15 @@ export class RequestDetailDto {
   @ApiProperty({ type: [String] }) fieldsRequested!: string[];
   @ApiProperty({ type: [String] }) fieldsReturned!: string[];
   @ApiProperty({ type: [String] }) fieldsStripped!: string[];
+  @ApiProperty({ type: [String] }) fieldsSent!: string[];
+  @ApiProperty({
+    type: 'object',
+    additionalProperties: { type: 'string' },
+    description: 'The message as it crossed CamDX: X-Road-Client, X-Road-Service, X-Road-Request-Id, X-Consent-Token (id only), X-Gateway-Signature',
+  })
+  requestHeaders!: Record<string, string>;
   @ApiProperty({ type: SignedHeadersDto, nullable: true }) responseHeaders!: SignedHeadersDto | null;
+  @ApiProperty({ type: ChainEntryDto, nullable: true }) chain!: ChainEntryDto | null;
 }
 
 class FeedQuery {
@@ -95,6 +120,13 @@ export class ExchangeController {
     const rows = await this.audit.detail(requestId);
     if (rows.length === 0) throw new NotFoundException({ error: 'NOT_FOUND', message: 'Unknown request id' });
     return rows;
+  }
+
+  @Get('chain')
+  @ApiOperation({ summary: 'Re-compute the audit hash chain (tamper evidence)' })
+  @ApiOkResponse({ type: ChainCheckDto })
+  chain() {
+    return this.audit.verifyChain();
   }
 
   /** SSE fallback for Supabase Realtime: same masked rows, plus a heartbeat every 15 s. */

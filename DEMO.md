@@ -17,14 +17,14 @@ Screenshots are in [docs/rehearsal/](docs/rehearsal/).
 |---|---|---|
 | 1 | Start Docker Desktop, then `pnpm db:up` | `docker ps` shows `root-record-db` |
 | 2 | `pnpm start:all` (gateway :4000, institutions :4100, web :5173) | three `[gateway] / [institutions] / [web]` log prefixes, no errors |
-| 3 | Open **http://127.0.0.1:5173/presenter** in Chrome, full screen (F11) | the header pill says **ផ្សាយផ្ទាល់ / Live** (green) |
+| 3 | Open **http://127.0.0.1:5173/presenter** in Chrome, full screen (F11) | the dark top bar says **● ផ្សាយផ្ទាល់ / Live** (green); the CamDX lane sits between the two screens |
 | 4 | Optional second screen: **http://127.0.0.1:5173/exchange**, full screen | counters visible |
-| 5 | Press **Reset demo** (red, top right) on the day itself | toast "Demo reset". Teen D must turn 15 *today*, and the reset re-seeds relative to today |
-| 6 | Leave **Short (3 min)** ✓ and **Auto-switch screens** ✓ ticked | optional steps are greyed out |
-| 7 | Language: Khmer by default. **EN** / **123** / **ចន្ទគតិ** in the header switch language, numerals and lunar date for all panes at once | — |
+| 5 | **⚙** (top right) → **press and hold** the red reset button for 2 s (the ring fills) on the day itself | toast "Demo reset". Teen D must turn 15 *today*, and the reset re-seeds relative to today. A single click never resets |
+| 6 | In **⚙**, leave **Short (3 min)** ✓ and **Auto-switch screens** ✓ ticked | optional steps are greyed out |
+| 7 | Language: Khmer by default. **⚙** switches language, numerals and lunar dates for all panes at once, and **text size 100 / 115 / 125 %** for the projector (remembered on this laptop) | at 1366×768 keep 100 % |
 | 8 | Silence notifications; disable sleep / screen saver | — |
 
-> Do not run any steps after the reset: the story starts from the seeded state. If you do a warm-up run, press **Reset demo** again.
+> Do not run any steps after the reset: the story starts from the seeded state. If you do a warm-up run, reset again (⚙, hold 2 s).
 
 ---
 
@@ -62,7 +62,7 @@ L = left pane, R = right pane. They switch automatically when you press →.
 - **E3:** the ID office is updated too.
 
 Good things to show live:
-- **Click any row on /exchange.** It shows the **signed response headers** and the fields **stripped by minimisation**, e.g. the school read: 4 fields struck through.
+- **Click any packet in the CamDX lane** (or any row on /exchange). It shows the X-Road headers, the **signed response headers**, the minimised payload (field names only) with the fields **stripped by minimisation** struck through (e.g. the school read), and the message’s **hash-chain entry** (✓ unchanged and linked; whole chain intact).
 - **On a parent’s phone, open “Who used my data”** to see the child’s audit trail.
 - **Commune → Root records → Birth certificate → Print** produces the A4 certificate copy (official form layout).
 
@@ -74,19 +74,19 @@ Good things to show live:
 |---|---|---|
 | **Wi-Fi down / no internet** | nothing | Nothing to do. Everything runs on `127.0.0.1`, fonts are bundled, and Supabase is not used. **Don’t use a Vercel URL** for the pitch. |
 | **Realtime / SSE drops** (e.g. a venue proxy kills long connections) | Header pill turns amber, **Polling** | Keep talking. Screens refresh by themselves every 3–4 s (rehearsed: ≈ 3 s). To make one update instantly, press **↻** in that pane’s header. |
-| **A pane looks stale or blank** | old content | **↻** in the pane header, or pick the same screen again in the pane’s drop-down (reloads it). |
-| **A step shows a red ✕** | red message in the step | Press the step again. Scenarios **C–F only need the seed data**. If anything is confused, **Reset demo** and start at the scenario’s first step (A2–A4 need A1, and B2 onward need B1). |
+| **A pane looks stale or blank** | old content | **↻** in the pane header, or click the coloured pane header and pick another screen. |
+| **A step shows a red ✕** | red message in the step | Press the step again. Scenarios **C–F only need the seed data**. If anything is confused, reset (⚙, hold 2 s) and start at the scenario’s first step (A2–A4 need A1, and B2 onward need B1). |
 | **A remote-controlled step doesn’t act in the pane** (A1, B1–B3, E2, F1 type into the hospital or commune pane) | pane didn’t change | Nothing to do. After 6 s the presenter does the same thing through the API and the pane updates live. |
 | **Camera doesn’t work** | — | All QR inputs **default to paste**: the 📷 button is optional. Paste a KIDC (cheat sheet below) into School / ID office, or the verify code into /verify. The code is in the `/verify?code=…` link under the certificate. |
-| **Backend crashed** | toasts “Cannot reach the server” | In the terminal: `Ctrl+C`, then `pnpm start:all` (≈ 5 s). Data is kept in Postgres. Press **Reset demo** if the story is out of order. |
-| **Database down** | errors everywhere | `pnpm db:up`, wait 5 s, then **Reset demo**. |
-| **Everything fails** | — | Show the recorded run instead: the screenshots in `docs/rehearsal/` (in step order) and the CLI demo output `docs/demo-output.txt` (72 checks). Or run `pnpm demo` in a terminal: it tells the whole story in text. |
+| **Backend crashed** | toasts “Cannot reach the server” | In the terminal: `Ctrl+C`, then `pnpm start:all` (≈ 5 s). Data is kept in Postgres. Reset (⚙, hold 2 s) if the story is out of order. |
+| **Database down** | errors everywhere | `pnpm db:up`, wait 5 s, then reset (⚙, hold 2 s). |
+| **Everything fails** | — | Show the recorded run instead: the screenshots in `docs/rehearsal/` (in step order) and the CLI demo output `docs/demo-output.txt` (73 checks). Or run `pnpm demo` in a terminal: it tells the whole story in text. |
 
 ---
 
 ## Cheat sheet
 
-**Keyboard:** **→** / **PageDown** / **Space** = next step. The scenario tabs **A–F** jump between scenarios. Each step’s ▶ re-runs that step.
+**Keyboard:** **→** / **PageDown** / **Space** = next step (the blue **បន្ទាប់ →** button shows which). The scenario tabs **A–F** jump between scenarios. Each step’s ▶ runs that step (↻ re-runs it). The top-bar clock times the current scenario.
 
 **KIDCs (prototype, NSPI 2017–2026).** Root record IDs are KIDCs: 10 digits = reserved digit 1 (citizen) + 8 random digits + Mod 11 check digit. The seeded people keep the same KIDC after every reset; new births get a random one. If a judge asks: no commune, year or sequence is inside the ID, and a mistyped digit is rejected by the check digit.
 
@@ -112,4 +112,4 @@ Good things to show live:
 
 **URLs:** `/presenter` · `/exchange` · `/hospital` · `/commune` · `/citizen` · `/school` · `/id-office` · `/verify`
 
-**Re-rehearse after any change:** `pnpm build && pnpm start:all`, then in another terminal `pnpm rehearse`. The rehearsal resets the data itself, so press **Reset demo** before presenting.
+**Re-rehearse after any change:** `pnpm build && pnpm start:all`, then in another terminal `pnpm rehearse`. The rehearsal resets the data itself, so reset (⚙, hold 2 s) before presenting.

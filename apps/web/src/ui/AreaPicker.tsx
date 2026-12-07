@@ -19,11 +19,14 @@ export function VillagePicker({
   onChange,
   disabled,
   label,
+  compact,
 }: {
   villageCode: string | null | undefined;
   onChange: (next: AreaChainValue) => void;
   disabled?: boolean;
   label?: string;
+  /** One row of four small selects, Khmer names only (the hospital form). */
+  compact?: boolean;
 }) {
   const { t } = useTranslation();
   const path = useAreaPath(villageCode);
@@ -50,7 +53,7 @@ export function VillagePicker({
   };
 
   return (
-    <div className="grid grid-cols-2 gap-2 lg:grid-cols-4" role="group" aria-label={label}>
+    <div className={compact ? 'grid grid-cols-4 gap-1.5' : 'grid grid-cols-2 gap-2 lg:grid-cols-4'} role="group" aria-label={label}>
       {LEVELS.map((l, i) => (
         <Select
           key={l.key}
@@ -58,12 +61,14 @@ export function VillagePicker({
           onChange={(e) => pick(i, e.target.value)}
           disabled={disabled || (i > 0 && !sel[LEVELS[i - 1].key])}
           aria-label={label ? `${label}: ${t(l.label)}` : t(l.label)}
+          title={options[i].data?.find((a) => a.code === sel[l.key]) ? areaLabel(options[i].data!.find((a) => a.code === sel[l.key])!) : t(l.label)}
+          className={compact ? 'min-w-0 px-1.5 py-1.5 text-sm' : undefined}
           lang="km"
         >
           <option value="">{t(l.label)}</option>
           {options[i].data?.map((a) => (
             <option key={a.code} value={a.code}>
-              {areaLabel(a)}
+              {compact ? a.nameKh || a.nameEn || a.code : areaLabel(a)}
             </option>
           ))}
         </Select>

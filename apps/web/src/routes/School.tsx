@@ -12,7 +12,7 @@ import { usePrefs } from '../lib/prefs';
 import { useLiveInterval } from '../realtime/ExchangeProvider';
 import { Shell } from '../ui/Shell';
 import { KhDate, QrInput } from '../ui/widgets';
-import { Badge, Button, Card, Chip, Empty, Field, Input, Notice, ReadOnlyValue, Select, Spinner, StatusBadge, cx } from '../ui/ui';
+import { Badge, Button, Card, Chip, Empty, Field, Input, Notice, ReadOnlyValue, Select, SourceBadge, Spinner, StatusBadge, cx } from '../ui/ui';
 
 /** What a school asks for: the child's identity and the parents' names (never their ID numbers). */
 const SCHOOL_FIELDS = ['lastNameKh', 'firstNameKh', 'lastNameEn', 'firstNameEn', 'dob', 'gender', 'father', 'mother'];
@@ -54,7 +54,16 @@ function AccessPanel({ ar, onDone }: { ar: I['AccessRequestDto']; onDone: () => 
     const p = ar.preview;
     return (
       <div className="space-y-3">
-        <Notice tone="success" title={t('school.filled')}>
+        <Notice
+          tone="success"
+          title={
+            <span className="flex flex-wrap items-center gap-2">
+              {t('school.filled')}
+              <SourceBadge source="MOI" what={t('school.filled')} service="MOI/CIVIL_REGISTRY/getRecord" at={ar.updatedAt} />
+              <SourceBadge source="CamDigiKey" what="consent" service="CAMDIGIKEY/CONSENT/getConsentToken" at={ar.updatedAt} />
+            </span>
+          }
+        >
           <div className="flex flex-wrap gap-1">
             {ar.fieldsReceived.map((f) => (
               <Chip key={f} tone="green">
