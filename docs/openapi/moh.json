@@ -225,8 +225,8 @@
           },
           "placeCode": {
             "type": "string",
-            "example": "120202",
-            "description": "Commune code of the place of birth"
+            "example": "12020203",
+            "description": "Village code of the place of birth (Ministry of Planning 2023 list)"
           },
           "birthWeightGrams": {
             "type": "number",
@@ -339,18 +339,15 @@
             "type": "string"
           },
           "placeCode": {
-            "type": "string"
-          },
-          "village": {
-            "type": "string"
+            "type": "string",
+            "description": "Village code of the hospital"
           }
         },
         "required": [
           "id",
           "name",
           "nameKh",
-          "placeCode",
-          "village"
+          "placeCode"
         ]
       },
       "MoiDraftAnswerDto": {

@@ -3,8 +3,11 @@ import {
   ageInYears,
   canonicalRequest,
   generateEd25519KeyPair,
+  formatKhmerLongDate,
+  khmerDigits,
   levenshtein,
   parseClientId,
+  registrarTitle,
   describePick,
   intersectPaths,
   pickFields,
@@ -58,6 +61,22 @@ describe('helpers', () => {
     expect(ageInYears('2011-11-25', '2026-11-25')).toBe(15);
     expect(ageInYears('2011-11-26', '2026-11-25')).toBe(14);
     expect(addYears('2024-02-29', -1)).toBe('2023-02-28');
+  });
+
+  it('formats a certificate date of birth in Khmer (weekday, day, solar month, year; Khmer numerals)', () => {
+    expect(formatKhmerLongDate('2020-10-23')).toBe('ថ្ងៃសុក្រ ទី២៣ ខែតុលា ឆ្នាំ២០២០');
+    expect(formatKhmerLongDate('2026-01-04')).toBe('ថ្ងៃអាទិត្យ ទី៤ ខែមករា ឆ្នាំ២០២៦');
+    expect(formatKhmerLongDate('2024-02-29')).toBe('ថ្ងៃព្រហស្បតិ៍ ទី២៩ ខែកុម្ភៈ ឆ្នាំ២០២៤');
+    expect(khmerDigits('01/2026')).toBe('០១/២០២៦');
+    expect(() => formatKhmerLongDate('23/10/2020')).toThrow();
+  });
+
+  it('registrar title follows the type of the issuing commune', () => {
+    expect(registrarTitle('COMMUNE')).toEqual({ kh: 'មេឃុំ', en: 'Commune/Sangkat chief' });
+    expect(registrarTitle('SANGKAT')).toEqual({ kh: 'ចៅសង្កាត់', en: 'Commune/Sangkat chief' });
+    expect(registrarTitle('COMMUNE', true).kh).toBe('មេឃុំស្តីទី');
+    expect(registrarTitle('SANGKAT', true)).toEqual({ kh: 'ចៅសង្កាត់ស្តីទី', en: 'Commune/Sangkat chief (acting)' });
+    expect(() => registrarTitle('VILLAGE')).toThrow();
   });
 
   it('levenshtein works on Latin and Khmer', () => {

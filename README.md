@@ -38,7 +38,7 @@ MoH** (it is only on the birth notification, never on the birth record).
 
 Validation covers every part, grouped by the 9 correction types: names per part (Khmer script, Latin script,
 romanisation — an error for the child, a warning for a parent, whose register spelling wins), gender and date vs the
-hospital notification, lunar date, place of birth vs hospital location, residence code hierarchy, nationality, and for
+hospital notification, lunar date, place of birth vs residence at birth (MoI handbook: the place of birth is the parents' permanent residence at the time of birth — never the hospital, which stays in MoH), residence code hierarchy, nationality, and for
 each parent: names, nationality, date of birth, **age at the birth** (under 10 → error `PARENT_AGE_IMPOSSIBLE`; outside
 15–60 → warning `PARENT_AGE_IMPLAUSIBLE`), place of birth, ID number format / found in the register / details match the
 register / plausible gender; plus duplicate detection (same mother + same date of birth + similar name).
@@ -75,7 +75,7 @@ pnpm build
 pnpm start               # gateway :4000 + institutions :4100   (Swagger: /docs on both)
 
 # in another terminal
-pnpm demo                # full story over HTTP, 62 self-checks, exits 1 on any failure
+pnpm demo                # full story over HTTP, 68 self-checks, exits 1 on any failure
 ```
 
 **Pitch setup (backends + web frontend in one command):** `pnpm build && pnpm start:all`, then open
@@ -117,7 +117,7 @@ writes `apps/web/src/api/{gateway,institutions}.d.ts` — no hand-written fetch 
 | `/citizen` | CamDigiKey phone (390 px frame): demo login picker (`?as=U-…`), birth confirmations, consent requests (who / purpose / exact fields / validity; “Only X can approve now” for 15+), family QR, “who used my data” | dark blue |
 | `/school` | MoEYS: scan/paste ID → request access → live wait → read-only pre-filled form, grade/class only; student list with “Updated from root record” change log | green |
 | `/id-office` | GDI: request consent (goes to the teen) → pre-filled application, *Awaiting photo & fingerprints*; clear under-15 refusal | amber |
-| `/verify` | Public QR check: valid/invalid, issuing commune, issue date — no personal data | slate |
+| `/verify` | Public QR check: valid / revoked / superseded / invalid, certificate no., child name (Khmer + Latin), issue date, issuing commune — no parents' data, no KIDC | slate |
 | `/exchange` | CamDX live dashboard: nodes around the gateway with animated messages (green allowed / red refused), counters, masked live feed, drill-down with signed headers and stripped fields | dark |
 
 **Live updates.** The gateway writes a **masked** `gateway.exchange_feed` row next to every audit row. The browser
@@ -226,11 +226,11 @@ and only for changed fields they actually hold.
 
 | # | Scenario | What you see |
 |---|---|---|
-| A | Clean birth today | MOH notification → MOI draft with both parents filled from the ID register (residence at birth from the mother), lunar date auto-computed, **0 issues**; stranger can't confirm (`NOT_A_PARENT`); mother confirms → a new KIDC (prototype, e.g. `1xxxxxxxxx`), register book `01/<year>`, certificate `0001`, registrar of the commune, signed QR; the certificate copy has both parents and the residence; `record.created` links the MOH notification; QR verify returns only `valid / document / issuingCommune / issueDate`; forged or re-encoded QR → `valid:false` |
+| A | Clean birth today | MOH notification → MOI draft with both parents filled from the ID register (residence at birth from the mother), lunar date auto-computed, **0 issues**; stranger can't confirm (`NOT_A_PARENT`); mother confirms → a new KIDC (prototype, e.g. `1xxxxxxxxx`), register book `01/<year>`, certificate `0001`, signed QR; place of birth = residence at birth (not the hospital); the certificate copy has both parents and the residence, the date of birth as `ថ្ងៃ… ទី… ខែ… ឆ្នាំ…` in Khmer numerals (no lunar date) and the chief's title from the commune type (ឃុំ → មេឃុំ, សង្កាត់ → ចៅសង្កាត់, + ស្តីទី when acting); `record.created` links the MOH notification; QR verify returns only `status / certificateNo / childNameKh / childNameEn / issueDate / issuingCommune`; forged or re-encoded QR → `status: invalid` |
 | B | Inconsistent data | Hospital typed family name `KHAN` for `ចាន់` → `NAME_ROMANISATION_MISMATCH`; confirm blocked; clerk gender typo → `422` (`GENDER_MISMATCH_HOSPITAL`) and **nothing saved**; fix `lastNameEn` → clean → confirmed |
 | C | School enrolment (6-year-old) | MOEYS direct call to MOI → `403 GATEWAY_SIGNATURE_REQUIRED`; gateway call without consent → `403 CONSENT_REQUIRED`; stranger approval → `NOT_A_GUARDIAN`; mother approves; school over-asked for whole parents + `placeOfBirth` → gets the parents' **names only** (ID numbers, DOB, place of birth stripped); token replayed by GDI → `CONSENT_INVALID (WRONG_REQUESTER)` |
 | D | First ID at 15 (born exactly 15 years ago) | father → `SUBJECT_MUST_APPROVE`; teen approves with own CamDigiKey account; GDI application pre-filled with the whole birth record incl. both parents, `AWAITING_BIOMETRICS`; passport (18+) → `403 SUBJECT_TOO_YOUNG`, nothing released |
-| E | Correction propagates | 16-year-old consents to school + GDI; clerk fixes `firstNameEn` `CHANMONEY → CHANMONY` once → v2 → outbox pushes to MOEYS and GDI only (both keep change logs) |
+| E | Correction propagates | 16-year-old consents to school + GDI; clerk fixes `firstNameEn` `CHANMONEY → CHANMONY` once → v2 → outbox pushes to MOEYS and GDI only (both keep change logs); the QR of the v1 copy now verifies as `superseded`, the reprint as `valid` |
 | F | Different name | `TEP CHANMONY → SAO VICHEKA` or type `NAME_CHANGE` → `422 COURT_ORDER_REQUIRED` |
 | G | CamDigiKey KYC | `info-v2.1` with matching card data → `error 0, score 100, incorrectFields []`; wrong DOB + Latin family name → `incorrectFields [lastNameEn, dob]`, score 75; unknown ID → `error ≠ 0`; MOEYS (not on the KYC ACL) → `403 ACCESS_DENIED` |
 | — | Audit + minimisation | audit tables for C and D; per-institution "received ⊆ ACL" report at path level; MOEYS never received a parent ID number or DOB |

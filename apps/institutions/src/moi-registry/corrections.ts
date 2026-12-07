@@ -7,8 +7,8 @@ export const CORRECTION_INPUT: Record<CorrectionType, string[]> = {
   [CorrectionType.GENDER]: ['gender'],
   [CorrectionType.DATE_OF_BIRTH]: ['dob'],
   [CorrectionType.LUNAR_DATE_OF_BIRTH]: [],
-  [CorrectionType.PLACE_OF_BIRTH]: ['placeOfBirthCode', 'pobVillage'],
-  [CorrectionType.REGISTRATION_ADDRESS]: ['provinceCode', 'districtCode', 'communeCode', 'residenceVillage'],
+  [CorrectionType.PLACE_OF_BIRTH]: ['placeOfBirthCode'],
+  [CorrectionType.REGISTRATION_ADDRESS]: ['provinceCode', 'districtCode', 'communeCode', 'residenceVillageCode'],
   [CorrectionType.PARENT_DETAILS]: ['motherIdNumber', 'fatherIdNumber'],
   [CorrectionType.DUPLICATE_REGISTRATION]: ['duplicateOf'],
 };
@@ -99,11 +99,11 @@ export function assessCorrection(type: string, current: CurrentForCorrection, ra
     case CorrectionType.LUNAR_DATE_OF_BIRTH:
       break; // recomputed from the Gregorian date
     case CorrectionType.PLACE_OF_BIRTH:
-      if (!need('placeOfBirthCode') && !('pobVillage' in changes)) return invalid('changes.placeOfBirthCode or changes.pobVillage is required');
+      if (!need('placeOfBirthCode')) return invalid('changes.placeOfBirthCode (village code) is required');
       break;
     case CorrectionType.REGISTRATION_ADDRESS:
-      if (!need('provinceCode') || !need('districtCode') || !need('communeCode')) {
-        return invalid('provinceCode, districtCode and communeCode are all required');
+      if (!need('provinceCode') || !need('districtCode') || !need('communeCode') || !need('residenceVillageCode')) {
+        return invalid('provinceCode, districtCode, communeCode and residenceVillageCode are all required');
       }
       break;
     case CorrectionType.PARENT_DETAILS: {

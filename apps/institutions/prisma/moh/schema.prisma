@@ -14,10 +14,8 @@ model Hospital {
   id            String              @id
   name          String
   nameKh        String              @map("name_kh")
-  /// Commune code where the hospital is located.
+  /// Village code where the hospital is located (Ministry of Planning 2023 list) = place of birth.
   placeCode     String              @map("place_code")
-  /// Village of the hospital (place of birth on the certificate).
-  village       String              @default("")
   notifications BirthNotification[]
 
   @@map("hospital")
@@ -32,6 +30,7 @@ model BirthNotification {
   fatherNid         String?  @map("father_nid")
   childGender       String   @map("child_gender")
   birthAt           DateTime @map("birth_at")
+  /// Village code of the place of birth.
   placeCode         String   @map("place_code")
   /// Clinical data — stays at MOH, never sent to MOI.
   birthWeightGrams  Int      @map("birth_weight_grams")

@@ -10,27 +10,22 @@ datasource db {
   schemas  = ["moi"]
 }
 
-/// Seeded administrative area code list (no free-text addresses for communes and above).
+/// Administrative areas from the Ministry of Planning 2023 list (data/admin, see SOURCE.md):
+/// province → district → commune → village. No free-text addresses inside Cambodia.
 model AdminArea {
   code          String  @id
-  /// PROVINCE | DISTRICT | COMMUNE
-  level         String
+  /// PROVINCE | DISTRICT | KHAN | KRONG | COMMUNE | SANGKAT | VILLAGE (see AREA_TYPES_BY_LEVEL)
+  type          String
   nameKh        String  @map("name_kh")
   nameEn        String  @map("name_en")
   parentCode    String? @map("parent_code")
-  /// Civil registrar of a commune (name printed on the certificate).
-  registrarName String? @map("registrar_name")
+  /// Chief of a commune/sangkat who signs certificates (name printed on the certificate).
+  registrarName   String? @map("registrar_name")
+  /// The chief is acting (title printed with "ស្តីទី").
+  registrarActing Boolean @default(false) @map("registrar_acting")
 
+  @@index([parentCode])
   @@map("admin_area")
-  @@schema("moi")
-}
-
-/// MOI's own reference list of hospital locations (id → commune). Hospital names stay with MoH.
-model HospitalLocation {
-  hospitalId  String @id @map("hospital_id")
-  communeCode String @map("commune_code")
-
-  @@map("hospital_location")
   @@schema("moi")
 }
 
@@ -44,14 +39,16 @@ model NationalIdCitizen {
   gender           String
   dob              DateTime @db.Date
   nationality      String   @default("KHM")
+  /// Village code of the place of birth (null when born abroad; the names below then are free text).
+  pobVillageCode   String?  @map("pob_village_code")
   pobVillage       String   @map("pob_village")
   pobCommune       String   @map("pob_commune")
   pobDistrict      String   @map("pob_district")
   pobProvince      String   @map("pob_province")
   pobCountry       String   @map("pob_country")
   /// Residence (registration commune for their children's births).
-  communeCode      String   @map("commune_code")
-  residenceVillage String   @map("residence_village")
+  communeCode          String @map("commune_code")
+  residenceVillageCode String @map("residence_village_code")
 
   @@map("national_id_citizen")
   @@schema("moi")
@@ -74,14 +71,13 @@ model Registration {
   birthAt           DateTime? @map("birth_at")
   lunarDob          String?   @map("lunar_dob")
   nationality       String    @default("KHM")
-  /// Place of birth: commune code from the admin-area list + village text.
-  placeOfBirthCode  String    @map("place_of_birth_code")
-  pobVillage        String    @default("") @map("pob_village")
-  /// Residence at birth (= registration commune).
-  provinceCode      String    @map("province_code")
-  districtCode      String    @map("district_code")
-  communeCode       String    @map("commune_code")
-  residenceVillage  String    @default("") @map("residence_village")
+  /// Place of birth: village code from the admin-area list.
+  placeOfBirthCode     String    @map("place_of_birth_code")
+  /// Residence at birth (= registration commune): the chain province → district → commune → village.
+  provinceCode         String    @map("province_code")
+  districtCode         String    @map("district_code")
+  communeCode          String    @map("commune_code")
+  residenceVillageCode String    @map("residence_village_code")
   /// ParentRecord JSON (names, nationality, dob, place of birth, idNumber).
   mother            Json
   father            Json?
@@ -90,6 +86,7 @@ model Registration {
   /// Snapshot of the hospital notification, used to cross-check the clerk's edits.
   notifiedGender    String?   @map("notified_gender")
   notifiedBirthAt   DateTime? @map("notified_birth_at")
+  /// Village code of the place of birth the hospital gave.
   notifiedPlaceCode String?   @map("notified_place_code")
   issues            Json      @default("[]")
   rootRecordId      String?   @unique @map("root_record_id")
@@ -118,12 +115,12 @@ model RootRecord {
   dob              DateTime         @db.Date
   lunarDob         String?          @map("lunar_dob")
   nationality      String           @default("KHM")
-  placeOfBirthCode String           @map("place_of_birth_code")
-  pobVillage       String           @default("") @map("pob_village")
-  provinceCode     String           @map("province_code")
-  districtCode     String           @map("district_code")
-  communeCode      String           @map("commune_code")
-  residenceVillage String           @default("") @map("residence_village")
+  /// Village codes (admin-area list).
+  placeOfBirthCode     String           @map("place_of_birth_code")
+  provinceCode         String           @map("province_code")
+  districtCode         String           @map("district_code")
+  communeCode          String           @map("commune_code")
+  residenceVillageCode String           @map("residence_village_code")
   mother           Json
   father           Json?
   motherIdNumber   String?          @map("mother_id_number")
@@ -134,6 +131,8 @@ model RootRecord {
   registeredAt     DateTime         @map("registered_at")
   issuedAtPlace    String           @map("issued_at_place")
   registrarName    String           @map("registrar_name")
+  /// The signing chief was acting at issuance (title + "ស្តីទី"); the title itself follows the commune type.
+  registrarActing  Boolean          @default(false) @map("registrar_acting")
   version          Int              @default(1)
   qrTokenId        String           @unique @map("qr_token_id")
   createdAt        DateTime         @default(now()) @map("created_at")

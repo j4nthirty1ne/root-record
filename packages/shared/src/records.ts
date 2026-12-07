@@ -46,8 +46,12 @@ export const PARENT_NAME_PATHS = (['father', 'mother'] as const).flatMap((p) => 
 export type Gender = 'M' | 'F';
 export type ParentRelationship = 'MOTHER' | 'FATHER';
 
-/** Place names as written on the certificate (Khmer). */
+/**
+ * Place names as written on the certificate (Khmer). In Cambodia `code` is the village code from the
+ * Ministry of Planning list and the names come from that list; abroad `code` is null and the names are free text.
+ */
 export interface Place {
+  code: string | null;
   village: string;
   commune: string;
   district: string;

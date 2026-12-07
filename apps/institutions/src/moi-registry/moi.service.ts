@@ -1,5 +1,8 @@
 import { Injectable, Logger } from '@nestjs/common';
 import {
+  AREA_TYPES_BY_LEVEL,
+  AreaLevel,
+  CAMBODIA_KH,
   CORRECTION_FIELDS,
   CorrectionType,
   ErrorCode,
@@ -12,7 +15,10 @@ import {
   RegistrationAwaitingParentData,
   Residence,
   RootRecordView,
+  areaLevel,
+  areaPath,
   dateOnly,
+  formatKhmerLongDate,
   fullNameEn,
   fullNameKh,
   isIsoDate,
@@ -21,8 +27,10 @@ import {
   parseDateOnly,
   pickFields,
   randomToken,
+  registrarTitle,
   toIctDateString,
   todayIct,
+  villageChain,
 } from '@rr/shared';
 import { apiError } from '../common/api-error';
 import { instConfig } from '../common/config';
@@ -32,7 +40,7 @@ import { CorrectionDto, CreateDraftDto, ParentPatchDto, UpdateDraftDto } from '.
 import { Prisma, type AdminArea, type NationalIdCitizen, type Registration, type RootRecord } from './generated/prisma/client';
 import { computeLunarDate } from './lunar';
 import { MoiPrisma } from './moi-prisma.service';
-import { signQr, verifyQr } from './qr';
+import { certificateStatus, signQr, verifyQr } from './qr';
 import { allocateCertificateNo, allocateRootRecordId } from './root-record-id';
 import { CitizenRef, DraftFields, ValidationIssue, hasErrors, validateDraft } from './validation';
 
@@ -42,44 +50,95 @@ const json = (v: unknown) => v as Prisma.InputJsonValue;
 export class MoiService {
   private readonly log = new Logger('MOI');
   private readonly gateway = new GatewayClient(MemberCode.MOI);
-  private areaCache: Map<string, AdminArea> | null = null;
+  private areaCache: { byCode: Map<string, AdminArea>; byParent: Map<string, AdminArea[]>; loadedAt: number } | null = null;
 
   constructor(private readonly db: MoiPrisma) {}
 
   // ── reference data ──────────────────────────────────────────────────────
-  async areas(): Promise<Map<string, AdminArea>> {
-    if (!this.areaCache) {
-      const rows = await this.db.adminArea.findMany();
-      this.areaCache = new Map(rows.map((a) => [a.code, a]));
+  /**
+   * The admin-area list (about 15,000 rows) is kept in memory, indexed by code and by parent. It is re-read after
+   * a minute (a demo reset reseeds it while the server runs), and never cached while empty.
+   */
+  private async areaIndex() {
+    if (!this.areaCache || !this.areaCache.byCode.size || Date.now() - this.areaCache.loadedAt > 60_000) {
+      const rows = await this.db.adminArea.findMany({ orderBy: { code: 'asc' } });
+      const byParent = new Map<string, AdminArea[]>();
+      for (const a of rows) {
+        const key = a.parentCode ?? '';
+        byParent.set(key, [...(byParent.get(key) ?? []), a]);
+      }
+      this.areaCache = { byCode: new Map(rows.map((a) => [a.code, a])), byParent, loadedAt: Date.now() };
     }
     return this.areaCache;
   }
 
-  async listAreas() {
-    return [...(await this.areas()).values()].sort((a, b) => a.code.localeCompare(b.code));
+  async areas(): Promise<Map<string, AdminArea>> {
+    return (await this.areaIndex()).byCode;
+  }
+
+  private static presentArea(a: AdminArea) {
+    return { ...a, level: areaLevel(a.type) ?? a.type };
+  }
+
+  /**
+   * Areas for cascading dropdowns. `parent` lists the children of an area (no parent = provinces); `type` is
+   * a level (PROVINCE, DISTRICT, COMMUNE, VILLAGE) or a specific type (KHAN, KRONG, SANGKAT…).
+   */
+  async listAreas(parent: string | undefined, type: string | undefined) {
+    const idx = await this.areaIndex();
+    const types = type ? (AREA_TYPES_BY_LEVEL[type as AreaLevel] ?? [type]) : null;
+    let rows: AdminArea[];
+    if (parent) {
+      if (!idx.byCode.has(parent)) throw apiError(404, ErrorCode.NOT_FOUND, `Unknown admin area ${parent}`);
+      rows = idx.byParent.get(parent) ?? [];
+    } else if (types) {
+      rows = [...idx.byCode.values()];
+    } else {
+      rows = idx.byParent.get('') ?? [];
+    }
+    return rows.filter((a) => !types || types.includes(a.type)).map(MoiService.presentArea);
+  }
+
+  /** One area and its parents (province first). */
+  async getArea(code: string) {
+    const path = areaPath(await this.areas(), code);
+    if (!path.length) throw apiError(404, ErrorCode.NOT_FOUND, `Unknown admin area ${code}`);
+    return { ...MoiService.presentArea(path[path.length - 1]), path: path.map(MoiService.presentArea) };
   }
 
   private async chain(communeCode: string): Promise<{ province: AdminArea; district: AdminArea; commune: AdminArea } | null> {
-    const areas = await this.areas();
-    const commune = areas.get(communeCode);
-    const district = commune?.parentCode ? areas.get(commune.parentCode) : undefined;
-    const province = district?.parentCode ? areas.get(district.parentCode) : undefined;
-    return commune && district && province ? { province, district, commune } : null;
+    const [province, district, commune] = areaPath(await this.areas(), communeCode);
+    return commune?.code === communeCode && areaLevel(commune.type) === 'COMMUNE' ? { province, district, commune } : null;
   }
 
   // ── places and parents ──────────────────────────────────────────────────
-  /** Place names (Khmer) for a commune code from the admin-area list + a village. */
-  private async place(communeCode: string, village: string): Promise<Place> {
-    const c = await this.chain(communeCode);
-    return { village, commune: c?.commune.nameKh ?? '', district: c?.district.nameKh ?? '', province: c?.province.nameKh ?? '', country: 'កម្ពុជា' };
+  /** Place names (Khmer) for a village code from the admin-area list. Unknown codes keep the code with empty names. */
+  private async place(villageCode: string): Promise<Place> {
+    const c = villageChain(await this.areas(), villageCode);
+    return {
+      code: villageCode || null,
+      village: c?.village.nameKh ?? '',
+      commune: c?.commune.nameKh ?? '',
+      district: c?.district.nameKh ?? '',
+      province: c?.province.nameKh ?? '',
+      country: CAMBODIA_KH,
+    };
   }
 
-  private async residence(f: Pick<DraftFields, 'communeCode' | 'residenceVillage'>): Promise<Residence> {
-    const { country: _country, ...rest } = await this.place(f.communeCode, f.residenceVillage);
+  private async residence(f: Pick<DraftFields, 'residenceVillageCode'>): Promise<Residence> {
+    const { country: _country, ...rest } = await this.place(f.residenceVillageCode);
     return rest;
   }
 
-  private parentFromRegister(c: NationalIdCitizen): ParentRecord {
+  /** A place in Cambodia takes its names from the list (so they always match the code); abroad is kept as typed. */
+  private async resolvePlace(p: Place): Promise<Place> {
+    const abroad = !!p.country?.trim() && p.country.trim() !== CAMBODIA_KH;
+    if (abroad) return { ...p, code: null };
+    if (!p.code || !villageChain(await this.areas(), p.code)) return { ...p, code: p.code || null, country: CAMBODIA_KH };
+    return this.place(p.code);
+  }
+
+  private async parentFromRegister(c: NationalIdCitizen): Promise<ParentRecord> {
     return {
       lastNameKh: c.lastNameKh,
       firstNameKh: c.firstNameKh,
@@ -87,7 +146,14 @@ export class MoiService {
       firstNameEn: c.firstNameEn,
       nationality: c.nationality,
       dob: dateOnly(c.dob),
-      placeOfBirth: { village: c.pobVillage, commune: c.pobCommune, district: c.pobDistrict, province: c.pobProvince, country: c.pobCountry },
+      placeOfBirth: await this.resolvePlace({
+        code: c.pobVillageCode,
+        village: c.pobVillage,
+        commune: c.pobCommune,
+        district: c.pobDistrict,
+        province: c.pobProvince,
+        country: c.pobCountry,
+      }),
       idNumber: c.nid,
     };
   }
@@ -101,14 +167,14 @@ export class MoiService {
       firstNameEn: '',
       nationality: 'KHM',
       dob: '',
-      placeOfBirth: { village: '', commune: '', district: '', province: '', country: '' },
+      placeOfBirth: { code: null, village: '', commune: '', district: '', province: '', country: '' },
       idNumber,
     };
   }
 
   private async parentById(idNumber: string): Promise<ParentRecord> {
     const c = await this.db.nationalIdCitizen.findUnique({ where: { nid: idNumber } });
-    return c ? this.parentFromRegister(c) : this.unknownParent(idNumber);
+    return c ? await this.parentFromRegister(c) : this.unknownParent(idNumber);
   }
 
   /** Merge a clerk's patch into a parent; a new ID number re-fills the parent from the register first. */
@@ -119,7 +185,7 @@ export class MoiService {
     const { placeOfBirth, idNumber: _id, ...rest } = patch;
     const defined = Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined));
     const pob = placeOfBirth ? Object.fromEntries(Object.entries(placeOfBirth).filter(([, v]) => v !== undefined)) : {};
-    return { ...base, ...defined, placeOfBirth: { ...base.placeOfBirth, ...pob } };
+    return { ...base, ...defined, placeOfBirth: await this.resolvePlace({ ...base.placeOfBirth, ...pob }) };
   }
 
   private citizenRef(c: NationalIdCitizen | null): CitizenRef | null {
@@ -131,14 +197,13 @@ export class MoiService {
   // ── validation ──────────────────────────────────────────────────────────
   private async validate(
     f: DraftFields,
-    opts: { notification: { gender: string; birthDate: string; placeCode: string } | null; hospitalId: string | null; excludeRegistrationId?: string },
+    opts: { notification: { gender: string; birthDate: string; placeCode: string } | null; excludeRegistrationId?: string },
   ): Promise<ValidationIssue[]> {
     const motherId = f.mother?.idNumber ?? null;
     const fatherId = f.father?.idNumber ?? null;
-    const [mother, father, hospital, same] = await Promise.all([
+    const [mother, father, same] = await Promise.all([
       motherId ? this.db.nationalIdCitizen.findUnique({ where: { nid: motherId } }) : null,
       fatherId ? this.db.nationalIdCitizen.findUnique({ where: { nid: fatherId } }) : null,
-      opts.hospitalId ? this.db.hospitalLocation.findUnique({ where: { hospitalId: opts.hospitalId } }) : null,
       motherId && isIsoDate(f.dob)
         ? this.db.registration.findMany({
             where: {
@@ -152,7 +217,6 @@ export class MoiService {
     return validateDraft(f, {
       today: todayIct(),
       notification: opts.notification,
-      hospitalCommuneCode: hospital?.communeCode ?? null,
       areas: await this.areas(),
       mother: this.citizenRef(mother),
       father: this.citizenRef(father),
@@ -172,11 +236,10 @@ export class MoiService {
       lunarDob: r.lunarDob,
       nationality: r.nationality,
       placeOfBirthCode: r.placeOfBirthCode,
-      pobVillage: r.pobVillage,
       provinceCode: r.provinceCode,
       districtCode: r.districtCode,
       communeCode: r.communeCode,
-      residenceVillage: r.residenceVillage,
+      residenceVillageCode: r.residenceVillageCode,
       mother: r.mother as unknown as ParentRecord,
       father: (r.father as unknown as ParentRecord | null) ?? null,
     };
@@ -194,11 +257,10 @@ export class MoiService {
       lunarDob: f.lunarDob,
       nationality: f.nationality,
       placeOfBirthCode: f.placeOfBirthCode,
-      pobVillage: f.pobVillage,
       provinceCode: f.provinceCode,
       districtCode: f.districtCode,
       communeCode: f.communeCode,
-      residenceVillage: f.residenceVillage,
+      residenceVillageCode: f.residenceVillageCode,
       mother: json(f.mother),
       father: f.father ? json(f.father) : Prisma.DbNull,
       motherIdNumber: f.mother?.idNumber ?? null,
@@ -219,7 +281,7 @@ export class MoiService {
       status: r.status,
       notificationRef: r.notificationRef,
       fields,
-      placeOfBirth: await this.place(fields.placeOfBirthCode, fields.pobVillage),
+      placeOfBirth: await this.place(fields.placeOfBirthCode),
       residenceAtBirth: await this.residence(fields),
       notified: this.notificationOf(r),
       issues: r.issues as unknown as ValidationIssue[],
@@ -245,7 +307,7 @@ export class MoiService {
     if (!reg) throw apiError(404, ErrorCode.NOT_FOUND, `Registration ${id} not found`);
     if (reg.status !== 'DRAFT') throw apiError(409, 'NOT_A_DRAFT', `Registration is already ${reg.status}`);
     const fields = this.regFields(reg);
-    const issues = await this.validate(fields, { notification: this.notificationOf(reg), hospitalId: reg.hospitalId, excludeRegistrationId: id });
+    const issues = await this.validate(fields, { notification: this.notificationOf(reg), excludeRegistrationId: id });
     if (hasErrors(issues)) throw apiError(422, ErrorCode.VALIDATION_FAILED, 'Fix the errors before sending to the parents', { issues });
     const saved = await this.db.registration.update({ where: { id }, data: { status: 'AWAITING_PARENT', issues: json(issues) } });
     const data: RegistrationAwaitingParentData = {
@@ -259,7 +321,7 @@ export class MoiService {
         gender: fields.gender,
         dob: fields.dob,
       },
-      placeOfBirth: await this.place(fields.placeOfBirthCode, fields.pobVillage),
+      placeOfBirth: await this.place(fields.placeOfBirthCode),
       communeCode: reg.communeCode,
     };
     await this.publishSafe(EventType.RegistrationAwaitingParent, null, data);
@@ -307,7 +369,7 @@ export class MoiService {
   }
 
   private qrFor(r: RootRecord): string {
-    return signQr({ q: r.qrTokenId, c: r.communeCode, d: todayIct(r.registeredAt), v: 1 });
+    return signQr({ q: r.qrTokenId, c: r.communeCode, d: todayIct(r.registeredAt), r: r.version, v: 1 });
   }
 
   // ── clerk console ───────────────────────────────────────────────────────
@@ -348,15 +410,23 @@ export class MoiService {
     return { record: await this.view(rec), version: rec.version, status: rec.status, internal: this.regFields(rec) };
   }
 
-  /** Data for the printable certificate copy, incl. the signed QR (Ed25519 is deterministic → same token). */
+  /**
+   * Data for the printable certificate copy, incl. the signed QR (Ed25519 is deterministic → same token per version).
+   * `dobKh` is the date of birth as printed (solar, Khmer numerals; the lunar date is not printed). The signer's
+   * title follows the issuing commune's type: ឃុំ → មេឃុំ, សង្កាត់ → ចៅសង្កាត់ (+ ស្តីទី when acting).
+   */
   async certificate(kidc: string) {
     const rec = await this.activeRecord(kidc);
     const c = await this.chain(rec.communeCode);
     const qrToken = this.qrFor(rec);
+    const record = await this.view(rec);
+    const title = c ? registrarTitle(c.commune.type, rec.registrarActing) : null;
     return {
-      record: await this.view(rec),
+      record,
       version: rec.version,
       issueDate: todayIct(rec.registeredAt),
+      dobKh: formatKhmerLongDate(record.dob),
+      registrar: { name: rec.registrarName, titleKh: title?.kh ?? '', titleEn: title?.en ?? '', acting: rec.registrarActing },
       issuingCommune: {
         code: rec.communeCode,
         nameKh: c?.commune.nameKh ?? '',
@@ -381,9 +451,9 @@ export class MoiService {
       dto.fatherIdNumber ? this.parentById(dto.fatherIdNumber) : Promise.resolve(null),
     ]);
     const dob = toIctDateString(dto.birthAt);
-    // Residence at birth = the mother's registered residence (else the place of birth).
-    const regCommune = motherRow?.communeCode ?? dto.placeCode;
-    const chain = await this.chain(regCommune);
+    // Residence at birth = the mother's registered residence (else the village on the hospital notification).
+    const home = villageChain(await this.areas(), motherRow?.residenceVillageCode ?? dto.placeCode);
+    const residenceVillageCode = home?.village.code ?? motherRow?.residenceVillageCode ?? dto.placeCode;
     const fields: DraftFields = {
       lastNameKh: normaliseKhmerName(dto.lastNameKh),
       firstNameKh: normaliseKhmerName(dto.firstNameKh),
@@ -393,19 +463,17 @@ export class MoiService {
       dob,
       lunarDob: computeLunarDate(dob),
       nationality: 'KHM',
-      placeOfBirthCode: dto.placeCode,
-      pobVillage: dto.placeVillage ?? '',
-      provinceCode: chain?.province.code ?? '',
-      districtCode: chain?.district.code ?? '',
-      communeCode: regCommune,
-      residenceVillage: motherRow?.residenceVillage ?? '',
-      mother: motherRow ? this.parentFromRegister(motherRow) : this.unknownParent(dto.motherIdNumber),
+      // MoI handbook: the place of birth is the parents' permanent residence at the time of birth, not the
+      // hospital. The hospital's village stays on the MoH notification (kept here only as notifiedPlaceCode).
+      placeOfBirthCode: residenceVillageCode,
+      provinceCode: home?.province.code ?? '',
+      districtCode: home?.district.code ?? '',
+      communeCode: home?.commune.code ?? '',
+      residenceVillageCode,
+      mother: motherRow ? await this.parentFromRegister(motherRow) : this.unknownParent(dto.motherIdNumber),
       father,
     };
-    const issues = await this.validate(fields, {
-      notification: { gender: dto.gender, birthDate: dob, placeCode: dto.placeCode },
-      hospitalId: dto.hospitalId,
-    });
+    const issues = await this.validate(fields, { notification: { gender: dto.gender, birthDate: dob, placeCode: dto.placeCode } });
     const reg = await this.db.registration.create({
       data: {
         ...this.toDb(fields),
@@ -436,12 +504,16 @@ export class MoiService {
     const patch = Object.fromEntries(Object.entries(scalars).filter(([, v]) => v !== undefined)) as Partial<DraftFields>;
     const current = this.regFields(reg);
     const next: DraftFields = { ...current, ...patch };
+    // The place of birth defaults to the residence: it follows a new residence unless the clerk set it apart.
+    if (patch.residenceVillageCode !== undefined && patch.placeOfBirthCode === undefined && current.placeOfBirthCode === current.residenceVillageCode) {
+      next.placeOfBirthCode = next.residenceVillageCode;
+    }
     next.mother = (await this.patchParent(current.mother, mother)) ?? current.mother;
     next.father = await this.patchParent(current.father, father);
     for (const k of ['lastNameKh', 'firstNameKh'] as const) next[k] = normaliseKhmerName(next[k]);
     for (const k of ['lastNameEn', 'firstNameEn'] as const) next[k] = normaliseLatinName(next[k]);
     next.lunarDob = isIsoDate(next.dob) ? computeLunarDate(next.dob) : null;
-    const issues = await this.validate(next, { notification: this.notificationOf(reg), hospitalId: reg.hospitalId, excludeRegistrationId: id });
+    const issues = await this.validate(next, { notification: this.notificationOf(reg), excludeRegistrationId: id });
     if (dryRun) return { valid: !hasErrors(issues), saved: false, issues };
     if (hasErrors(issues)) {
       throw apiError(422, ErrorCode.VALIDATION_FAILED, 'Draft NOT saved: fix the errors below', { issues, attempted: dto });
@@ -459,7 +531,7 @@ export class MoiService {
       throw apiError(403, ErrorCode.NOT_A_PARENT, 'Only the mother or father named on the draft can confirm it');
     }
     const fields = this.regFields(reg);
-    const issues = await this.validate(fields, { notification: this.notificationOf(reg), hospitalId: reg.hospitalId, excludeRegistrationId: id });
+    const issues = await this.validate(fields, { notification: this.notificationOf(reg), excludeRegistrationId: id });
     if (hasErrors(issues)) throw apiError(422, ErrorCode.VALIDATION_FAILED, 'Draft has unresolved errors', { issues });
 
     const registeredAt = new Date();
@@ -475,7 +547,9 @@ export class MoiService {
           ...entry,
           registeredAt,
           issuedAtPlace: commune?.nameKh ?? '',
-          registrarName: commune?.registrarName ?? 'មន្ត្រីអត្រានុកូលដ្ឋាន',
+          // The chief who signs; the title (មេឃុំ / ចៅសង្កាត់) is derived from the commune type when printing.
+          registrarName: commune?.registrarName ?? '',
+          registrarActing: commune?.registrarActing ?? false,
           qrTokenId: randomToken(12),
         },
       });
@@ -519,7 +593,7 @@ export class MoiService {
       dob: f.dob,
       lunarDob: f.lunarDob,
       nationality: f.nationality,
-      placeOfBirth: await this.place(f.placeOfBirthCode, f.pobVillage),
+      placeOfBirth: await this.place(f.placeOfBirthCode),
       father: f.father,
       mother: f.mother,
       residenceAtBirth: await this.residence(f),
@@ -600,7 +674,7 @@ export class MoiService {
     if (JSON.stringify(next) === JSON.stringify(current)) {
       throw apiError(422, ErrorCode.VALIDATION_FAILED, 'Nothing to correct: the record already has these values');
     }
-    const issues = await this.validate(next, { notification: null, hospitalId: null, excludeRegistrationId: rec.registrationId });
+    const issues = await this.validate(next, { notification: null, excludeRegistrationId: rec.registrationId });
     if (hasErrors(issues)) throw apiError(422, ErrorCode.VALIDATION_FAILED, 'Corrected record would be invalid', { issues });
 
     const before = await this.view(rec);
@@ -700,18 +774,28 @@ export class MoiService {
   }
 
   // ── public verification (like verify.gov.kh) ────────────────────────────
+  /**
+   * Public QR check. A genuine copy answers ONLY: status (valid / revoked / superseded), certificate no., the
+   * child's name (Khmer + Latin), issue date and issuing commune — never the parents, the KIDC or other fields.
+   * A forged or unknown code answers status "invalid" and a reason, nothing else.
+   */
   async verify(token: string) {
     const p = verifyQr(token);
-    if (!p) return { valid: false, reason: 'SIGNATURE_INVALID' };
-    const rec = await this.db.rootRecord.findUnique({ where: { qrTokenId: p.q }, select: { status: true, communeCode: true } });
-    if (!rec || rec.communeCode !== p.c) return { valid: false, reason: 'UNKNOWN_CERTIFICATE' };
-    if (rec.status !== 'ACTIVE') return { valid: false, reason: 'CANCELLED' };
+    if (!p) return { status: 'invalid' as const, reason: 'SIGNATURE_INVALID' };
+    const rec = await this.db.rootRecord.findUnique({
+      where: { qrTokenId: p.q },
+      select: { status: true, version: true, communeCode: true, certificateNo: true, lastNameKh: true, firstNameKh: true, lastNameEn: true, firstNameEn: true },
+    });
+    const status = rec ? certificateStatus(rec, p) : null;
+    if (!rec || !status) return { status: 'invalid' as const, reason: 'UNKNOWN_CERTIFICATE' };
     const commune = (await this.areas()).get(p.c);
     return {
-      valid: true,
-      document: 'BIRTH_CERTIFICATE',
-      issuingCommune: { code: p.c, nameKh: commune?.nameKh ?? null, nameEn: commune?.nameEn ?? null },
+      status,
+      certificateNo: rec.certificateNo,
+      childNameKh: fullNameKh(rec),
+      childNameEn: fullNameEn(rec),
       issueDate: p.d,
+      issuingCommune: { code: p.c, nameKh: commune?.nameKh ?? null, nameEn: commune?.nameEn ?? null },
     };
   }
 }

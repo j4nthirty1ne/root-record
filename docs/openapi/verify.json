@@ -26,7 +26,7 @@
             }
           }
         },
-        "summary": "[public] Verify a birth-certificate QR: valid/invalid, issuing commune, issue date — no personal data",
+        "summary": "[public] Verify a birth-certificate QR: status (valid / revoked / superseded / invalid), certificate no., child name (Khmer + Latin), issue date, issuing commune — no parents, no KIDC",
         "tags": [
           "MoiPublic",
           "verify"
@@ -86,25 +86,43 @@
       "VerifyResultDto": {
         "type": "object",
         "properties": {
-          "valid": {
-            "type": "boolean"
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid",
+              "revoked",
+              "superseded",
+              "invalid"
+            ],
+            "description": "valid; revoked = record cancelled; superseded = corrected after this copy was printed; invalid = forged or unknown code"
           },
           "reason": {
             "type": "string",
-            "example": "SIGNATURE_INVALID"
+            "example": "SIGNATURE_INVALID",
+            "description": "Only when invalid"
           },
-          "document": {
-            "type": "string"
+          "certificateNo": {
+            "type": "string",
+            "example": "0001"
+          },
+          "childNameKh": {
+            "type": "string",
+            "example": "កែវ សុវណ្ណ"
+          },
+          "childNameEn": {
+            "type": "string",
+            "example": "KEO SOVANN"
+          },
+          "issueDate": {
+            "type": "string",
+            "example": "2026-12-07"
           },
           "issuingCommune": {
             "$ref": "#/components/schemas/VerifyCommuneDto"
-          },
-          "issueDate": {
-            "type": "string"
           }
         },
         "required": [
-          "valid"
+          "status"
         ]
       }
     }

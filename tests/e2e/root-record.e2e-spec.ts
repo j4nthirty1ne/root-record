@@ -175,6 +175,11 @@ describe('corrections', () => {
     const g2 = await request(INST).post('/gdi/id-applications').send({ rootRecordId: S.E.kidc, consentToken: t2 });
     expect(g2.status).toBe(201);
 
+    // The copy printed before the correction (v1); E's sangkat chief is acting → ចៅសង្កាត់ស្តីទី
+    const certV1 = await request(INST).get(`/moi/clerk/records/${S.E.kidc}/certificate`).expect(200);
+    expect(certV1.body.registrar).toMatchObject({ titleKh: 'ចៅសង្កាត់ស្តីទី', acting: true });
+    expect(certV1.body.record.placeOfBirth).toMatchObject(certV1.body.record.residenceAtBirth); // seed: place of birth = residence
+
     const corr = await request(INST)
       .post(`/moi/records/${S.E.kidc}/corrections`)
       .send({ type: 'NAME_LATIN_SPELLING', changes: { firstNameEn: 'CHANMONY' }, reason: 'typo', requestedBy: 'clerk' })
@@ -193,6 +198,13 @@ describe('corrections', () => {
 
     const hist = await request(INST).get(`/moi/records/${S.E.kidc}/corrections`).expect(200);
     expect(hist.body.revisions[0]).toMatchObject({ version: 2, correctionType: 'NAME_LATIN_SPELLING' });
+
+    // The old printed copy is now superseded; the reprint (v2) verifies as valid.
+    const old = await request(INST).get(`/moi/verify/${certV1.body.qrToken}`).expect(200);
+    expect(old.body).toMatchObject({ status: 'superseded', childNameEn: 'TEP CHANMONY' });
+    const certV2 = await request(INST).get(`/moi/clerk/records/${S.E.kidc}/certificate`).expect(200);
+    expect(certV2.body.qrToken).not.toBe(certV1.body.qrToken);
+    expect((await request(INST).get(`/moi/verify/${certV2.body.qrToken}`).expect(200)).body.status).toBe('valid');
   });
 
   it('a completely different name requires a court order', async () => {
@@ -243,11 +255,26 @@ describe('birth registration + QR', () => {
       father: expect.objectContaining({ idNumber: NID.A_FATHER }),
     });
     expect(JSON.stringify(cert.body)).not.toContain('Calmette'); // the hospital stays in MoH
+    // Place of birth = the parents' residence at birth (MoI handbook), not the hospital's village (12020203).
+    const rec = cert.body.record;
+    expect(rec.placeOfBirth.code).not.toBe(S.births.A.placeCode);
+    expect(rec.placeOfBirth).toMatchObject({ ...rec.residenceAtBirth, country: 'កម្ពុជា' });
+    // Date of birth as printed: Khmer solar date with Khmer numerals; the lunar date stays in the record only.
+    expect(cert.body.dobKh).toMatch(/^ថ្ងៃ\S+ ទី[០-៩]{1,2} ខែ\S+ ឆ្នាំ[០-៩]{4}$/);
+    expect(rec.lunarDob).toEqual(expect.any(String));
+    expect(cert.body.dobKh).not.toContain(rec.lunarDob);
+    // Signer: the mother's commune is a សង្កាត់ → ចៅសង្កាត់ (chief on file, not acting).
+    expect(cert.body.registrar).toEqual({ name: 'ជា សុខា', titleKh: 'ចៅសង្កាត់', titleEn: 'Commune/Sangkat chief', acting: false });
+
     const v = await request(INST).get(`/moi/verify/${c.body.qrToken}`).expect(200);
-    expect(Object.keys(v.body).sort()).toEqual(['document', 'issueDate', 'issuingCommune', 'valid']);
-    expect(v.body.valid).toBe(true);
+    expect(Object.keys(v.body).sort()).toEqual(['certificateNo', 'childNameEn', 'childNameKh', 'issueDate', 'issuingCommune', 'status']);
+    expect(v.body).toMatchObject({ status: 'valid', certificateNo: rec.certificateNo, childNameKh: 'កែវ សុវណ្ណ', childNameEn: 'KEO SOVANN' });
+    const answer = JSON.stringify(v.body);
+    for (const secret of [c.body.kidc, NID.A_MOTHER, NID.A_FATHER, rec.mother.lastNameEn, rec.mother.firstNameKh, rec.father.firstNameEn]) {
+      expect(answer).not.toContain(secret); // no KIDC, no parents' data
+    }
     const bad = await request(INST).get(`/moi/verify/${c.body.qrToken.slice(0, -2)}xx`).expect(200);
-    expect(bad.body.valid).toBe(false);
+    expect(bad.body).toEqual({ status: 'invalid', reason: 'SIGNATURE_INVALID' });
   });
 
   it('validation blocks an inconsistent clerk edit without saving', async () => {

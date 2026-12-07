@@ -369,7 +369,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** [public] Verify a birth-certificate QR: valid/invalid, issuing commune, issue date — no personal data */
+        /** [public] Verify a birth-certificate QR: status (valid / revoked / superseded / invalid), certificate no., child name (Khmer + Latin), issue date, issuing commune — no parents, no KIDC */
         get: operations["MoiPublic_verify"];
         put?: never;
         post?: never;
@@ -386,8 +386,28 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** [public] Province/district/commune code list (no free-text addresses) */
+        /**
+         * [public] Admin areas for cascading dropdowns (Ministry of Planning 2023)
+         * @description No parameters: the provinces. `parent`: the children of that area. `type`: a level (PROVINCE, DISTRICT, COMMUNE, VILLAGE) or a specific type (KHAN, KRONG, SANGKAT…); without `parent` it lists every area of that type.
+         */
         get: operations["MoiPublic_areas"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/moi/admin-areas/{code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** [public] One admin area with its parents (to pre-fill cascading dropdowns from a village code) */
+        get: operations["MoiPublic_area"];
         put?: never;
         post?: never;
         delete?: never;
@@ -926,8 +946,8 @@ export interface components {
             id: string;
             name: string;
             nameKh: string;
+            /** @description Village code of the hospital */
             placeCode: string;
-            village: string;
         };
         NotificationDto: {
             id: string;
@@ -972,8 +992,8 @@ export interface components {
             /** @example 2026-11-25T01:30:00.000Z */
             birthDatetime: string;
             /**
-             * @description Commune code of the place of birth
-             * @example 120202
+             * @description Village code of the place of birth (Ministry of Planning 2023 list)
+             * @example 12020203
              */
             placeCode: string;
             /** @example 3200 */
@@ -1015,6 +1035,8 @@ export interface components {
             data: Record<string, never>;
         };
         PlaceDto: {
+            /** @description Village code (Ministry of Planning 2023); null for a place abroad */
+            code: string | null;
             /** @example ភូមិ៣ */
             village: string;
             /** @example សង្កាត់វត្តភ្នំ */
@@ -1053,17 +1075,19 @@ export interface components {
             dob: string;
             lunarDob: string | null;
             nationality: string;
-            /** @description Commune code of the place of birth */
+            /** @description Village code of the place of birth */
             placeOfBirthCode: string;
-            pobVillage: string;
             provinceCode: string;
             districtCode: string;
             communeCode: string;
-            residenceVillage: string;
+            /** @description Village code of the residence at birth */
+            residenceVillageCode: string;
             mother: components["schemas"]["ParentRecordDto"];
             father: components["schemas"]["ParentRecordDto"] | null;
         };
         ResidenceDto: {
+            /** @description Village code (Ministry of Planning 2023) */
+            code: string | null;
             /** @example ភូមិ៣ */
             village: string;
             /** @example សង្កាត់ទន្លេបាសាក់ */
@@ -1076,6 +1100,7 @@ export interface components {
         NotifiedDto: {
             gender: string;
             birthDate: string;
+            /** @description Village code */
             placeCode: string;
         };
         ValidationIssueDto: {
@@ -1127,15 +1152,10 @@ export interface components {
             /** @example 2026-11-25T01:30:00.000Z */
             birthAt: string;
             /**
-             * @description Commune code of the place of birth
-             * @example 120202
+             * @description Village code of the place of birth (the hospital location)
+             * @example 12020203
              */
             placeCode: string;
-            /**
-             * @description Village of the place of birth
-             * @example ភូមិ៣
-             */
-            placeVillage?: string;
             /** @example កែវ */
             lastNameKh: string;
             /** @example សុវណ្ណ */
@@ -1146,6 +1166,8 @@ export interface components {
             firstNameEn: string;
         };
         PlaceInputDto: {
+            /** @example 12020203 */
+            code?: string | null;
             village?: string;
             commune?: string;
             district?: string;
@@ -1182,12 +1204,16 @@ export interface components {
             districtCode?: string;
             /** @example 120101 */
             communeCode?: string;
-            /** @example ភូមិ៣ */
-            residenceVillage?: string;
-            /** @example 120202 */
+            /**
+             * @description Village code of the residence at birth
+             * @example 12010101
+             */
+            residenceVillageCode?: string;
+            /**
+             * @description Village code of the place of birth
+             * @example 12020203
+             */
             placeOfBirthCode?: string;
-            /** @example ភូមិ៣ */
-            pobVillage?: string;
             mother?: components["schemas"]["ParentPatchDto"];
             father?: components["schemas"]["ParentPatchDto"];
         };
@@ -1327,6 +1353,21 @@ export interface components {
             status: string;
             internal: components["schemas"]["DraftFieldsDto"];
         };
+        CertificateSignerDto: {
+            /**
+             * @description Name of the chief who signs ("" when none is on file)
+             * @example ជា សុខា
+             */
+            name: string;
+            /**
+             * @description From the issuing commune type: ឃុំ → មេឃុំ, សង្កាត់ → ចៅសង្កាត់; + ស្តីទី when acting
+             * @example ចៅសង្កាត់
+             */
+            titleKh: string;
+            /** @example Commune/Sangkat chief */
+            titleEn: string;
+            acting: boolean;
+        };
         IssuingCommuneDto: {
             code: string;
             nameKh: string;
@@ -1340,6 +1381,12 @@ export interface components {
             record: components["schemas"]["RootRecordDto"];
             version: number;
             issueDate: string;
+            /**
+             * @description Date of birth as printed: solar date in Khmer, Khmer numerals (no lunar date)
+             * @example ថ្ងៃសុក្រ ទី២៣ ខែតុលា ឆ្នាំ២០២០
+             */
+            dobKh: string;
+            registrar: components["schemas"]["CertificateSignerDto"];
             issuingCommune: components["schemas"]["IssuingCommuneDto"];
             qrToken: string;
             verifyUrl: string;
@@ -1375,21 +1422,61 @@ export interface components {
             nameEn: string | null;
         };
         VerifyResultDto: {
-            valid: boolean;
-            /** @example SIGNATURE_INVALID */
+            /**
+             * @description valid; revoked = record cancelled; superseded = corrected after this copy was printed; invalid = forged or unknown code
+             * @enum {string}
+             */
+            status: "valid" | "revoked" | "superseded" | "invalid";
+            /**
+             * @description Only when invalid
+             * @example SIGNATURE_INVALID
+             */
             reason?: string;
-            document?: string;
-            issuingCommune?: components["schemas"]["VerifyCommuneDto"];
+            /** @example 0001 */
+            certificateNo?: string;
+            /** @example កែវ សុវណ្ណ */
+            childNameKh?: string;
+            /** @example KEO SOVANN */
+            childNameEn?: string;
+            /** @example 2026-12-07 */
             issueDate?: string;
+            issuingCommune?: components["schemas"]["VerifyCommuneDto"];
         };
         AdminAreaDto: {
             code: string;
+            /**
+             * @description Specific type: a district can be a KHAN or KRONG, a commune a SANGKAT
+             * @enum {string}
+             */
+            type: "PROVINCE" | "DISTRICT" | "KHAN" | "KRONG" | "COMMUNE" | "SANGKAT" | "VILLAGE";
             /** @enum {string} */
-            level: "PROVINCE" | "DISTRICT" | "COMMUNE";
+            level: "PROVINCE" | "DISTRICT" | "COMMUNE" | "VILLAGE";
+            /** @description Khmer name ("" when the source list has none) */
             nameKh: string;
+            /** @description Latin name ("" when the source list has none) */
             nameEn: string;
             parentCode: string | null;
             registrarName: string | null;
+            registrarActing: boolean;
+        };
+        AdminAreaWithPathDto: {
+            code: string;
+            /**
+             * @description Specific type: a district can be a KHAN or KRONG, a commune a SANGKAT
+             * @enum {string}
+             */
+            type: "PROVINCE" | "DISTRICT" | "KHAN" | "KRONG" | "COMMUNE" | "SANGKAT" | "VILLAGE";
+            /** @enum {string} */
+            level: "PROVINCE" | "DISTRICT" | "COMMUNE" | "VILLAGE";
+            /** @description Khmer name ("" when the source list has none) */
+            nameKh: string;
+            /** @description Latin name ("" when the source list has none) */
+            nameEn: string;
+            parentCode: string | null;
+            registrarName: string | null;
+            registrarActing: boolean;
+            /** @description The area and its parents, province first */
+            path: components["schemas"]["AdminAreaDto"][];
         };
         LoginDto: {
             /** @example 100000004 */
@@ -2328,7 +2415,10 @@ export interface operations {
     };
     MoiPublic_areas: {
         parameters: {
-            query?: never;
+            query?: {
+                parent?: string;
+                type?: "PROVINCE" | "DISTRICT" | "COMMUNE" | "VILLAGE" | "KHAN" | "KRONG" | "SANGKAT";
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -2341,6 +2431,27 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AdminAreaDto"][];
+                };
+            };
+        };
+    };
+    MoiPublic_area: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminAreaWithPathDto"];
                 };
             };
         };

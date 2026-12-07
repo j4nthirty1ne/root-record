@@ -3,6 +3,7 @@ export * from './crypto';
 export * from './jwt';
 export * from './records';
 export * from './kidc';
+export * from './admin-areas';
 export * from './dates';
 export * from './text';
 export * from './env';

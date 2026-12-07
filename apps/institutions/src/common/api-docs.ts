@@ -12,6 +12,7 @@ export class ErrorBodyDto {
 
 /** Place names as written on the certificate (Khmer). */
 export class PlaceDto {
+  @ApiProperty({ type: String, nullable: true, description: 'Village code (Ministry of Planning 2023); null for a place abroad' }) code!: string | null;
   @ApiProperty({ example: 'ភូមិ៣' }) village!: string;
   @ApiProperty({ example: 'សង្កាត់វត្តភ្នំ' }) commune!: string;
   @ApiProperty({ example: 'ខណ្ឌដូនពេញ' }) district!: string;
@@ -20,6 +21,7 @@ export class PlaceDto {
 }
 
 export class ResidenceDto {
+  @ApiProperty({ type: String, nullable: true, description: 'Village code (Ministry of Planning 2023)' }) code!: string | null;
   @ApiProperty({ example: 'ភូមិ៣' }) village!: string;
   @ApiProperty({ example: 'សង្កាត់ទន្លេបាសាក់' }) commune!: string;
   @ApiProperty({ example: 'ខណ្ឌចំការមន' }) district!: string;

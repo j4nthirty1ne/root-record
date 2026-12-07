@@ -649,6 +649,11 @@
       "PlaceDto": {
         "type": "object",
         "properties": {
+          "code": {
+            "type": "string",
+            "nullable": true,
+            "description": "Village code (Ministry of Planning 2023); null for a place abroad"
+          },
           "village": {
             "type": "string",
             "example": "ភូមិ៣"
@@ -671,6 +676,7 @@
           }
         },
         "required": [
+          "code",
           "village",
           "commune",
           "district",
@@ -701,6 +707,11 @@
       "ResidenceDto": {
         "type": "object",
         "properties": {
+          "code": {
+            "type": "string",
+            "nullable": true,
+            "description": "Village code (Ministry of Planning 2023)"
+          },
           "village": {
             "type": "string",
             "example": "ភូមិ៣"
@@ -719,6 +730,7 @@
           }
         },
         "required": [
+          "code",
           "village",
           "commune",
           "district",

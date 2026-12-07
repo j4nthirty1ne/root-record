@@ -102,7 +102,7 @@ async function sendPreset(preset: 'A' | 'B'): Promise<string> {
         ...(p.fatherNid ? { fatherNid: p.fatherNid } : {}),
         childGender: p.childGender,
         birthDatetime: new Date(localDateTimeInput(5)).toISOString(),
-        placeCode: '120202',
+        placeCode: '12020203',
         birthWeightGrams: p.birthWeightGrams,
         proposedLastNameKh: p.proposedLastNameKh,
         proposedFirstNameKh: p.proposedFirstNameKh,
@@ -187,7 +187,10 @@ export const SCENARIOS: Scenario[] = [
       {
         id: 'A4',
         label: { en: 'Certificate & public QR check', km: 'សំបុត្រកំណើត និងការផ្ទៀងផ្ទាត់ QR' },
-        say: { en: 'Anyone can verify the certificate — valid, which commune, which date. No personal data.', km: 'អ្នកណាក៏អាចផ្ទៀងផ្ទាត់បាន — ត្រឹមត្រូវ ឃុំណា ថ្ងៃណា។ គ្មានទិន្នន័យផ្ទាល់ខ្លួន។' },
+        say: {
+          en: "Anyone can verify the certificate — valid, which certificate, the child's name, which commune, which date. No parents' data, no KIDC.",
+          km: 'អ្នកណាក៏អាចផ្ទៀងផ្ទាត់បាន — ត្រឹមត្រូវ លេខសំបុត្រ ឈ្មោះកុមារ ឃុំណា ថ្ងៃណា។ គ្មានទិន្នន័យឪពុកម្តាយ គ្មាន KIDC។',
+        },
         panes: (ctx) => [`/commune/certificate/${ctx.ridA ?? ''}`, `/verify?code=${encodeURIComponent(ctx.qrA ?? '')}`],
         run: async (ctx) => {
           if (!ctx.ridA) throw new ApiError(0, 'ORDER', 'Run A3 first');

@@ -1,6 +1,6 @@
 import { Body, Controller, Get, HttpCode, Param, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
-import { ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiPropertyOptional, ApiSecurity, ApiTags } from '@nestjs/swagger';
-import { ErrorCode } from '@rr/shared';
+import { ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiPropertyOptional, ApiQuery, ApiSecurity, ApiTags } from '@nestjs/swagger';
+import { AREA_LEVELS, AREA_TYPES, ErrorCode } from '@rr/shared';
 import { IsOptional, IsString } from 'class-validator';
 import { apiError } from '../common/api-error';
 import { RootRecordDto } from '../common/api-docs';
@@ -8,6 +8,7 @@ import { GatewayRequest, GatewayRequestGuard } from '../common/gateway-request.g
 import { CorrectionDto, CreateDraftDto, ParentConfirmDto, UpdateDraftDto } from './dto';
 import {
   AdminAreaDto,
+  AdminAreaWithPathDto,
   CertificateDto,
   ChildrenDto,
   CitizenSummaryDto,
@@ -199,7 +200,10 @@ export class MoiPublicController {
 
   @Get('verify/:qrToken')
   @ApiTags('verify')
-  @ApiOperation({ summary: '[public] Verify a birth-certificate QR: valid/invalid, issuing commune, issue date — no personal data' })
+  @ApiOperation({
+    summary:
+      '[public] Verify a birth-certificate QR: status (valid / revoked / superseded / invalid), certificate no., child name (Khmer + Latin), issue date, issuing commune — no parents, no KIDC',
+  })
   @ApiOkResponse({ type: VerifyResultDto })
   verify(@Param('qrToken') token: string) {
     return this.moi.verify(token);
@@ -207,9 +211,27 @@ export class MoiPublicController {
 
   @Get('admin-areas')
   @ApiTags('moi-registry')
-  @ApiOperation({ summary: '[public] Province/district/commune code list (no free-text addresses)' })
+  @ApiOperation({
+    summary: '[public] Admin areas for cascading dropdowns (Ministry of Planning 2023)',
+    description:
+      'No parameters: the provinces. `parent`: the children of that area. `type`: a level (PROVINCE, DISTRICT, COMMUNE, VILLAGE) ' +
+      'or a specific type (KHAN, KRONG, SANGKAT…); without `parent` it lists every area of that type.',
+  })
+  @ApiQuery({ name: 'parent', required: false, example: '12' })
+  @ApiQuery({ name: 'type', required: false, enum: [...AREA_LEVELS, ...AREA_TYPES.filter((t) => !(AREA_LEVELS as readonly string[]).includes(t))] })
   @ApiOkResponse({ type: [AdminAreaDto] })
-  areas() {
-    return this.moi.listAreas();
+  areas(@Query('parent') parent?: string, @Query('type') type?: string) {
+    if (type && !(AREA_LEVELS as readonly string[]).includes(type) && !AREA_TYPES.includes(type)) {
+      throw apiError(400, ErrorCode.VALIDATION_FAILED, `type must be one of ${[...new Set([...AREA_LEVELS, ...AREA_TYPES])].join(', ')}`);
+    }
+    return this.moi.listAreas(parent || undefined, type || undefined);
+  }
+
+  @Get('admin-areas/:code')
+  @ApiTags('moi-registry')
+  @ApiOperation({ summary: '[public] One admin area with its parents (to pre-fill cascading dropdowns from a village code)' })
+  @ApiOkResponse({ type: AdminAreaWithPathDto })
+  area(@Param('code') code: string) {
+    return this.moi.getArea(code);
   }
 }

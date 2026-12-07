@@ -5,6 +5,8 @@ import { IsIn, IsISO8601, IsNotEmpty, IsObject, IsOptional, IsString, Matches, V
 
 const NID = /^\d{9}$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
+/** Admin-area code (Ministry of Planning 2023 list); whether it exists is checked by validation. */
+const AREA = /^\d{1,12}$/;
 
 /** Sent by MOH (through the gateway) for each hospital birth. The hospital name is not sent. */
 export class CreateDraftDto {
@@ -14,15 +16,16 @@ export class CreateDraftDto {
   @ApiPropertyOptional({ example: '100000002' }) @IsOptional() @Matches(NID) fatherIdNumber?: string;
   @ApiProperty({ enum: ['M', 'F'] }) @IsIn(['M', 'F']) gender!: 'M' | 'F';
   @ApiProperty({ example: '2026-11-25T01:30:00.000Z' }) @IsISO8601() birthAt!: string;
-  @ApiProperty({ example: '120202', description: 'Commune code of the place of birth' }) @Matches(/^\d{6}$/) placeCode!: string;
-  @ApiPropertyOptional({ example: 'ភូមិ៣', description: 'Village of the place of birth' }) @IsOptional() @IsString() placeVillage?: string;
+  @ApiProperty({ example: '12020203', description: 'Village code of the place of birth (the hospital location)' }) @Matches(AREA) placeCode!: string;
   @ApiProperty({ example: 'កែវ' }) @IsString() @IsNotEmpty() lastNameKh!: string;
   @ApiProperty({ example: 'សុវណ្ណ' }) @IsString() @IsNotEmpty() firstNameKh!: string;
   @ApiProperty({ example: 'KEO' }) @IsString() @IsNotEmpty() lastNameEn!: string;
   @ApiProperty({ example: 'SOVANN' }) @IsString() @IsNotEmpty() firstNameEn!: string;
 }
 
+/** In Cambodia send `code` (village code; names are filled from the list). Abroad send `country` + free-text names and `code: null`. */
 export class PlaceInputDto {
+  @ApiPropertyOptional({ type: String, nullable: true, example: '12020203' }) @IsOptional() @Matches(AREA) code?: string | null;
   @ApiPropertyOptional() @IsOptional() @IsString() village?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() commune?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() district?: string;
@@ -54,12 +57,11 @@ export class UpdateDraftDto {
   @ApiPropertyOptional({ enum: ['M', 'F'] }) @IsOptional() @IsString() gender?: string;
   @ApiPropertyOptional({ example: '2026-11-25' }) @IsOptional() @Matches(DATE) dob?: string;
   @ApiPropertyOptional({ example: 'KHM' }) @IsOptional() @IsString() nationality?: string;
-  @ApiPropertyOptional({ example: '12' }) @IsOptional() @Matches(/^\d{2}$/) provinceCode?: string;
-  @ApiPropertyOptional({ example: '1201' }) @IsOptional() @Matches(/^\d{4}$/) districtCode?: string;
-  @ApiPropertyOptional({ example: '120101' }) @IsOptional() @Matches(/^\d{6}$/) communeCode?: string;
-  @ApiPropertyOptional({ example: 'ភូមិ៣' }) @IsOptional() @IsString() residenceVillage?: string;
-  @ApiPropertyOptional({ example: '120202' }) @IsOptional() @Matches(/^\d{6}$/) placeOfBirthCode?: string;
-  @ApiPropertyOptional({ example: 'ភូមិ៣' }) @IsOptional() @IsString() pobVillage?: string;
+  @ApiPropertyOptional({ example: '12' }) @IsOptional() @Matches(AREA) provinceCode?: string;
+  @ApiPropertyOptional({ example: '1201' }) @IsOptional() @Matches(AREA) districtCode?: string;
+  @ApiPropertyOptional({ example: '120101' }) @IsOptional() @Matches(AREA) communeCode?: string;
+  @ApiPropertyOptional({ example: '12010101', description: 'Village code of the residence at birth' }) @IsOptional() @Matches(AREA) residenceVillageCode?: string;
+  @ApiPropertyOptional({ example: '12020203', description: 'Village code of the place of birth' }) @IsOptional() @Matches(AREA) placeOfBirthCode?: string;
   @ApiPropertyOptional({ type: ParentPatchDto }) @IsOptional() @ValidateNested() @Type(() => ParentPatchDto) mother?: ParentPatchDto;
   @ApiPropertyOptional({ type: ParentPatchDto }) @IsOptional() @ValidateNested() @Type(() => ParentPatchDto) father?: ParentPatchDto;
 }

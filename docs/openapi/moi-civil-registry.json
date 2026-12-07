@@ -608,8 +608,36 @@
     },
     "/moi/admin-areas": {
       "get": {
+        "description": "No parameters: the provinces. `parent`: the children of that area. `type`: a level (PROVINCE, DISTRICT, COMMUNE, VILLAGE) or a specific type (KHAN, KRONG, SANGKAT…); without `parent` it lists every area of that type.",
         "operationId": "MoiPublic_areas",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "parent",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "12",
+              "type": "string"
+            }
+          },
+          {
+            "name": "type",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "PROVINCE",
+                "DISTRICT",
+                "COMMUNE",
+                "VILLAGE",
+                "KHAN",
+                "KRONG",
+                "SANGKAT"
+              ],
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "",
@@ -625,7 +653,39 @@
             }
           }
         },
-        "summary": "[public] Province/district/commune code list (no free-text addresses)",
+        "summary": "[public] Admin areas for cascading dropdowns (Ministry of Planning 2023)",
+        "tags": [
+          "MoiPublic",
+          "moi-registry"
+        ]
+      }
+    },
+    "/moi/admin-areas/{code}": {
+      "get": {
+        "operationId": "MoiPublic_area",
+        "parameters": [
+          {
+            "name": "code",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminAreaWithPathDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "[public] One admin area with its parents (to pre-fill cascading dropdowns from a village code)",
         "tags": [
           "MoiPublic",
           "moi-registry"
@@ -667,19 +727,35 @@
           "code": {
             "type": "string"
           },
+          "type": {
+            "type": "string",
+            "enum": [
+              "PROVINCE",
+              "DISTRICT",
+              "KHAN",
+              "KRONG",
+              "COMMUNE",
+              "SANGKAT",
+              "VILLAGE"
+            ],
+            "description": "Specific type: a district can be a KHAN or KRONG, a commune a SANGKAT"
+          },
           "level": {
             "type": "string",
             "enum": [
               "PROVINCE",
               "DISTRICT",
-              "COMMUNE"
+              "COMMUNE",
+              "VILLAGE"
             ]
           },
           "nameKh": {
-            "type": "string"
+            "type": "string",
+            "description": "Khmer name (\"\" when the source list has none)"
           },
           "nameEn": {
-            "type": "string"
+            "type": "string",
+            "description": "Latin name (\"\" when the source list has none)"
           },
           "parentCode": {
             "type": "string",
@@ -688,15 +764,87 @@
           "registrarName": {
             "type": "string",
             "nullable": true
+          },
+          "registrarActing": {
+            "type": "boolean"
           }
         },
         "required": [
           "code",
+          "type",
           "level",
           "nameKh",
           "nameEn",
           "parentCode",
-          "registrarName"
+          "registrarName",
+          "registrarActing"
+        ]
+      },
+      "AdminAreaWithPathDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "PROVINCE",
+              "DISTRICT",
+              "KHAN",
+              "KRONG",
+              "COMMUNE",
+              "SANGKAT",
+              "VILLAGE"
+            ],
+            "description": "Specific type: a district can be a KHAN or KRONG, a commune a SANGKAT"
+          },
+          "level": {
+            "type": "string",
+            "enum": [
+              "PROVINCE",
+              "DISTRICT",
+              "COMMUNE",
+              "VILLAGE"
+            ]
+          },
+          "nameKh": {
+            "type": "string",
+            "description": "Khmer name (\"\" when the source list has none)"
+          },
+          "nameEn": {
+            "type": "string",
+            "description": "Latin name (\"\" when the source list has none)"
+          },
+          "parentCode": {
+            "type": "string",
+            "nullable": true
+          },
+          "registrarName": {
+            "type": "string",
+            "nullable": true
+          },
+          "registrarActing": {
+            "type": "boolean"
+          },
+          "path": {
+            "description": "The area and its parents, province first",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminAreaDto"
+            }
+          }
+        },
+        "required": [
+          "code",
+          "type",
+          "level",
+          "nameKh",
+          "nameEn",
+          "parentCode",
+          "registrarName",
+          "registrarActing",
+          "path"
         ]
       },
       "CertificateDto": {
@@ -710,6 +858,14 @@
           },
           "issueDate": {
             "type": "string"
+          },
+          "dobKh": {
+            "type": "string",
+            "example": "ថ្ងៃសុក្រ ទី២៣ ខែតុលា ឆ្នាំ២០២០",
+            "description": "Date of birth as printed: solar date in Khmer, Khmer numerals (no lunar date)"
+          },
+          "registrar": {
+            "$ref": "#/components/schemas/CertificateSignerDto"
           },
           "issuingCommune": {
             "$ref": "#/components/schemas/IssuingCommuneDto"
@@ -725,9 +881,39 @@
           "record",
           "version",
           "issueDate",
+          "dobKh",
+          "registrar",
           "issuingCommune",
           "qrToken",
           "verifyUrl"
+        ]
+      },
+      "CertificateSignerDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "example": "ជា សុខា",
+            "description": "Name of the chief who signs (\"\" when none is on file)"
+          },
+          "titleKh": {
+            "type": "string",
+            "example": "ចៅសង្កាត់",
+            "description": "From the issuing commune type: ឃុំ → មេឃុំ, សង្កាត់ → ចៅសង្កាត់; + ស្តីទី when acting"
+          },
+          "titleEn": {
+            "type": "string",
+            "example": "Commune/Sangkat chief"
+          },
+          "acting": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "titleKh",
+          "titleEn",
+          "acting"
         ]
       },
       "ChildDto": {
@@ -1017,13 +1203,8 @@
           },
           "placeCode": {
             "type": "string",
-            "example": "120202",
-            "description": "Commune code of the place of birth"
-          },
-          "placeVillage": {
-            "type": "string",
-            "example": "ភូមិ៣",
-            "description": "Village of the place of birth"
+            "example": "12020203",
+            "description": "Village code of the place of birth (the hospital location)"
           },
           "lastNameKh": {
             "type": "string",
@@ -1089,10 +1270,7 @@
           },
           "placeOfBirthCode": {
             "type": "string",
-            "description": "Commune code of the place of birth"
-          },
-          "pobVillage": {
-            "type": "string"
+            "description": "Village code of the place of birth"
           },
           "provinceCode": {
             "type": "string"
@@ -1103,8 +1281,9 @@
           "communeCode": {
             "type": "string"
           },
-          "residenceVillage": {
-            "type": "string"
+          "residenceVillageCode": {
+            "type": "string",
+            "description": "Village code of the residence at birth"
           },
           "mother": {
             "$ref": "#/components/schemas/ParentRecordDto"
@@ -1129,11 +1308,10 @@
           "lunarDob",
           "nationality",
           "placeOfBirthCode",
-          "pobVillage",
           "provinceCode",
           "districtCode",
           "communeCode",
-          "residenceVillage",
+          "residenceVillageCode",
           "mother",
           "father"
         ]
@@ -1209,7 +1387,8 @@
             "type": "string"
           },
           "placeCode": {
-            "type": "string"
+            "type": "string",
+            "description": "Village code"
           }
         },
         "required": [
@@ -1313,6 +1492,11 @@
       "PlaceDto": {
         "type": "object",
         "properties": {
+          "code": {
+            "type": "string",
+            "nullable": true,
+            "description": "Village code (Ministry of Planning 2023); null for a place abroad"
+          },
           "village": {
             "type": "string",
             "example": "ភូមិ៣"
@@ -1335,6 +1519,7 @@
           }
         },
         "required": [
+          "code",
           "village",
           "commune",
           "district",
@@ -1345,6 +1530,11 @@
       "PlaceInputDto": {
         "type": "object",
         "properties": {
+          "code": {
+            "type": "string",
+            "nullable": true,
+            "example": "12020203"
+          },
           "village": {
             "type": "string"
           },
@@ -1490,6 +1680,11 @@
       "ResidenceDto": {
         "type": "object",
         "properties": {
+          "code": {
+            "type": "string",
+            "nullable": true,
+            "description": "Village code (Ministry of Planning 2023)"
+          },
           "village": {
             "type": "string",
             "example": "ភូមិ៣"
@@ -1508,6 +1703,7 @@
           }
         },
         "required": [
+          "code",
           "village",
           "commune",
           "district",
@@ -1718,17 +1914,15 @@
             "type": "string",
             "example": "120101"
           },
-          "residenceVillage": {
+          "residenceVillageCode": {
             "type": "string",
-            "example": "ភូមិ៣"
+            "example": "12010101",
+            "description": "Village code of the residence at birth"
           },
           "placeOfBirthCode": {
             "type": "string",
-            "example": "120202"
-          },
-          "pobVillage": {
-            "type": "string",
-            "example": "ភូមិ៣"
+            "example": "12020203",
+            "description": "Village code of the place of birth"
           },
           "mother": {
             "$ref": "#/components/schemas/ParentPatchDto"

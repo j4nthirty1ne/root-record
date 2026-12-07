@@ -80,7 +80,7 @@ Good things to show live:
 | **Camera doesn’t work** | — | All QR inputs **default to paste**: the 📷 button is optional. Paste a KIDC (cheat sheet below) into School / ID office, or the verify code into /verify. The code is in the `/verify?code=…` link under the certificate. |
 | **Backend crashed** | toasts “Cannot reach the server” | In the terminal: `Ctrl+C`, then `pnpm start:all` (≈ 5 s). Data is kept in Postgres. Press **Reset demo** if the story is out of order. |
 | **Database down** | errors everywhere | `pnpm db:up`, wait 5 s, then **Reset demo**. |
-| **Everything fails** | — | Show the recorded run instead: the screenshots in `docs/rehearsal/` (in step order) and the CLI demo output `docs/demo-output.txt` (62 checks). Or run `pnpm demo` in a terminal: it tells the whole story in text. |
+| **Everything fails** | — | Show the recorded run instead: the screenshots in `docs/rehearsal/` (in step order) and the CLI demo output `docs/demo-output.txt` (68 checks). Or run `pnpm demo` in a terminal: it tells the whole story in text. |
 
 ---
 

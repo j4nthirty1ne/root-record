@@ -1,7 +1,10 @@
 import {
+  AreaRef,
+  CAMBODIA_KH,
   CorrectionType,
   NAME_FIELDS,
   ParentRecord,
+  Place,
   ageInYears,
   isIsoDate,
   isKhmerText,
@@ -9,6 +12,7 @@ import {
   levenshtein,
   normaliseKhmerName,
   normaliseLatinName,
+  villageChain,
 } from '@rr/shared';
 import { checkRomanisation } from './romanisation';
 
@@ -35,22 +39,15 @@ export interface DraftFields {
   dob: string;
   lunarDob: string | null;
   nationality: string;
-  /** Commune code of the place of birth (admin-area list) + village text. */
+  /** Village code of the place of birth (admin-area list). */
   placeOfBirthCode: string;
-  pobVillage: string;
-  /** Residence at birth = registration commune. */
+  /** Residence at birth = registration commune: province → district → commune → village codes. */
   provinceCode: string;
   districtCode: string;
   communeCode: string;
-  residenceVillage: string;
+  residenceVillageCode: string;
   mother: ParentRecord;
   father: ParentRecord | null;
-}
-
-export interface AreaRef {
-  code: string;
-  level: string;
-  parentCode: string | null;
 }
 
 /** National ID register entry for a parent (to cross-check what is on the record). */
@@ -68,7 +65,6 @@ export interface ValidationContext {
   today: string;
   /** Hospital notification snapshot (null for corrections / non-hospital births). */
   notification: { gender: string; birthDate: string; placeCode: string } | null;
-  hospitalCommuneCode: string | null;
   areas: Map<string, AreaRef>;
   /** Register entries for the parents' idNumbers (null when not given or not found). */
   mother: CitizenRef | null;
@@ -142,6 +138,7 @@ function checkParent(
   p: ParentRecord,
   reg: CitizenRef | null,
   childDob: string,
+  areas: ReadonlyMap<string, AreaRef>,
 ): ValidationIssue[] {
   const T = CorrectionType.PARENT_DETAILS;
   const who = role === 'mother' ? 'Mother' : 'Father';
@@ -159,10 +156,7 @@ function checkParent(
       );
     }
   }
-  const pob = p.placeOfBirth;
-  if (!pob || !pob.province?.trim() || !pob.country?.trim()) {
-    issues.push(E('PARENT_PLACE_OF_BIRTH_MISSING', `${role}.placeOfBirth`, T, `${who}: place of birth (at least province and country) is required`, undefined, 'WARNING'));
-  }
+  issues.push(...checkParentPlace(role, who, p.placeOfBirth, areas));
   if (p.idNumber) {
     if (!ID_NUMBER.test(p.idNumber)) {
       issues.push(E('PARENT_ID_INVALID', `${role}.idNumber`, T, `${who}: ID number must be 9 digits`));
@@ -184,6 +178,40 @@ function checkParent(
     }
   }
   return issues;
+}
+
+/**
+ * A parent's place of birth. In Cambodia it must be a village → commune → district → province chain from
+ * the admin-area list; abroad it has another country, no village code and free-text names.
+ */
+function checkParentPlace(role: 'mother' | 'father', who: string, pob: Place | null | undefined, areas: ReadonlyMap<string, AreaRef>): ValidationIssue[] {
+  const T = CorrectionType.PARENT_DETAILS;
+  const field = `${role}.placeOfBirth`;
+  const country = pob?.country?.trim() ?? '';
+  if (!pob || (!country && !pob.code)) {
+    return [E('PARENT_PLACE_OF_BIRTH_MISSING', field, T, `${who}: place of birth is required`, undefined, 'WARNING')];
+  }
+  if (!country || country === CAMBODIA_KH) {
+    if (!villageChain(areas, pob.code)) {
+      return [
+        E(
+          'PARENT_PLACE_OF_BIRTH_INVALID',
+          field,
+          T,
+          `${who}: place of birth in Cambodia must be a village from the admin-area list, with its commune, district and province`,
+          { code: pob.code },
+        ),
+      ];
+    }
+    return [];
+  }
+  if (pob.code) {
+    return [E('PARENT_PLACE_OF_BIRTH_INVALID', field, T, `${who}: a place of birth abroad (${country}) cannot have a Cambodian village code`, { code: pob.code })];
+  }
+  if (!pob.province?.trim() && !pob.district?.trim()) {
+    return [E('PARENT_PLACE_OF_BIRTH_MISSING', field, T, `${who}: place of birth abroad needs at least a city or region`, undefined, 'WARNING')];
+  }
+  return [];
 }
 
 /** All validation rules, grouped by the 9 correctable error types. Pure function. */
@@ -212,31 +240,49 @@ export function validateDraft(d: DraftFields, ctx: ValidationContext): Validatio
     issues.push(E('LUNAR_DATE_MISMATCH', 'lunarDob', T.LUNAR_DATE_OF_BIRTH, 'Lunar date does not match the Gregorian date of birth', { expected: ctx.expectedLunar }));
   }
 
-  // 6. Place of birth
-  const pob = ctx.areas.get(d.placeOfBirthCode);
-  if (!pob || pob.level !== 'COMMUNE') {
-    issues.push(E('PLACE_OF_BIRTH_UNKNOWN_CODE', 'placeOfBirth', T.PLACE_OF_BIRTH, `Place of birth "${d.placeOfBirthCode}" is not a commune code from the admin-area list`));
-  } else if (ctx.hospitalCommuneCode && d.placeOfBirthCode !== ctx.hospitalCommuneCode) {
+  // 6. Place of birth: a village (with its commune, district, province) from the list. MoI handbook: it is the
+  //    parents' permanent residence at the time of birth (not the hospital), so a different village is flagged.
+  if (!villageChain(ctx.areas, d.placeOfBirthCode)) {
     issues.push(
-      E('PLACE_OF_BIRTH_MISMATCH_HOSPITAL', 'placeOfBirth', T.PLACE_OF_BIRTH, `Place of birth ${d.placeOfBirthCode} does not match the hospital location (${ctx.hospitalCommuneCode})`),
+      E(
+        'PLACE_OF_BIRTH_UNKNOWN_CODE',
+        'placeOfBirth',
+        T.PLACE_OF_BIRTH,
+        `Place of birth "${d.placeOfBirthCode}" is not a village from the admin-area list (with its commune, district and province)`,
+      ),
+    );
+  } else if (d.placeOfBirthCode !== d.residenceVillageCode) {
+    issues.push(
+      E(
+        'PLACE_OF_BIRTH_NOT_RESIDENCE',
+        'placeOfBirth',
+        T.PLACE_OF_BIRTH,
+        `Place of birth ${d.placeOfBirthCode} differs from the residence at birth (${d.residenceVillageCode}); the place of birth is the parents' permanent residence`,
+        { residenceVillageCode: d.residenceVillageCode },
+        'WARNING',
+      ),
     );
   }
 
-  // 7. Residence at birth (registration address): codes from the list, consistent hierarchy
-  const prov = ctx.areas.get(d.provinceCode);
-  const dist = ctx.areas.get(d.districtCode);
-  const comm = ctx.areas.get(d.communeCode);
-  if (!prov || prov.level !== 'PROVINCE' || !dist || dist.level !== 'DISTRICT' || !comm || comm.level !== 'COMMUNE') {
-    issues.push(E('ADMIN_AREA_UNKNOWN_CODE', 'residenceAtBirth', T.REGISTRATION_ADDRESS, 'Province/district/commune must be chosen from the admin-area code list'));
-  } else if (dist.parentCode !== prov.code || comm.parentCode !== dist.code) {
-    issues.push(E('ADMIN_AREA_HIERARCHY', 'residenceAtBirth', T.REGISTRATION_ADDRESS, 'Commune is not in that district, or district is not in that province'));
+  // 7. Residence at birth (registration address): a village → commune → district → province chain from the list
+  const home = villageChain(ctx.areas, d.residenceVillageCode);
+  if (!home) {
+    issues.push(
+      E('ADMIN_AREA_UNKNOWN_CODE', 'residenceAtBirth', T.REGISTRATION_ADDRESS, 'Residence must be a village from the admin-area list, with its commune, district and province'),
+    );
+  } else if (home.commune.code !== d.communeCode || home.district.code !== d.districtCode || home.province.code !== d.provinceCode) {
+    issues.push(
+      E('ADMIN_AREA_HIERARCHY', 'residenceAtBirth', T.REGISTRATION_ADDRESS, 'Village is not in that commune, commune not in that district, or district not in that province', {
+        expected: { provinceCode: home.province.code, districtCode: home.district.code, communeCode: home.commune.code },
+      }),
+    );
   }
 
   // 8. Parents (and the child's nationality, which follows them)
   if (!d.nationality?.trim()) issues.push(E('NATIONALITY_MISSING', 'nationality', T.PARENT_DETAILS, 'Nationality is required'));
   if (!d.mother) issues.push(E('MOTHER_MISSING', 'mother', T.PARENT_DETAILS, 'The mother is required on a birth record'));
-  else issues.push(...checkParent('mother', d.mother, ctx.mother, d.dob));
-  if (d.father) issues.push(...checkParent('father', d.father, ctx.father, d.dob));
+  else issues.push(...checkParent('mother', d.mother, ctx.mother, d.dob, ctx.areas));
+  if (d.father) issues.push(...checkParent('father', d.father, ctx.father, d.dob, ctx.areas));
   if (d.mother?.idNumber && d.father?.idNumber && d.mother.idNumber === d.father.idNumber) {
     issues.push(E('PARENT_ID_DUPLICATED', 'father.idNumber', T.PARENT_DETAILS, 'Mother and father cannot have the same ID number'));
   }

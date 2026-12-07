@@ -140,6 +140,11 @@ async function main(): Promise<void> {
   info('residence at birth (from the mother)', draftA.residenceAtBirth);
   info('lunar DOB (auto)', draftA.fields.lunarDob);
   check('draft has no issues (no warnings, no errors)', draftA.issues.length === 0, draftA.issues);
+  check(
+    "place of birth = the parents' residence at birth (MoI handbook), not the hospital's village",
+    draftA.fields.placeOfBirthCode === draftA.fields.residenceVillageCode && draftA.fields.placeOfBirthCode !== S.births.A.placeCode,
+    { placeOfBirth: draftA.placeOfBirth, residenceAtBirth: draftA.residenceAtBirth, hospitalVillage: S.births.A.placeCode },
+  );
   check('birth weight and hospital name NOT on the birth record', !('birthWeightGrams' in draftA.fields) && !JSON.stringify(draftA).includes(nA.body.notification.hospitalName));
 
   step('Registrar sends the draft to the parents (MOI → CamDigiKey event)');
@@ -176,31 +181,47 @@ async function main(): Promise<void> {
   const certA = await http<Any>('GET', `${INST}/moi/clerk/records/${ridA}/certificate`);
   expectStatus(certA, 200, 'GET certificate');
   const recA = certA.body.record;
-  info('register', `book ${recA.registerBookNo}, certificate no. ${recA.certificateNo}, ${recA.registeredAt.slice(0, 10)}, at ${recA.issuedAtPlace}, registrar ${recA.registrarName}`);
+  info('register', `book ${recA.registerBookNo}, certificate no. ${recA.certificateNo}, ${recA.registeredAt.slice(0, 10)}, at ${recA.issuedAtPlace}`);
+  info('signed by', `${certA.body.registrar.titleKh} ${certA.body.registrar.name} (${certA.body.registrar.titleEn})`);
   info('child', `${nameKh(recA)} / ${nameEn(recA)}, ${recA.gender}, ${recA.dob}, ${recA.nationality}`);
+  info('date of birth as printed', certA.body.dobKh);
   info('father | mother', `${nameKh(recA.father)} (${recA.father.dob}) | ${nameKh(recA.mother)} (${recA.mother.dob})`);
   check(
     'certificate has register book, certificate no., both parents with place of birth, residence at birth',
     /^\d{2}\/\d{4}$/.test(recA.registerBookNo) && /^\d{4}$/.test(recA.certificateNo) && !!recA.mother?.placeOfBirth?.province && !!recA.father?.placeOfBirth?.province && !!recA.residenceAtBirth?.commune,
     recA,
   );
+  check(
+    'certificate date of birth: "ថ្ងៃ… ទី… ខែ… ឆ្នាំ…" in Khmer numerals, no lunar date',
+    /^ថ្ងៃ\S+ ទី[០-៩]{1,2} ខែ\S+ ឆ្នាំ[០-៩]{4}$/.test(certA.body.dobKh) && !certA.body.dobKh.includes(recA.lunarDob),
+    certA.body.dobKh,
+  );
+  check('signer title from the commune type: សង្កាត់ → ចៅសង្កាត់', certA.body.registrar.titleKh === 'ចៅសង្កាត់', certA.body.registrar);
 
   step('Public QR verification (like verify.gov.kh)');
   const vA = await http<Any>('GET', `${INST}/moi/verify/${cA.body.qrToken}`);
   info('answer', vA.body);
-  check('valid=true with issuing commune + issue date only', vA.body.valid === true && Object.keys(vA.body).sort().join() === 'document,issueDate,issuingCommune,valid');
+  check(
+    'status=valid with certificate no., child name (Kh + Latin), issue date, issuing commune only',
+    vA.body.status === 'valid' && Object.keys(vA.body).sort().join() === 'certificateNo,childNameEn,childNameKh,issueDate,issuingCommune,status',
+    vA.body,
+  );
+  check(
+    "verify answer has no KIDC and no parents' data",
+    ![ridA, NID.A_MOTHER, NID.A_FATHER, recA.mother.lastNameEn, recA.mother.firstNameKh, recA.father.firstNameEn].some((x) => JSON.stringify(vA.body).includes(x)),
+  );
   // Forgery: rewrite the issue date inside the QR payload but keep MOI's signature.
   const [qrBody, qrSig] = (cA.body.qrToken as string).split('.') as [string, string];
   const forgedPayload = { ...JSON.parse(Buffer.from(qrBody, 'base64url').toString('utf8')), d: '2001-01-01' };
   const forged = `${Buffer.from(JSON.stringify(forgedPayload)).toString('base64url')}.${qrSig}`;
   const vBad = await http<Any>('GET', `${INST}/moi/verify/${forged}`);
   info('forged token (issue date changed to 2001-01-01)', vBad.body);
-  check('forged QR → valid=false', vBad.body.valid === false && vBad.body.reason === 'SIGNATURE_INVALID');
+  check('forged QR → status=invalid', vBad.body.status === 'invalid' && vBad.body.reason === 'SIGNATURE_INVALID');
   // Re-encoding the signature's last char (padding bits only) is also refused.
   const lastCh = qrSig.slice(-1);
   const reencoded = `${qrBody}.${qrSig.slice(0, -1)}${lastCh === 'A' ? 'B' : 'A'}`;
   const vRe = await http<Any>('GET', `${INST}/moi/verify/${reencoded}`);
-  check('non-canonical signature encoding → valid=false', vRe.body.valid === false);
+  check('non-canonical signature encoding → status=invalid', vRe.body.status === 'invalid');
 
   // ══ Scenario B ══════════════════════════════════════════════════════════
   section('B. Inconsistent data is caught by validation before saving');
@@ -325,6 +346,9 @@ async function main(): Promise<void> {
   info('GDI copy', nameEn(gE.body.application.prefilled));
 
   step('Commune clerk: NAME_LATIN_SPELLING correction (once)');
+  const certE1 = await http<Any>('GET', `${INST}/moi/clerk/records/${S.E.kidc}/certificate`); // the copy the family holds (v1)
+  info('copy signed by', `${certE1.body.registrar.titleKh} ${certE1.body.registrar.name}`);
+  check('acting sangkat chief → ចៅសង្កាត់ស្តីទី on the certificate', certE1.body.registrar.titleKh === 'ចៅសង្កាត់ស្តីទី' && certE1.body.registrar.acting === true, certE1.body.registrar);
   const corr = await http<Any>('POST', `${INST}/moi/records/${S.E.kidc}/corrections`, {
     type: 'NAME_LATIN_SPELLING',
     changes: { firstNameEn: 'CHANMONY' },
@@ -333,6 +357,11 @@ async function main(): Promise<void> {
   });
   expectStatus(corr, 201, 'POST corrections');
   info('result', { version: corr.body.version, changedFields: corr.body.changedFields, before: corr.body.before, after: corr.body.after, eventId: corr.body.eventId });
+  const vOld = await http<Any>('GET', `${INST}/moi/verify/${certE1.body.qrToken}`);
+  const certE2 = await http<Any>('GET', `${INST}/moi/clerk/records/${S.E.kidc}/certificate`);
+  const vNew = await http<Any>('GET', `${INST}/moi/verify/${certE2.body.qrToken}`);
+  info('QR of the old copy / the reprint', `${vOld.body.status} / ${vNew.body.status}`);
+  check('old printed copy → superseded; reprint (v2) → valid', vOld.body.status === 'superseded' && vNew.body.status === 'valid', { old: vOld.body, reprint: vNew.body });
 
   step('Outbox delivers record.corrected to the holders (MOEYS, GDI) — not to PASSPORT');
   const synced = await waitFor(async () => {

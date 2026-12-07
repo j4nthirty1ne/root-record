@@ -7,7 +7,7 @@ import { toastError } from '../lib/errors';
 import { fullNameEn, fullNameKh } from '../lib/fields';
 import { localDateTimeInput } from '../lib/format';
 import { usePrefs } from '../lib/prefs';
-import { areaName, useAdminAreas } from '../lib/queries';
+import { AreaName } from '../ui/AreaPicker';
 import { useRemoteCommand } from '../lib/remote';
 import { useLiveInterval } from '../realtime/ExchangeProvider';
 import { Shell } from '../ui/Shell';
@@ -89,7 +89,6 @@ export default function Hospital() {
   const set = (p: Partial<NoticeForm>) => setForm((f) => ({ ...f, ...p }));
 
   const hospitals = useQuery({ queryKey: ['hospitals'], queryFn: () => call(inst.GET('/moh/hospitals')) });
-  const areas = useAdminAreas();
   const recent = useQuery({ queryKey: ['live', 'moh-notifications'], queryFn: () => call(inst.GET('/moh/notifications')), refetchInterval: interval });
   const hospital = hospitals.data?.find((h) => h.id === form.hospitalId);
 
@@ -162,7 +161,9 @@ export default function Hospital() {
               )}
             </Field>
             <Field label={t('hospital.place')} locked>
-              <Input readOnly value={hospital ? `${areaName(areas.data, hospital.placeCode, prefs.lang)} (${hospital.placeCode})` : ''} />
+              <div className="min-h-10 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm" lang="km" data-testid="hospital-place">
+                {hospital ? <AreaName code={hospital.placeCode} /> : ''}
+              </div>
             </Field>
             <ParentLookup label={t('fields.motherNid')} value={form.motherNid} onChange={(v) => set({ motherNid: v })} />
             <ParentLookup label={`${t('fields.fatherNid')} (optional)`} value={form.fatherNid} onChange={(v) => set({ fatherNid: v })} />

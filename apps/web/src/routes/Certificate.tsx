@@ -41,13 +41,14 @@ function Row({ kh, en, children }: { kh: string; en: string; children: ReactNode
 /**
  * Copy of a birth certificate (សេចក្តីចម្លងសំបុត្រកំណើត), following the layout of the official form:
  * administrative header, register book, certificate number + date, child (Khmer and Latin names on
- * separate rows), father | mother in two columns, residence at birth, "done at … on …", civil registrar
- * and signature. Prototype: no emblem, seal or motto; watermarked; KIDC and QR added.
+ * separate rows; date of birth as a Khmer solar date, no lunar date), father | mother in two columns,
+ * residence at birth, "done at … on …", the commune/sangkat chief (title from the commune type) and
+ * signature. Prototype: no emblem, seal or motto; watermarked; KIDC and QR added.
  */
 export default function Certificate() {
   const { t } = useTranslation();
   const { rootRecordId = '' } = useParams();
-  const { prefs, date } = usePrefs();
+  const { date } = usePrefs();
   const q = useQuery({
     queryKey: ['live', 'certificate', rootRecordId],
     queryFn: () => call(inst.GET('/moi/clerk/records/{rootRecordId}/certificate', { params: { path: { rootRecordId } } })),
@@ -145,10 +146,11 @@ export default function Certificate() {
             <Row kh="សញ្ជាតិ" en="Nationality">
               {nationality(r.nationality)}
             </Row>
+            {/* Solar date in Khmer with Khmer numerals; the lunar date stays in the record but is not printed. */}
             <Row kh="ថ្ងៃខែឆ្នាំកំណើត" en="Date of birth">
-              {date(r.dob)}
-              {prefs.showLunar && r.lunarDob && <span className="block text-[9pt] font-normal text-slate-700">{r.lunarDob}</span>}
+              <span data-testid="certificate-dob">{q.data.dobKh}</span>
             </Row>
+            {/* Place of birth = the parents' permanent residence at the time of birth (MoI handbook). */}
             <Row kh="ទីកន្លែងកំណើត" en="Place of birth">
               <span className="font-normal">{placeText(r.placeOfBirth, true)}</span>
             </Row>
@@ -199,7 +201,7 @@ export default function Certificate() {
           <footer className="relative mt-6 flex items-end justify-between gap-6">
             <div className="text-center">
               <QRCodeSVG value={verifyUrl} size={104} level="M" />
-              <div className="mt-1 text-[7.5pt] text-slate-600">{t('commune.scanToVerify')}</div>
+              <div className="mt-1 text-[7.5pt] text-slate-600">ស្កេនដើម្បីផ្ទៀងផ្ទាត់ (prototype verify page)</div>
               <div className="text-[7pt] text-slate-500">v{q.data.version}</div>
             </div>
             <div className="w-[80mm] text-center text-[10pt]">
@@ -207,12 +209,15 @@ export default function Certificate() {
                 ធ្វើនៅ <b>{r.issuedAtPlace}</b> ថ្ងៃទី <b>{date(r.registeredAt)}</b>
               </div>
               <div className="text-[7.5pt] text-slate-500">Done at · on</div>
-              <div className="mt-2 font-semibold">មន្ត្រីអត្រានុកូលដ្ឋាន</div>
-              <div className="text-[7.5pt] text-slate-500">Civil registrar</div>
+              {/* ឃុំ → មេឃុំ, សង្កាត់ → ចៅសង្កាត់ (+ ស្តីទី when acting), from the issuing commune's type */}
+              <div className="mt-2 font-semibold" data-testid="certificate-signer-title">
+                {q.data.registrar.titleKh}
+              </div>
+              <div className="text-[7.5pt] text-slate-500">{q.data.registrar.titleEn}</div>
               <div className="mx-auto mt-2 grid h-[20mm] w-[60mm] place-items-center rounded border border-dashed border-slate-400 text-[7.5pt] text-slate-400">
                 ហត្ថលេខា / Signature (placeholder)
               </div>
-              <div className="mt-1 font-bold">{r.registrarName}</div>
+              <div className="mt-1 font-bold">{q.data.registrar.name || '…………………………'}</div>
             </div>
           </footer>
           <div className="relative mt-4 border-t border-indigo-900/30 pt-2 text-center text-[7.5pt] text-slate-500">

@@ -26,7 +26,7 @@ export class CreateNotificationDto {
   @ApiPropertyOptional({ example: '100000002' }) @IsOptional() @Matches(/^\d{9}$/) fatherNid?: string;
   @ApiProperty({ enum: ['M', 'F'] }) @IsIn(['M', 'F']) childGender!: 'M' | 'F';
   @ApiProperty({ example: '2026-11-25T01:30:00.000Z' }) @IsISO8601() birthDatetime!: string;
-  @ApiProperty({ example: '120202', description: 'Commune code of the place of birth' }) @Matches(/^\d{6}$/) placeCode!: string;
+  @ApiProperty({ example: '12020203', description: 'Village code of the place of birth (Ministry of Planning 2023 list)' }) @Matches(/^\d{1,12}$/) placeCode!: string;
   @ApiProperty({ example: 3200 }) @IsInt() @Min(300) @Max(7000) birthWeightGrams!: number;
   @ApiProperty({ example: 'កែវ', description: 'Family name (Khmer)' }) @IsString() @IsNotEmpty() proposedLastNameKh!: string;
   @ApiProperty({ example: 'សុវណ្ណ', description: 'Given name (Khmer)' }) @IsString() @IsNotEmpty() proposedFirstNameKh!: string;
@@ -38,8 +38,7 @@ export class HospitalDto {
   @ApiProperty() id!: string;
   @ApiProperty() name!: string;
   @ApiProperty() nameKh!: string;
-  @ApiProperty() placeCode!: string;
-  @ApiProperty() village!: string;
+  @ApiProperty({ description: 'Village code of the hospital' }) placeCode!: string;
 }
 
 export class NotificationDto {
@@ -134,7 +133,6 @@ export class MohService {
           gender: n.childGender,
           birthAt: n.birthAt.toISOString(),
           placeCode: n.placeCode,
-          placeVillage: hospital.village,
           lastNameKh: n.proposedLastNameKh,
           firstNameKh: n.proposedFirstNameKh,
           lastNameEn: n.proposedLastNameEn,

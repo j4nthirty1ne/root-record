@@ -1,18 +1,31 @@
-import { CorrectionType, ParentRecord } from '@rr/shared';
+import { AreaRef, CorrectionType, ParentRecord, villageChain } from '@rr/shared';
 import { assessCorrection } from './corrections';
 import { computeLunarDate } from './lunar';
+import { certificateStatus, QrPayload } from './qr';
 import { checkRomanisation } from './romanisation';
-import { AreaRef, DraftFields, ValidationContext, validateDraft } from './validation';
+import { DraftFields, ValidationContext, validateDraft } from './validation';
 
-const areas = new Map<string, AreaRef>([
-  ['12', { code: '12', level: 'PROVINCE', parentCode: null }],
-  ['1201', { code: '1201', level: 'DISTRICT', parentCode: '12' }],
-  ['120101', { code: '120101', level: 'COMMUNE', parentCode: '1201' }],
-  ['1202', { code: '1202', level: 'DISTRICT', parentCode: '12' }],
-  ['120202', { code: '120202', level: 'COMMUNE', parentCode: '1202' }],
-]);
+/** Synthetic codes (the real list is loaded from data/admin by the seed). */
+const areas = new Map<string, AreaRef>(
+  (
+    [
+      ['12', 'PROVINCE', null],
+      ['1201', 'KHAN', '12'],
+      ['120101', 'SANGKAT', '1201'],
+      ['12010101', 'VILLAGE', '120101'],
+      ['1202', 'KHAN', '12'],
+      ['120202', 'SANGKAT', '1202'],
+      ['12020203', 'VILLAGE', '120202'],
+      ['08', 'PROVINCE', null],
+      ['0811', 'DISTRICT', '08'],
+      ['081101', 'COMMUNE', '0811'],
+      ['08110101', 'VILLAGE', '081101'],
+      ['99999999', 'VILLAGE', '999999'],
+    ] as const
+  ).map(([code, type, parentCode]) => [code, { code, type, parentCode }]),
+);
 
-const pob = { village: 'ភូមិ១', commune: 'សង្កាត់ទន្លេបាសាក់', district: 'ខណ្ឌចំការមន', province: 'រាជធានីភ្នំពេញ', country: 'កម្ពុជា' };
+const pob = { code: '08110101', village: 'ភូមិ១', commune: 'ឃុំ១', district: 'ស្រុក១', province: 'ខេត្តកណ្ដាល', country: 'កម្ពុជា' };
 const mother: ParentRecord = {
   lastNameKh: 'សុខ',
   firstNameKh: 'ចន្ទនារី',
@@ -52,20 +65,19 @@ const base: DraftFields = {
   dob: '2026-11-25',
   lunarDob: computeLunarDate('2026-11-25'),
   nationality: 'KHM',
-  placeOfBirthCode: '120202',
-  pobVillage: 'ភូមិ៣',
+  // Place of birth = residence at birth (MoI handbook); the hospital (village 12020203) is not on the record.
+  placeOfBirthCode: '12010101',
   provinceCode: '12',
   districtCode: '1201',
   communeCode: '120101',
-  residenceVillage: 'ភូមិ១',
+  residenceVillageCode: '12010101',
   mother,
   father,
 };
 
 const ctx: ValidationContext = {
   today: '2026-11-25',
-  notification: { gender: 'M', birthDate: '2026-11-25', placeCode: '120202' },
-  hospitalCommuneCode: '120202',
+  notification: { gender: 'M', birthDate: '2026-11-25', placeCode: '12020203' },
   areas,
   mother: ref(mother, 'F'),
   father: ref(father, 'M'),
@@ -103,13 +115,21 @@ describe('MOI validation (9 error types)', () => {
     expect(codes({ lunarDob: 'wrong' })).toContain('LUNAR_DATE_MISMATCH');
   });
 
-  it('residence at birth: unknown code and broken hierarchy', () => {
-    expect(codes({ communeCode: '999999' })).toContain('ADMIN_AREA_UNKNOWN_CODE');
+  it('residence at birth: a village → commune → district → province chain from the list', () => {
+    expect(codes({ residenceVillageCode: '12345678' })).toContain('ADMIN_AREA_UNKNOWN_CODE');
+    expect(codes({ residenceVillageCode: '120101' })).toContain('ADMIN_AREA_UNKNOWN_CODE'); // a commune, not a village
+    expect(codes({ residenceVillageCode: '99999999' })).toContain('ADMIN_AREA_UNKNOWN_CODE'); // village whose commune is missing
     expect(run({ communeCode: '120202' })).toEqual([expect.objectContaining({ code: 'ADMIN_AREA_HIERARCHY', field: 'residenceAtBirth' })]);
+    expect(codes({ provinceCode: '08' })).toEqual(['ADMIN_AREA_HIERARCHY']);
   });
 
-  it('place of birth must match hospital location', () => {
-    expect(codes({ placeOfBirthCode: '120101' })).toContain('PLACE_OF_BIRTH_MISMATCH_HOSPITAL');
+  it('place of birth: a village from the list, and the residence at birth (not the hospital)', () => {
+    expect(codes({ placeOfBirthCode: '120202' })).toContain('PLACE_OF_BIRTH_UNKNOWN_CODE');
+    // The hospital's village (12020203, on the notification) as place of birth is flagged: it is not the residence.
+    expect(run({ placeOfBirthCode: '12020203' })).toEqual([
+      expect.objectContaining({ code: 'PLACE_OF_BIRTH_NOT_RESIDENCE', field: 'placeOfBirth', severity: 'WARNING', errorType: CorrectionType.PLACE_OF_BIRTH }),
+    ]);
+    expect(codes({ placeOfBirthCode: '12010101' }, { notification: null })).toEqual([]);
   });
 
   it('nationality is required for the child and each parent', () => {
@@ -165,10 +185,24 @@ describe('MOI validation: parents', () => {
     expect(codes({ father: null, mother: { ...mother, idNumber: null } }, { mother: null })).toContain('PARENT_ID_MISSING');
   });
 
-  it('parent place of birth needs at least province and country', () => {
-    expect(run({ mother: { ...mother, placeOfBirth: { ...pob, province: '' } } })).toEqual([
+  it('parent place of birth: a village chain in Cambodia, free text abroad', () => {
+    const at = (placeOfBirth: ParentRecord['placeOfBirth']) => run({ mother: { ...mother, placeOfBirth } });
+    expect(at({ ...pob, code: '081101' })).toEqual([expect.objectContaining({ code: 'PARENT_PLACE_OF_BIRTH_INVALID', field: 'mother.placeOfBirth', severity: 'ERROR' })]);
+    expect(at({ ...pob, code: null })).toEqual([expect.objectContaining({ code: 'PARENT_PLACE_OF_BIRTH_INVALID' })]);
+    expect(at({ code: null, village: '', commune: '', district: '', province: '', country: '' })).toEqual([
       expect.objectContaining({ code: 'PARENT_PLACE_OF_BIRTH_MISSING', severity: 'WARNING' }),
     ]);
+    const abroad = { code: null, village: '', commune: '', district: '', province: 'Bangkok', country: 'ថៃ' };
+    expect(at(abroad)).toEqual([]);
+    expect(at({ ...abroad, code: '08110101' })).toEqual([expect.objectContaining({ code: 'PARENT_PLACE_OF_BIRTH_INVALID' })]);
+    expect(at({ ...abroad, province: '' })).toEqual([expect.objectContaining({ code: 'PARENT_PLACE_OF_BIRTH_MISSING' })]);
+  });
+
+  it('villageChain walks village → commune → district → province', () => {
+    expect(villageChain(areas, '12010101')).toMatchObject({ province: { code: '12' }, district: { code: '1201' }, commune: { code: '120101' } });
+    expect(villageChain(areas, '120101')).toBeNull();
+    expect(villageChain(areas, '99999999')).toBeNull();
+    expect(villageChain(areas, null)).toBeNull();
   });
 });
 
@@ -222,5 +256,29 @@ describe('corrections', () => {
   it('rejects fields that do not belong to the type', () => {
     expect(assessCorrection('GENDER', current, { gender: 'M', firstNameEn: 'X' })).toMatchObject({ error: 'VALIDATION_FAILED' });
     expect(assessCorrection('GENDER', current, { gender: 'X' })).toMatchObject({ error: 'VALIDATION_FAILED' });
+  });
+});
+
+describe('public QR verify status', () => {
+  const qr = (r?: number): QrPayload => ({ q: 'tok', c: '120101', d: '2026-11-28', ...(r === undefined ? {} : { r }), v: 1 });
+  const rec = (status: string, version: number, communeCode = '120101') => ({ status, version, communeCode });
+
+  it('valid when the copy is of the current version', () => {
+    expect(certificateStatus(rec('ACTIVE', 1), qr(1))).toBe('valid');
+    expect(certificateStatus(rec('ACTIVE', 1), qr())).toBe('valid'); // tokens without a version are version 1
+  });
+
+  it('superseded when the record was corrected after the copy was printed', () => {
+    expect(certificateStatus(rec('ACTIVE', 2), qr(1))).toBe('superseded');
+    expect(certificateStatus(rec('ACTIVE', 3, '120202'), qr(1))).toBe('superseded'); // even after a residence correction
+  });
+
+  it('revoked when the record was cancelled', () => {
+    expect(certificateStatus(rec('CANCELLED_DUPLICATE', 2), qr(1))).toBe('revoked');
+  });
+
+  it('no status (→ invalid) when the code does not match the record', () => {
+    expect(certificateStatus(rec('ACTIVE', 1, '120202'), qr(1))).toBeNull();
+    expect(certificateStatus(rec('ACTIVE', 1), qr(5))).toBeNull();
   });
 });

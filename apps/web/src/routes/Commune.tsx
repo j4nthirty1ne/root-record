@@ -7,9 +7,10 @@ import { ApiError, call, inst, isApiError, type I } from '../api/client';
 import { errorCode, explain, toastError } from '../lib/errors';
 import { fullNameEn, fullNameKh, placeText, useFieldLabel } from '../lib/fields';
 import { usePrefs } from '../lib/prefs';
-import { CORRECTION_INPUTS, CORRECTION_TYPES, areaName, useAdminAreas, type CorrectionType } from '../lib/queries';
+import { CORRECTION_INPUTS, CORRECTION_TYPES, type CorrectionType } from '../lib/queries';
 import { useRemoteCommand } from '../lib/remote';
 import { useLiveInterval } from '../realtime/ExchangeProvider';
+import { AreaName, VillagePicker } from '../ui/AreaPicker';
 import { Shell } from '../ui/Shell';
 import { KhDate, Kidc } from '../ui/widgets';
 import { Badge, Button, Card, Empty, Field, Input, IssueLine, Notice, Select, Spinner, StatusBadge, cx } from '../ui/ui';
@@ -27,12 +28,13 @@ const EDITABLE = [
   'dob',
   'nationality',
   'placeOfBirthCode',
-  'pobVillage',
   'provinceCode',
   'districtCode',
   'communeCode',
-  'residenceVillage',
+  'residenceVillageCode',
 ] as const;
+
+const CAMBODIA = 'កម្ពុជា';
 
 function issuesOf(e: unknown): Issue[] | null {
   if (!isApiError(e)) return null;
@@ -108,7 +110,7 @@ const blankParent = (): Parent => ({
   firstNameEn: '',
   nationality: 'KHM',
   dob: '',
-  placeOfBirth: { village: '', commune: '', district: '', province: '', country: 'កម្ពុជា' },
+  placeOfBirth: { code: null, village: '', commune: '', district: '', province: '', country: CAMBODIA },
   idNumber: null,
 });
 
@@ -142,7 +144,11 @@ function ParentColumn({
     );
   }
   const set = (p: Partial<Parent>) => onChange({ ...value, ...p });
-  const setPob = (k: keyof Parent['placeOfBirth'], v: string) => onChange({ ...value, placeOfBirth: { ...value.placeOfBirth, [k]: v } });
+  const pob = value.placeOfBirth;
+  const abroad = !!pob.country && pob.country !== CAMBODIA;
+  const setPob = (k: 'village' | 'commune' | 'district' | 'province' | 'country', v: string) => onChange({ ...value, placeOfBirth: { ...pob, code: null, [k]: v } });
+  const setAbroad = (on: boolean) =>
+    onChange({ ...value, placeOfBirth: { code: null, village: '', commune: '', district: '', province: '', country: on ? '' : CAMBODIA } });
   return (
     <div className="space-y-3 rounded-lg border border-slate-200 p-3">
       <div className="font-bold">{t(`fields.${role}`)}</div>
@@ -169,11 +175,33 @@ function ParentColumn({
           <Input type="date" value={value.dob} onChange={(e) => set({ dob: e.target.value })} disabled={!editable} />
         </Field>
       </div>
-      <Field label={label('placeOfBirth')} issues={forField('placeOfBirth')} locked={!editable}>
-        <div className="grid grid-cols-2 gap-2">
-          {(['village', 'commune', 'district', 'province', 'country'] as const).map((k) => (
-            <Input key={k} value={value.placeOfBirth[k]} onChange={(e) => setPob(k, e.target.value)} disabled={!editable} placeholder={t(`fields.${k}`)} aria-label={t(`fields.${k}`)} lang="km" />
-          ))}
+      <Field label={label('placeOfBirth')} issues={forField('placeOfBirth')} hint={placeText(pob, true) || undefined} locked={!editable}>
+        <div className="space-y-2">
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={abroad} onChange={(e) => setAbroad(e.target.checked)} disabled={!editable} /> {t('commune.bornAbroad')}
+          </label>
+          {abroad ? (
+            <div className="grid grid-cols-2 gap-2">
+              {(['country', 'province', 'district', 'village'] as const).map((k) => (
+                <Input
+                  key={k}
+                  value={pob[k]}
+                  onChange={(e) => setPob(k, e.target.value)}
+                  disabled={!editable}
+                  placeholder={t(k === 'country' ? 'fields.country' : `commune.abroad_${k}`)}
+                  aria-label={t(k === 'country' ? 'fields.country' : `commune.abroad_${k}`)}
+                  lang="km"
+                />
+              ))}
+            </div>
+          ) : (
+            <VillagePicker
+              villageCode={pob.code}
+              onChange={(c) => onChange({ ...value, placeOfBirth: { ...pob, code: c.villageCode || null, country: CAMBODIA } })}
+              disabled={!editable}
+              label={`${t(`fields.${role}`)} · ${label('placeOfBirth')}`}
+            />
+          )}
         </div>
       </Field>
     </div>
@@ -184,10 +212,8 @@ const CHILD_FIELDS = ['lastNameKh', 'firstNameKh', 'lastNameEn', 'firstNameEn', 
 
 function RegistrationEditor({ id, pending, onPendingDone }: { id: string; pending: PendingEdit | null; onPendingDone: () => void }) {
   const { t } = useTranslation();
-  const { prefs } = usePrefs();
   const label = useFieldLabel();
   const interval = useLiveInterval();
-  const areas = useAdminAreas();
   const reg = useQuery({
     queryKey: ['live', 'moi-reg', id],
     queryFn: () => call(inst.GET('/moi/registrations/{id}', { params: { path: { id } } })),
@@ -273,11 +299,6 @@ function RegistrationEditor({ id, pending, onPendingDone }: { id: string; pendin
     setForm((f) => (f ? { ...f, ...p } : f));
     setSavedState(null);
   };
-  const provinces = areas.data?.filter((a) => a.level === 'PROVINCE') ?? [];
-  const districts = areas.data?.filter((a) => a.level === 'DISTRICT' && a.parentCode === form.provinceCode) ?? [];
-  const communes = areas.data?.filter((a) => a.level === 'COMMUNE' && a.parentCode === form.districtCode) ?? [];
-  const allCommunes = areas.data?.filter((a) => a.level === 'COMMUNE') ?? [];
-  const areaLabel = (a: I['AdminAreaDto']) => `${prefs.lang === 'km' ? a.nameKh : a.nameEn} (${a.code})`;
   const shown = (i: Issue) => CHILD_FIELDS.includes(i.field) || i.field.startsWith('mother.') || i.field.startsWith('father.');
 
   return (
@@ -309,7 +330,7 @@ function RegistrationEditor({ id, pending, onPendingDone }: { id: string; pendin
               {t('fields.dob')}: <b><KhDate date={r.notified.birthDate} /></b>
             </span>
             <span>
-              {t('fields.placeOfBirth')}: <b>{areaName(areas.data, r.notified.placeCode, prefs.lang)}</b>
+              {t('commune.hospitalLocation')}: <b><AreaName code={r.notified.placeCode} /></b>
             </span>
           </div>
         </div>
@@ -344,47 +365,19 @@ function RegistrationEditor({ id, pending, onPendingDone }: { id: string; pendin
         <Field label={label('nationality')} issues={forField('nationality')} locked={!editable}>
           <Input value={form.nationality} onChange={(e) => set({ nationality: e.target.value.toUpperCase() })} disabled={!editable} />
         </Field>
-        <Field label={label('placeOfBirth')} issues={forField('placeOfBirth')} hint={placeText(r.placeOfBirth, true)} locked={!editable}>
-          <div className="grid grid-cols-2 gap-2">
-            <Select value={form.placeOfBirthCode} onChange={(e) => set({ placeOfBirthCode: e.target.value })} disabled={!editable} aria-label={label('placeOfBirthCode')}>
-              {allCommunes.map((a) => (
-                <option key={a.code} value={a.code}>
-                  {areaLabel(a)}
-                </option>
-              ))}
-            </Select>
-            <Input value={form.pobVillage} onChange={(e) => set({ pobVillage: e.target.value })} disabled={!editable} placeholder={t('fields.village')} aria-label={label('pobVillage')} lang="km" />
-          </div>
-        </Field>
         <div className="sm:col-span-2">
-          <Field label={label('residenceAtBirth')} issues={forField('residenceAtBirth')} locked={!editable}>
-            <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
-              <Select value={form.provinceCode} onChange={(e) => set({ provinceCode: e.target.value, districtCode: '', communeCode: '' })} disabled={!editable} aria-label={t('fields.provinceCode')}>
-                <option value="">{t('fields.provinceCode')}</option>
-                {provinces.map((a) => (
-                  <option key={a.code} value={a.code}>
-                    {areaLabel(a)}
-                  </option>
-                ))}
-              </Select>
-              <Select value={form.districtCode} onChange={(e) => set({ districtCode: e.target.value, communeCode: '' })} disabled={!editable} aria-label={t('fields.districtCode')}>
-                <option value="">{t('fields.districtCode')}</option>
-                {districts.map((a) => (
-                  <option key={a.code} value={a.code}>
-                    {areaLabel(a)}
-                  </option>
-                ))}
-              </Select>
-              <Select value={form.communeCode} onChange={(e) => set({ communeCode: e.target.value })} disabled={!editable} aria-label={t('fields.commune')}>
-                <option value="">{t('fields.commune')}</option>
-                {communes.map((a) => (
-                  <option key={a.code} value={a.code}>
-                    {areaLabel(a)}
-                  </option>
-                ))}
-              </Select>
-              <Input value={form.residenceVillage} onChange={(e) => set({ residenceVillage: e.target.value })} disabled={!editable} placeholder={t('fields.village')} aria-label={t('fields.residenceVillage')} lang="km" />
-            </div>
+          <Field label={label('placeOfBirth')} issues={forField('placeOfBirth')} hint={placeText(r.placeOfBirth, true)} locked={!editable}>
+            <VillagePicker villageCode={form.placeOfBirthCode} onChange={(c) => set({ placeOfBirthCode: c.villageCode })} disabled={!editable} label={label('placeOfBirth')} />
+          </Field>
+        </div>
+        <div className="sm:col-span-2">
+          <Field label={label('residenceAtBirth')} issues={forField('residenceAtBirth')} hint={placeText(r.residenceAtBirth, true)} locked={!editable}>
+            <VillagePicker
+              villageCode={form.residenceVillageCode}
+              onChange={(c) => set({ provinceCode: c.provinceCode, districtCode: c.districtCode, communeCode: c.communeCode, residenceVillageCode: c.villageCode })}
+              disabled={!editable}
+              label={label('residenceAtBirth')}
+            />
           </Field>
         </div>
       </div>
@@ -505,8 +498,8 @@ function DiffTable({ result }: { result: CorrectionResult }) {
     ([k]) =>
       !result.changedFields.includes(k) &&
       k !== 'lunarDob' &&
-      !(['placeOfBirthCode', 'pobVillage'].includes(k) && result.changedFields.includes('placeOfBirth')) &&
-      !(['provinceCode', 'districtCode', 'communeCode', 'residenceVillage'].includes(k) && result.changedFields.includes('residenceAtBirth')) &&
+      !(k === 'placeOfBirthCode' && result.changedFields.includes('placeOfBirth')) &&
+      !(['provinceCode', 'districtCode', 'communeCode', 'residenceVillageCode'].includes(k) && result.changedFields.includes('residenceAtBirth')) &&
       !(['motherIdNumber', 'fatherIdNumber'].includes(k) && (result.changedFields.includes('mother') || result.changedFields.includes('father'))),
   );
   return (
@@ -542,8 +535,7 @@ function DiffTable({ result }: { result: CorrectionResult }) {
 
 function CorrectionsTab({ initialRecord, pending, onPendingDone }: { initialRecord: string | null; pending: PendingCorrection | null; onPendingDone: () => void }) {
   const { t } = useTranslation();
-  const { prefs, date, time } = usePrefs();
-  const areas = useAdminAreas();
+  const { date, time } = usePrefs();
   const recs = useRecordSearch('');
   const [recordId, setRecordId] = useState<string>(initialRecord ?? '');
   const [type, setType] = useState<CorrectionType>('NAME_LATIN_SPELLING');
@@ -631,7 +623,8 @@ function CorrectionsTab({ initialRecord, pending, onPendingDone }: { initialReco
     return k in cur ? String((cur as Record<string, unknown>)[k] ?? '') || null : undefined;
   };
   const inputs = CORRECTION_INPUTS[type];
-  const communes = areas.data?.filter((a) => a.level === 'COMMUNE') ?? [];
+  /** The address is one village picker that fills province, district, commune and village. */
+  const shownInputs = type === 'REGISTRATION_ADDRESS' ? ['residenceVillageCode'] : inputs;
   const input = (k: string) => {
     const v = changes[k] ?? '';
     const on = (val: string) => setChanges((c) => ({ ...c, [k]: val }));
@@ -644,16 +637,14 @@ function CorrectionsTab({ initialRecord, pending, onPendingDone }: { initialReco
         </Select>
       );
     if (k === 'dob') return <Input type="date" value={v} onChange={(e) => on(e.target.value)} />;
-    if (k === 'placeOfBirthCode' || k === 'communeCode')
+    if (k === 'placeOfBirthCode') return <VillagePicker villageCode={v} onChange={(c) => on(c.villageCode)} label={label(k)} />;
+    if (k === 'residenceVillageCode')
       return (
-        <Select value={v} onChange={(e) => on(e.target.value)}>
-          <option value="">—</option>
-          {communes.map((a) => (
-            <option key={a.code} value={a.code}>
-              {prefs.lang === 'km' ? a.nameKh : a.nameEn} ({a.code})
-            </option>
-          ))}
-        </Select>
+        <VillagePicker
+          villageCode={v}
+          onChange={(c) => setChanges((x) => ({ ...x, provinceCode: c.provinceCode, districtCode: c.districtCode, communeCode: c.communeCode, residenceVillageCode: c.villageCode }))}
+          label={label('residenceAtBirth')}
+        />
       );
     return (
       <Input
@@ -707,8 +698,8 @@ function CorrectionsTab({ initialRecord, pending, onPendingDone }: { initialReco
               ))}
             </Select>
           </Field>
-          {inputs.map((k) => (
-            <Field key={k} label={label(k)} hint={before(k) !== undefined ? `${t('commune.before')}: ${before(k) ?? '—'}` : undefined}>
+          {shownInputs.map((k) => (
+            <Field key={k} label={label(k === 'residenceVillageCode' ? 'residenceAtBirth' : k)} hint={before(k) !== undefined ? `${t('commune.before')}: ${before(k) ?? '—'}` : undefined}>
               {input(k)}
             </Field>
           ))}
