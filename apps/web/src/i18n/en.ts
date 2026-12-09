@@ -200,7 +200,7 @@ export const en = {
     title: 'Birth notification',
     subtitle: 'Notify the commune of a birth. Clinical data stays at the hospital.',
     hospital: 'Hospital',
-    lookup: 'Verify via CamDigiKey',
+    lookup: 'Check ID register',
     lookupOk: 'Found: {{name}}',
     childSex: 'Baby’s gender',
     birthTime: 'Date and time of birth',

@@ -75,7 +75,7 @@ type ParentRole = 'mother' | 'father';
 type Found = { data: I['ParentLookupDto']; at: string };
 const LOOKUP_SERVICE = 'MOI/CIVIL_REGISTRY/lookupParent';
 
-/** ID number + "Verify via CamDigiKey"; shows who was found, with where it came from. */
+/** ID number + "Check ID register" (MOI lookupParent via CamDX); shows who was found, with where it came from. */
 function ParentLookup({
   role,
   label,
