@@ -41,7 +41,7 @@ class IdApplicationDtoIn {
   @ApiProperty({ description: 'Consent token collected by GDI (API path)' }) @IsString() @IsNotEmpty() consentToken!: string;
 }
 
-class AccessRequestDtoIn {
+class GdiAccessRequestDtoIn {
   @ApiProperty({ example: '1155679172', description: KIDC_DESCRIPTION }) @IsKidc() rootRecordId!: string;
 }
 
@@ -109,7 +109,7 @@ export class GdiService {
   }
 
   /** Ask CamDigiKey (via CamDX) — for a 15+ applicant the request goes to the young person themself. */
-  async requestAccess(dto: AccessRequestDtoIn) {
+  async requestAccess(dto: GdiAccessRequestDtoIn) {
     const res = await this.gateway.call<{ id: string }>({
       method: 'POST',
       member: MemberCode.CAMDIGIKEY,
@@ -226,7 +226,7 @@ export class GdiController {
   @Post('access-requests')
   @ApiOperation({ summary: 'Request consent for a first ID card; on approval the application is pre-filled automatically' })
   @ApiCreatedResponse({ type: GdiAccessRequestDto })
-  requestAccess(@Body() dto: AccessRequestDtoIn) {
+  requestAccess(@Body() dto: GdiAccessRequestDtoIn) {
     return this.svc.requestAccess(dto);
   }
 

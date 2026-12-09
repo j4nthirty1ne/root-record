@@ -1471,7 +1471,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/AccessRequestDtoIn"
+                "$ref": "#/components/schemas/MoeysAccessRequestDtoIn"
               }
             }
           }
@@ -1738,7 +1738,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/AccessRequestDtoIn"
+                "$ref": "#/components/schemas/GdiAccessRequestDtoIn"
               }
             }
           }
@@ -4642,16 +4642,21 @@
           "level"
         ]
       },
-      "AccessRequestDtoIn": {
+      "MoeysAccessRequestDtoIn": {
         "type": "object",
         "properties": {
+          "schoolId": {
+            "type": "string",
+            "example": "S-PP-001"
+          },
           "rootRecordId": {
             "type": "string",
-            "example": "1155679172",
+            "example": "1760895687",
             "description": "KIDC (prototype, NSPI 2017–2026): 10 digits, reserved digit 1 or 9, 8 random digits, Mod 11 check digit"
           }
         },
         "required": [
+          "schoolId",
           "rootRecordId"
         ]
       },
@@ -5042,6 +5047,19 @@
           "attempted",
           "status",
           "body"
+        ]
+      },
+      "GdiAccessRequestDtoIn": {
+        "type": "object",
+        "properties": {
+          "rootRecordId": {
+            "type": "string",
+            "example": "1155679172",
+            "description": "KIDC (prototype, NSPI 2017–2026): 10 digits, reserved digit 1 or 9, 8 random digits, Mod 11 check digit"
+          }
+        },
+        "required": [
+          "rootRecordId"
         ]
       },
       "IdApplicationDto": {

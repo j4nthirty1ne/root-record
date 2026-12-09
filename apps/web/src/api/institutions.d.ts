@@ -1731,10 +1731,12 @@ export interface components {
             communeCode: string;
             level: string;
         };
-        AccessRequestDtoIn: {
+        MoeysAccessRequestDtoIn: {
+            /** @example S-PP-001 */
+            schoolId: string;
             /**
              * @description KIDC (prototype, NSPI 2017–2026): 10 digits, reserved digit 1 or 9, 8 random digits, Mod 11 check digit
-             * @example 1155679172
+             * @example 1760895687
              */
             rootRecordId: string;
         };
@@ -1843,6 +1845,13 @@ export interface components {
             attempted: string;
             status: number;
             body: Record<string, never> | null;
+        };
+        GdiAccessRequestDtoIn: {
+            /**
+             * @description KIDC (prototype, NSPI 2017–2026): 10 digits, reserved digit 1 or 9, 8 random digits, Mod 11 check digit
+             * @example 1155679172
+             */
+            rootRecordId: string;
         };
         IdApplicationDto: {
             id: string;
@@ -2845,7 +2854,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["AccessRequestDtoIn"];
+                "application/json": components["schemas"]["MoeysAccessRequestDtoIn"];
             };
         };
         responses: {
@@ -3036,7 +3045,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["AccessRequestDtoIn"];
+                "application/json": components["schemas"]["GdiAccessRequestDtoIn"];
             };
         };
         responses: {

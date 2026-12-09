@@ -41,7 +41,7 @@ export class MoeysPrisma extends PrismaClient implements OnModuleDestroy {
   }
 }
 
-class AccessRequestDtoIn {
+class MoeysAccessRequestDtoIn {
   @ApiProperty({ example: 'S-PP-001' }) @IsString() @IsNotEmpty() schoolId!: string;
   @ApiProperty({ example: KIDC_EXAMPLE, description: KIDC_DESCRIPTION }) @IsKidc() rootRecordId!: string;
 }
@@ -139,7 +139,7 @@ export class MoeysService {
   }
 
   // ── access requests (consent via CamDigiKey, decision arrives as a live event) ──
-  async requestAccess(dto: AccessRequestDtoIn) {
+  async requestAccess(dto: MoeysAccessRequestDtoIn) {
     const school = await this.db.school.findUnique({ where: { id: dto.schoolId } });
     if (!school) throw apiError(404, ErrorCode.NOT_FOUND, `Unknown school ${dto.schoolId}`);
     const res = await this.gateway.call<{ id: string }>({
@@ -364,7 +364,7 @@ export class MoeysController {
   @Post('access-requests')
   @ApiOperation({ summary: 'Ask the family (CamDigiKey, via CamDX) for the fields a school needs' })
   @ApiCreatedResponse({ type: AccessRequestDto })
-  requestAccess(@Body() dto: AccessRequestDtoIn) {
+  requestAccess(@Body() dto: MoeysAccessRequestDtoIn) {
     return this.svc.requestAccess(dto);
   }
 
