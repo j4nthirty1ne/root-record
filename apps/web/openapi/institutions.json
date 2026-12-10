@@ -222,7 +222,7 @@
             }
           }
         },
-        "summary": "[clerk] Registrar inbox: registrations created from hospital notifications",
+        "summary": "[clerk] Registrar inbox: hospital notifications, digitised paper certificates and births declared at the commune",
         "tags": [
           "moi-registry"
         ]
@@ -260,6 +260,70 @@
           }
         ],
         "summary": "[gateway only] Create a draft registration from a hospital birth notification (MOH → MOI), addressed to the commune of the parents’ residence",
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
+    "/moi/registrations/paper": {
+      "post": {
+        "operationId": "Registrations_createPaperDraft",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreatePaperDraftDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistrationDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "[clerk] Digitise an existing paper birth certificate (a child born before the system) as a draft. Same path as a hospital draft from here on; on confirmation the record keeps the certificate’s book, number and date. Any ERROR → 422, nothing saved; the same certificate twice → 409",
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
+    "/moi/registrations/declaration": {
+      "post": {
+        "operationId": "Registrations_createDeclaration",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateDeclarationDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistrationDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "[clerk] Declare a birth with no hospital notice (born at home, or never registered). Evidence by lateness: ≤ 30 days 2 witnesses or a village chief statement; ≤ 1 year both; later both + a court decision number. Same path as a hospital draft from here on. Any ERROR → 422, nothing saved",
         "tags": [
           "moi-registry"
         ]
@@ -2978,6 +3042,127 @@
           "data"
         ]
       },
+      "PaperEntryViewDto": {
+        "type": "object",
+        "properties": {
+          "registerBookNo": {
+            "type": "string",
+            "example": "03/2019"
+          },
+          "certificateNo": {
+            "type": "string",
+            "example": "0157"
+          },
+          "registeredAt": {
+            "type": "string",
+            "example": "2019-05-20"
+          },
+          "registrarName": {
+            "type": "string",
+            "example": "ហេង សុខា"
+          }
+        },
+        "required": [
+          "registerBookNo",
+          "certificateNo",
+          "registeredAt",
+          "registrarName"
+        ]
+      },
+      "WitnessViewDto": {
+        "type": "object",
+        "properties": {
+          "nid": {
+            "type": "string",
+            "example": "100000005"
+          },
+          "nameKh": {
+            "type": "string",
+            "nullable": true,
+            "description": "From the national ID register; null when not found"
+          },
+          "nameEn": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "nid",
+          "nameKh",
+          "nameEn"
+        ]
+      },
+      "VillageChiefViewDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "statementDate": {
+            "type": "string",
+            "example": "2026-12-08"
+          }
+        },
+        "required": [
+          "name",
+          "statementDate"
+        ]
+      },
+      "DeclarationViewDto": {
+        "type": "object",
+        "properties": {
+          "declaredAt": {
+            "type": "string",
+            "example": "2026-12-11"
+          },
+          "tier": {
+            "type": "string",
+            "enum": [
+              "ON_TIME",
+              "LATE",
+              "VERY_LATE"
+            ],
+            "nullable": true,
+            "description": "≤ 30 days, ≤ 1 year, more (assumed thresholds)"
+          },
+          "birthSetting": {
+            "type": "string",
+            "enum": [
+              "HOME",
+              "HEALTH_FACILITY",
+              "OTHER"
+            ],
+            "description": "Shown to the clerk only, never on the record"
+          },
+          "witnesses": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WitnessViewDto"
+            }
+          },
+          "villageChief": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/VillageChiefViewDto"
+              }
+            ]
+          },
+          "courtDecisionNo": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "declaredAt",
+          "tier",
+          "birthSetting",
+          "witnesses",
+          "villageChief",
+          "courtDecisionNo"
+        ]
+      },
       "PlaceDto": {
         "type": "object",
         "properties": {
@@ -3253,6 +3438,35 @@
             "type": "string",
             "nullable": true
           },
+          "source": {
+            "type": "string",
+            "enum": [
+              "HOSPITAL_NOTICE",
+              "PAPER_CERTIFICATE",
+              "BIRTH_DECLARATION"
+            ],
+            "description": "A hospital birth notice, a paper certificate the clerk digitised, or a birth declared at the commune"
+          },
+          "paper": {
+            "nullable": true,
+            "description": "Only for a digitised paper certificate",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PaperEntryViewDto"
+              }
+            ]
+          },
+          "declaration": {
+            "nullable": true,
+            "description": "Only for a birth declared at the commune",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DeclarationViewDto"
+              }
+            ]
+          },
           "commune": {
             "description": "Commune/sangkat of the parents’ residence: receives the notice and issues the record",
             "allOf": [
@@ -3311,6 +3525,9 @@
           "registrationId",
           "status",
           "notificationRef",
+          "source",
+          "paper",
+          "declaration",
           "commune",
           "fields",
           "placeOfBirth",
@@ -3463,6 +3680,230 @@
             "description": "Setting a new ID number re-fills the parent from the national ID register"
           }
         }
+      },
+      "PaperEntryDto": {
+        "type": "object",
+        "properties": {
+          "registerBookNo": {
+            "type": "string",
+            "example": "03/2019",
+            "description": "Register book number, as printed"
+          },
+          "certificateNo": {
+            "type": "string",
+            "example": "0157",
+            "description": "Certificate number, as printed"
+          },
+          "registeredAt": {
+            "type": "string",
+            "example": "2019-05-20",
+            "description": "Registration date, as printed"
+          },
+          "registrarName": {
+            "type": "string",
+            "example": "ហេង សុខា",
+            "description": "Name of the chief who signed the certificate"
+          }
+        },
+        "required": [
+          "registerBookNo",
+          "certificateNo",
+          "registeredAt",
+          "registrarName"
+        ]
+      },
+      "CreatePaperDraftDto": {
+        "type": "object",
+        "properties": {
+          "lastNameKh": {
+            "type": "string",
+            "example": "កែវ"
+          },
+          "firstNameKh": {
+            "type": "string",
+            "example": "សុវណ្ណ"
+          },
+          "lastNameEn": {
+            "type": "string",
+            "example": "KEO"
+          },
+          "firstNameEn": {
+            "type": "string",
+            "example": "SOVANN"
+          },
+          "gender": {
+            "type": "string",
+            "enum": [
+              "M",
+              "F"
+            ]
+          },
+          "dob": {
+            "type": "string",
+            "example": "2019-05-12"
+          },
+          "residenceAtBirth": {
+            "description": "Residence at birth (the parents’ permanent residence). Its commune/sangkat keeps the record.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AdminCodesDto"
+              }
+            ]
+          },
+          "placeOfBirthCode": {
+            "type": "string",
+            "example": "12010103",
+            "description": "Village code of the place of birth; defaults to the residence at birth"
+          },
+          "mother": {
+            "description": "With an ID number the mother is filled from the national ID register",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ParentPatchDto"
+              }
+            ]
+          },
+          "father": {
+            "$ref": "#/components/schemas/ParentPatchDto"
+          },
+          "paper": {
+            "$ref": "#/components/schemas/PaperEntryDto"
+          }
+        },
+        "required": [
+          "lastNameKh",
+          "firstNameKh",
+          "lastNameEn",
+          "firstNameEn",
+          "gender",
+          "dob",
+          "residenceAtBirth",
+          "mother",
+          "paper"
+        ]
+      },
+      "VillageChiefStatementDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "example": "សុខ ពិសិដ្ឋ",
+            "description": "Name of the village chief who confirms the birth"
+          },
+          "statementDate": {
+            "type": "string",
+            "example": "2026-12-08",
+            "description": "Date of the chief’s statement"
+          }
+        },
+        "required": [
+          "name",
+          "statementDate"
+        ]
+      },
+      "DeclarationEvidenceDto": {
+        "type": "object",
+        "properties": {
+          "witnesses": {
+            "example": [
+              "100000005",
+              "100000006"
+            ],
+            "description": "Up to 2 witnesses, by national ID number",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "villageChief": {
+            "$ref": "#/components/schemas/VillageChiefStatementDto"
+          },
+          "courtDecisionNo": {
+            "type": "string",
+            "example": "១២៣/២០២៦",
+            "description": "Court decision number: required when declared more than a year after the birth"
+          }
+        }
+      },
+      "CreateDeclarationDto": {
+        "type": "object",
+        "properties": {
+          "lastNameKh": {
+            "type": "string",
+            "example": "កែវ"
+          },
+          "firstNameKh": {
+            "type": "string",
+            "example": "សុវណ្ណ"
+          },
+          "lastNameEn": {
+            "type": "string",
+            "example": "KEO"
+          },
+          "firstNameEn": {
+            "type": "string",
+            "example": "SOVANN"
+          },
+          "gender": {
+            "type": "string",
+            "enum": [
+              "M",
+              "F"
+            ]
+          },
+          "dob": {
+            "type": "string",
+            "example": "2019-05-12"
+          },
+          "residenceAtBirth": {
+            "description": "Residence at birth (the parents’ permanent residence). Its commune/sangkat keeps the record.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AdminCodesDto"
+              }
+            ]
+          },
+          "placeOfBirthCode": {
+            "type": "string",
+            "example": "12010103",
+            "description": "Village code of the place of birth; defaults to the residence at birth"
+          },
+          "mother": {
+            "description": "With an ID number the mother is filled from the national ID register",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ParentPatchDto"
+              }
+            ]
+          },
+          "father": {
+            "$ref": "#/components/schemas/ParentPatchDto"
+          },
+          "birthSetting": {
+            "type": "string",
+            "enum": [
+              "HOME",
+              "HEALTH_FACILITY",
+              "OTHER"
+            ],
+            "description": "Where the child was born (shown to the clerk only, never on the record)"
+          },
+          "declaration": {
+            "$ref": "#/components/schemas/DeclarationEvidenceDto"
+          }
+        },
+        "required": [
+          "lastNameKh",
+          "firstNameKh",
+          "lastNameEn",
+          "firstNameEn",
+          "gender",
+          "dob",
+          "residenceAtBirth",
+          "mother",
+          "birthSetting",
+          "declaration"
+        ]
       },
       "UpdateDraftDto": {
         "type": "object",

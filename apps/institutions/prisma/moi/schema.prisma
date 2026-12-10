@@ -96,6 +96,20 @@ model Registration {
   notifiedBirthAt   DateTime? @map("notified_birth_at")
   /// Village code of the place of birth the hospital gave.
   notifiedPlaceCode String?   @map("notified_place_code")
+  /// HOSPITAL_NOTICE (MOH birth notice) | PAPER_CERTIFICATE (clerk digitises an existing paper certificate)
+  /// | BIRTH_DECLARATION (no hospital notice: declared at the commune counter with evidence)
+  source              String    @default("HOSPITAL_NOTICE")
+  /// Entry of the existing paper certificate, kept on the record instead of a new register entry.
+  paperRegisterBookNo String?   @map("paper_register_book_no")
+  paperCertificateNo  String?   @map("paper_certificate_no")
+  paperRegisteredAt   DateTime? @map("paper_registered_at") @db.Date
+  paperRegistrarName  String?   @map("paper_registrar_name")
+  /// Birth declaration: the day it was declared (lateness is counted from the birth to this day).
+  declaredAt          DateTime? @map("declared_at") @db.Date
+  /// HOME | HEALTH_FACILITY | OTHER: shown to the clerk, never on the record (like the place of delivery).
+  birthSetting        String?   @map("birth_setting")
+  /// Evidence: { witnesses: [{ nid }], villageChief: { name, statementDate } | null, courtDecisionNo: string | null }.
+  declaration         Json?
   issues            Json      @default("[]")
   rootRecordId      String?   @unique @map("root_record_id")
   confirmedByNid    String?   @map("confirmed_by_nid")

@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { CheckCircle2, FileText, Gavel, Hourglass, Inbox, PenLine, Save, Search, Send, ShieldCheck } from 'lucide-react';
+import { CheckCircle2, FileText, Gavel, Hourglass, Inbox, PenLine, Save, ScrollText, Search, Send, ShieldCheck, UserCheck } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router';
@@ -11,6 +11,7 @@ import { CORRECTION_INPUTS, CORRECTION_TYPES, type CorrectionType } from '../lib
 import { useRemoteCommand } from '../lib/remote';
 import { spotlight, spotlightWhenReady } from '../lib/spotlight';
 import { useLiveInterval } from '../realtime/ExchangeProvider';
+import { EMPTY_CHAIN, type AreaChainValue } from '../lib/areas';
 import { AreaName, VillagePicker } from '../ui/AreaPicker';
 import { Shell } from '../ui/Shell';
 import { KhDate, Kidc } from '../ui/widgets';
@@ -362,6 +363,61 @@ function RegistrationEditor({ id, pending, onPendingDone }: { id: string; pendin
         </div>
       )}
 
+      {r.paper && (
+        <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900" data-testid="paper-certificate">
+          <div className="flex flex-wrap items-center gap-2 font-bold">
+            <ScrollText className="size-4" /> {t('commune.paperButton')}
+            <Badge tone="amber">{t('commune.paperKept')}</Badge>
+          </div>
+          <div className="mt-1 flex flex-wrap gap-x-4">
+            <span>
+              {t('commune.paperBookNo')}: <b className="font-mono">{r.paper.registerBookNo}</b>
+            </span>
+            <span>
+              {t('commune.paperCertificateNo')}: <b className="font-mono">{r.paper.certificateNo}</b>
+            </span>
+            <span>
+              {t('commune.paperRegisteredAt')}: <b><KhDate date={r.paper.registeredAt} /></b>
+            </span>
+            <span>
+              {t('commune.paperRegistrar')}: <b lang="km">{r.paper.registrarName}</b>
+            </span>
+          </div>
+        </div>
+      )}
+
+      {r.declaration && (
+        <div className="rounded-lg border border-sky-200 bg-sky-50 p-3 text-sm text-sky-900" data-testid="declaration">
+          <div className="flex flex-wrap items-center gap-2 font-bold">
+            <UserCheck className="size-4" /> {t('commune.declaredBox')}
+            {r.declaration.tier && <Badge tone={r.declaration.tier === 'ON_TIME' ? 'green' : 'amber'}>{t(`commune.tierShort_${r.declaration.tier}`)}</Badge>}
+          </div>
+          <div className="mt-1 flex flex-wrap gap-x-4">
+            <span>
+              {t('commune.declaredAt')}: <b><KhDate date={r.declaration.declaredAt} /></b>
+            </span>
+            <span>
+              {t('commune.birthSetting')}: <b>{t(`commune.setting_${r.declaration.birthSetting}`)}</b>
+            </span>
+            {r.declaration.witnesses.map((w, i) => (
+              <span key={w.nid}>
+                {t('commune.witness', { n: i + 1 })}: <b lang="km">{w.nameKh ?? '—'}</b> <span className="font-mono">{w.nid}</span>
+              </span>
+            ))}
+            {r.declaration.villageChief && (
+              <span>
+                {t('commune.chiefName')}: <b lang="km">{r.declaration.villageChief.name}</b> (<KhDate date={r.declaration.villageChief.statementDate} />)
+              </span>
+            )}
+            {r.declaration.courtDecisionNo && (
+              <span>
+                {t('commune.courtDecisionNo')}: <b>{r.declaration.courtDecisionNo}</b>
+              </span>
+            )}
+          </div>
+        </div>
+      )}
+
       <h3 className="font-display text-lg font-bold">{t('commune.child')}</h3>
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label={label('lastNameKh')} issues={forField('lastNameKh')} locked={!editable}>
@@ -448,6 +504,209 @@ function RegistrationEditor({ id, pending, onPendingDone }: { id: string; pendin
           </span>
         </div>
       )}
+    </div>
+  );
+}
+
+// ── Drafts the clerk starts: paper certificate, or a birth declared at the commune ──
+type ClerkMode = 'paper' | 'declaration';
+type Tier = 'ON_TIME' | 'LATE' | 'VERY_LATE';
+/** Mirrors the server's assumed thresholds (validation.ts) to tell the clerk what to collect; the server decides. */
+function tierOf(dob: string): Tier | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dob)) return null;
+  const now = new Date();
+  const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  const days = Math.round((today - Date.parse(`${dob}T00:00:00Z`)) / 86_400_000);
+  return days <= 30 ? 'ON_TIME' : days <= 365 ? 'LATE' : 'VERY_LATE';
+}
+
+/**
+ * A draft started at the counter: a paper certificate to digitise, or a birth with no hospital notice (born at home,
+ * or never registered) declared with evidence. Either way it then follows the hospital path.
+ */
+function ClerkDraftForm({ mode, onCreated, onCancel }: { mode: ClerkMode; onCreated: (regId: string) => void; onCancel: () => void }) {
+  const { t } = useTranslation();
+  const label = useFieldLabel();
+  const [paper, setPaper] = useState({ registerBookNo: '', certificateNo: '', registeredAt: '', registrarName: '' });
+  const [birthSetting, setBirthSetting] = useState<'HOME' | 'HEALTH_FACILITY' | 'OTHER'>('HOME');
+  const [witnesses, setWitnesses] = useState<[string, string]>(['', '']);
+  const [chief, setChief] = useState({ name: '', statementDate: '' });
+  const [courtDecisionNo, setCourtDecisionNo] = useState('');
+  const [child, setChild] = useState({ lastNameKh: '', firstNameKh: '', lastNameEn: '', firstNameEn: '', gender: 'F' as 'M' | 'F', dob: '' });
+  const [home, setHome] = useState<AreaChainValue>(EMPTY_CHAIN);
+  const [mother, setMother] = useState<Parent | null>(blankParent());
+  const [father, setFather] = useState<Parent | null>(null);
+  const [issues, setIssues] = useState<Issue[]>([]);
+  const create = useMutation({
+    mutationFn: (body: { paper: I['CreatePaperDraftDto'] } | { declaration: I['CreateDeclarationDto'] }) =>
+      'paper' in body
+        ? call(inst.POST('/moi/registrations/paper', { body: body.paper }))
+        : call(inst.POST('/moi/registrations/declaration', { body: body.declaration })),
+    onSuccess: (r) => onCreated(r.registrationId),
+    onError: (e) => {
+      setIssues(issuesOf(e) ?? []);
+      toastError(e, t('commune.notSaved'));
+    },
+  });
+  const forField = (...fs: string[]) => issues.filter((i) => fs.includes(i.field));
+  const tier = mode === 'declaration' ? tierOf(child.dob) : null;
+  const ready =
+    (mode === 'declaration' || Object.values(paper).every((v) => v.trim())) &&
+    [child.lastNameKh, child.firstNameKh, child.lastNameEn, child.firstNameEn, child.dob].every((v) => v.trim()) &&
+    !!home.villageCode;
+  const submit = () => {
+    const base = {
+      ...child,
+      residenceAtBirth: home,
+      mother: parentPatch(mother, null) ?? {},
+      ...(father ? { father: parentPatch(father, null) ?? {} } : {}),
+    };
+    if (mode === 'paper') return create.mutate({ paper: { ...base, paper } });
+    const ids = witnesses.map((w) => w.trim()).filter(Boolean);
+    create.mutate({
+      declaration: {
+        ...base,
+        birthSetting,
+        declaration: {
+          ...(ids.length ? { witnesses: ids } : {}),
+          ...(chief.name.trim() || chief.statementDate ? { villageChief: chief } : {}),
+          ...(courtDecisionNo.trim() ? { courtDecisionNo: courtDecisionNo.trim() } : {}),
+        },
+      },
+    });
+  };
+  const setP = (p: Partial<typeof paper>) => setPaper((v) => ({ ...v, ...p }));
+  const setC = (p: Partial<typeof child>) => setChild((v) => ({ ...v, ...p }));
+  const shown = (i: Issue) =>
+    CHILD_FIELDS.includes(i.field) ||
+    i.field.startsWith('paper.') ||
+    (i.field.startsWith('declaration.') && i.field !== 'declaration') ||
+    i.field.startsWith('mother.') ||
+    i.field.startsWith('father.');
+  const Icon = mode === 'paper' ? ScrollText : UserCheck;
+
+  return (
+    <div className="space-y-4" data-testid={`${mode}-form`}>
+      <div>
+        <h3 className="flex items-center gap-2 font-display text-lg font-bold">
+          <Icon className="size-5" /> {t(mode === 'paper' ? 'commune.paperTitle' : 'commune.declareTitle')}
+        </h3>
+        <p className="text-sm text-slate-600">{t(mode === 'paper' ? 'commune.paperHint' : 'commune.declareHint')}</p>
+      </div>
+
+      {mode === 'declaration' && (
+        <div className="space-y-3 rounded-lg border border-sky-200 bg-sky-50 p-3" data-testid="declaration-evidence">
+          <Field label={t('commune.birthSetting')}>
+            <Select value={birthSetting} onChange={(e) => setBirthSetting(e.target.value as typeof birthSetting)}>
+              {(['HOME', 'HEALTH_FACILITY', 'OTHER'] as const).map((k) => (
+                <option key={k} value={k}>
+                  {t(`commune.setting_${k}`)}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <div className="text-sm font-bold text-sky-900">
+            {t('commune.evidence')}: {tier ? t(`commune.tier_${tier}`) : t('commune.tierNeedsDob')}
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {([0, 1] as const).map((i) => (
+              <Field key={i} label={t('commune.witness', { n: i + 1 })} issues={forField(`declaration.witnesses.${i}`)}>
+                <Input
+                  value={witnesses[i]}
+                  onChange={(e) => {
+                    const next = [...witnesses] as [string, string];
+                    next[i] = e.target.value.replace(/\D/g, '').slice(0, 9);
+                    setWitnesses(next);
+                  }}
+                  className="font-mono"
+                />
+              </Field>
+            ))}
+            <Field label={t('commune.chiefName')} issues={forField('declaration.villageChief')}>
+              <Input value={chief.name} onChange={(e) => setChief((c) => ({ ...c, name: e.target.value }))} lang="km" />
+            </Field>
+            <Field label={t('commune.chiefDate')}>
+              <Input type="date" value={chief.statementDate} onChange={(e) => setChief((c) => ({ ...c, statementDate: e.target.value }))} />
+            </Field>
+            {tier === 'VERY_LATE' && (
+              <Field label={t('commune.courtDecisionNo')} issues={forField('declaration.courtDecisionNo')}>
+                <Input value={courtDecisionNo} onChange={(e) => setCourtDecisionNo(e.target.value)} placeholder="១២៣/២០២៦" />
+              </Field>
+            )}
+          </div>
+        </div>
+      )}
+
+      {mode === 'paper' && (
+      <div className="rounded-lg border border-amber-200 bg-amber-50 p-3">
+        <div className="mb-2 text-sm font-bold text-amber-900">{t('commune.paperEntry')}</div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label={t('commune.paperBookNo')} issues={forField('paper.registerBookNo')}>
+            <Input value={paper.registerBookNo} onChange={(e) => setP({ registerBookNo: e.target.value })} placeholder="03/2019" className="font-mono" />
+          </Field>
+          <Field label={t('commune.paperCertificateNo')} issues={forField('paper.certificateNo')}>
+            <Input value={paper.certificateNo} onChange={(e) => setP({ certificateNo: e.target.value })} placeholder="0157" className="font-mono" />
+          </Field>
+          <Field label={t('commune.paperRegisteredAt')} issues={forField('paper.registeredAt')}>
+            <Input type="date" value={paper.registeredAt} onChange={(e) => setP({ registeredAt: e.target.value })} />
+          </Field>
+          <Field label={t('commune.paperRegistrar')} issues={forField('paper.registrarName')}>
+            <Input value={paper.registrarName} onChange={(e) => setP({ registrarName: e.target.value })} lang="km" />
+          </Field>
+        </div>
+      </div>
+      )}
+
+      <h3 className="font-display text-lg font-bold">{t('commune.child')}</h3>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label={label('lastNameKh')} issues={forField('lastNameKh')}>
+          <Input value={child.lastNameKh} onChange={(e) => setC({ lastNameKh: e.target.value })} lang="km" />
+        </Field>
+        <Field label={label('firstNameKh')} issues={forField('firstNameKh')}>
+          <Input value={child.firstNameKh} onChange={(e) => setC({ firstNameKh: e.target.value })} lang="km" />
+        </Field>
+        <Field label={label('lastNameEn')} issues={forField('lastNameEn')}>
+          <Input value={child.lastNameEn} onChange={(e) => setC({ lastNameEn: e.target.value.toUpperCase() })} />
+        </Field>
+        <Field label={label('firstNameEn')} issues={forField('firstNameEn')}>
+          <Input value={child.firstNameEn} onChange={(e) => setC({ firstNameEn: e.target.value.toUpperCase() })} />
+        </Field>
+        <Field label={label('gender')} issues={forField('gender')}>
+          <Select value={child.gender} onChange={(e) => setC({ gender: e.target.value as 'M' | 'F' })}>
+            <option value="M">{t('common.sex_M')}</option>
+            <option value="F">{t('common.sex_F')}</option>
+          </Select>
+        </Field>
+        <Field label={label('dob')} issues={forField('dob')}>
+          <Input type="date" value={child.dob} onChange={(e) => setC({ dob: e.target.value })} />
+        </Field>
+        <div className="sm:col-span-2">
+          <Field label={label('residenceAtBirth')} issues={forField('residenceAtBirth', 'placeOfBirth')}>
+            <VillagePicker villageCode={home.villageCode || null} onChange={setHome} label={label('residenceAtBirth')} />
+          </Field>
+        </div>
+      </div>
+
+      <h3 className="font-display text-lg font-bold">{t('fields.parents')}</h3>
+      <div className="grid gap-4 md:grid-cols-2">
+        <ParentColumn role="father" value={father} onChange={setFather} issues={issues} editable />
+        <ParentColumn role="mother" value={mother} onChange={setMother} issues={issues} editable />
+      </div>
+
+      {issues
+        .filter((i) => !shown(i))
+        .map((i) => (
+          <IssueLine key={i.code} issue={i} />
+        ))}
+
+      <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-4">
+        <Button icon={<Save className="size-4" />} loading={create.isPending} disabled={!ready} onClick={submit}>
+          {t('commune.createDraft')}
+        </Button>
+        <Button variant="secondary" onClick={onCancel}>
+          {t('common.cancel')}
+        </Button>
+      </div>
     </div>
   );
 }
@@ -861,6 +1120,8 @@ export default function Commune() {
   const [params, setParams] = useSearchParams();
   const tab = (params.get('tab') ?? 'inbox') as 'inbox' | 'records' | 'corrections';
   const regId = params.get('reg');
+  const newParam = params.get('new');
+  const clerkMode: ClerkMode | null = newParam === 'paper' || newParam === 'declaration' ? newParam : null;
   const recordParam = params.get('record');
   const [pendingEdit, setPendingEdit] = useState<PendingEdit | null>(null);
   const [pendingCorrection, setPendingCorrection] = useState<PendingCorrection | null>(null);
@@ -902,7 +1163,17 @@ export default function Commune() {
     }
     knownIds.current = ids;
   }, [inbox.data, t]);
-  const waiting = tab === 'inbox' && !regId && inbox.data?.length === 0;
+  const waiting = tab === 'inbox' && !regId && !clerkMode && inbox.data?.length === 0;
+  const clerkButtons = (
+    <div className="flex flex-wrap gap-2">
+      <Button variant="secondary" icon={<UserCheck className="size-4" />} onClick={() => go({ reg: null, new: 'declaration' })} data-testid="declaration-open">
+        {t('commune.declareButton')}
+      </Button>
+      <Button variant="secondary" icon={<ScrollText className="size-4" />} onClick={() => go({ reg: null, new: 'paper' })} data-testid="paper-open">
+        {t('commune.paperButton')}
+      </Button>
+    </div>
+  );
 
   const tabs = useMemo(
     () => [
@@ -937,14 +1208,24 @@ export default function Commune() {
             <span className="rr-breathe inline-block size-3 rounded-full bg-accent" aria-hidden />
             {t('commune.waitingNotice')}
           </div>
+          <div className="flex justify-center pb-4">{clerkButtons}</div>
         </Card>
       )}
       {tab === 'inbox' && !waiting && (
         <div className="grid gap-4 lg:grid-cols-[320px_1fr]">
           <Card title={t('commune.inbox')}>
-            <InboxList selected={regId} onSelect={(id) => go({ reg: id })} />
+            <div className="mb-3">{clerkButtons}</div>
+            <InboxList selected={regId} onSelect={(id) => go({ reg: id, new: null })} />
           </Card>
-          <Card>{regId ? <RegistrationEditor key={regId} id={regId} pending={pendingEdit} onPendingDone={() => setPendingEdit(null)} /> : <Empty>{t('commune.selectDraft')}</Empty>}</Card>
+          <Card>
+            {clerkMode ? (
+              <ClerkDraftForm key={clerkMode} mode={clerkMode} onCreated={(id) => go({ new: null, reg: id })} onCancel={() => go({ new: null })} />
+            ) : regId ? (
+              <RegistrationEditor key={regId} id={regId} pending={pendingEdit} onPendingDone={() => setPendingEdit(null)} />
+            ) : (
+              <Empty>{t('commune.selectDraft')}</Empty>
+            )}
+          </Card>
         </div>
       )}
       {tab === 'records' && <RecordsTab onCorrect={(id) => go({ tab: 'corrections', record: id })} />}

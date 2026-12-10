@@ -6,6 +6,8 @@ how the prototype works. See the [README](../README.md) for the data model and A
 
 1. [System overview](#1-system-overview)
 2. [Birth registration](#2-birth-registration)
+   - [Existing paper certificate](#existing-paper-certificate)
+   - [Birth declared at the commune](#birth-declared-at-the-commune)
    - [Family book after birth (future plan)](#family-book-after-birth-future-plan)
 3. [Reusing the record (school, ID office, passport)](#3-reusing-the-record-school-id-office-passport)
 4. [Corrections](#4-corrections)
@@ -94,6 +96,72 @@ sequenceDiagram
 
   V->>M: Scan certificate QR
   M-->>V: valid · commune · issue date (no personal data)
+```
+
+### Existing paper certificate
+
+A child born before the system has no hospital notice, but usually has a paper birth certificate. The commune clerk
+enters it (`POST /moi/registrations/paper`), and from then on it is the path above: the same checks, clerk edits, and a
+parent confirming in CamDigiKey. The record gets a KIDC and a signed QR, but keeps the certificate's own register book,
+certificate number, registration date and signing chief instead of a new entry.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant K as Commune clerk
+  participant M as Commune (MoI)
+  participant G as CamDX gateway
+  participant C as CamDigiKey
+  participant P as Parent phone
+
+  K->>M: Paper certificate (book, number, date, chief)<br/>child, residence at birth, parent ID numbers
+  M->>M: Same certificate already in? → 409
+  M->>M: Fill parents from the ID register, validate<br/>+ registered on or after the birth, not in the future
+  M-->>K: Draft (errors → 422, nothing saved)
+  M->>G: event registration.awaiting_parent
+  G->>C: deliver
+  C->>P: "Confirm your child's birth registration"
+  P->>C: Confirm
+  C->>G: confirmRegistration
+  G->>M: signed request
+  M->>M: Issue KIDC + signed QR<br/>keep the paper book, number and date
+  M->>G: event record.created (source PAPER_CERTIFICATE)
+```
+
+### Birth declared at the commune
+
+A child born at home, or never registered at all, has neither a hospital notice nor a certificate. The clerk declares
+the birth at the counter (`POST /moi/registrations/declaration`) with evidence, and from then on it is the usual path.
+On confirmation the record gets the next entry in this year's register book, like a hospital birth. What evidence is
+needed depends on how late the birth is declared (assumed thresholds, to confirm with MoI):
+
+| Declared | Evidence |
+|---|---|
+| within 30 days | 2 witnesses (ID numbers) **or** a village chief statement |
+| 31 days to 1 year | 2 witnesses **and** a village chief statement |
+| over 1 year | both, **plus** a court decision number |
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant K as Commune clerk
+  participant M as Commune (MoI)
+  participant G as CamDX gateway
+  participant C as CamDigiKey
+  participant P as Parent phone
+
+  K->>M: Declaration: child, residence, parents,<br/>where born, witnesses, village chief, court no.
+  M->>M: Witnesses in the ID register, 18+, not a parent
+  M->>M: Lateness = birth → today: which evidence is needed
+  M-->>K: Draft (errors → 422, nothing saved)
+  M->>G: event registration.awaiting_parent
+  G->>C: deliver
+  C->>P: "Confirm your child's birth registration"
+  P->>C: Confirm
+  C->>G: confirmRegistration
+  G->>M: signed request
+  M->>M: Issue KIDC + register book 01/<year> + signed QR
+  M->>G: event record.created (source BIRTH_DECLARATION)
 ```
 
 ### Family book after birth (future plan)

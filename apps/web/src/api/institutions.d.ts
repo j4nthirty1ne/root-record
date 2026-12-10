@@ -113,7 +113,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** [clerk] Registrar inbox: registrations created from hospital notifications */
+        /** [clerk] Registrar inbox: hospital notifications, digitised paper certificates and births declared at the commune */
         get: operations["Registrations_inbox"];
         put?: never;
         post?: never;
@@ -134,6 +134,40 @@ export interface paths {
         put?: never;
         /** [gateway only] Create a draft registration from a hospital birth notification (MOH → MOI), addressed to the commune of the parents’ residence */
         post: operations["Registrations_createDraft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/moi/registrations/paper": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** [clerk] Digitise an existing paper birth certificate (a child born before the system) as a draft. Same path as a hospital draft from here on; on confirmation the record keeps the certificate’s book, number and date. Any ERROR → 422, nothing saved; the same certificate twice → 409 */
+        post: operations["Registrations_createPaperDraft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/moi/registrations/declaration": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** [clerk] Declare a birth with no hospital notice (born at home, or never registered). Evidence by lateness: ≤ 30 days 2 witnesses or a village chief statement; ≤ 1 year both; later both + a court decision number. Same path as a hospital draft from here on. Any ERROR → 422, nothing saved */
+        post: operations["Registrations_createDeclaration"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1292,6 +1326,45 @@ export interface components {
             occurredAt: string;
             data: Record<string, never>;
         };
+        PaperEntryViewDto: {
+            /** @example 03/2019 */
+            registerBookNo: string;
+            /** @example 0157 */
+            certificateNo: string;
+            /** @example 2019-05-20 */
+            registeredAt: string;
+            /** @example ហេង សុខា */
+            registrarName: string;
+        };
+        WitnessViewDto: {
+            /** @example 100000005 */
+            nid: string;
+            /** @description From the national ID register; null when not found */
+            nameKh: string | null;
+            nameEn: string | null;
+        };
+        VillageChiefViewDto: {
+            name: string;
+            /** @example 2026-12-08 */
+            statementDate: string;
+        };
+        DeclarationViewDto: {
+            /** @example 2026-12-11 */
+            declaredAt: string;
+            /**
+             * @description ≤ 30 days, ≤ 1 year, more (assumed thresholds)
+             * @enum {string|null}
+             */
+            tier: "ON_TIME" | "LATE" | "VERY_LATE" | null;
+            /**
+             * @description Shown to the clerk only, never on the record
+             * @enum {string}
+             */
+            birthSetting: "HOME" | "HEALTH_FACILITY" | "OTHER";
+            witnesses: components["schemas"]["WitnessViewDto"][];
+            villageChief: components["schemas"]["VillageChiefViewDto"] | null;
+            courtDecisionNo: string | null;
+        };
         PlaceDto: {
             /** @description Village code (Ministry of Planning 2023); null for a place abroad */
             code: string | null;
@@ -1381,6 +1454,15 @@ export interface components {
             /** @enum {string} */
             status: "DRAFT" | "AWAITING_PARENT" | "CONFIRMED";
             notificationRef: string | null;
+            /**
+             * @description A hospital birth notice, a paper certificate the clerk digitised, or a birth declared at the commune
+             * @enum {string}
+             */
+            source: "HOSPITAL_NOTICE" | "PAPER_CERTIFICATE" | "BIRTH_DECLARATION";
+            /** @description Only for a digitised paper certificate */
+            paper: components["schemas"]["PaperEntryViewDto"] | null;
+            /** @description Only for a birth declared at the commune */
+            declaration: components["schemas"]["DeclarationViewDto"] | null;
             /** @description Commune/sangkat of the parents’ residence: receives the notice and issues the record */
             commune: components["schemas"]["ReceivingCommuneDto"];
             fields: components["schemas"]["DraftFieldsDto"];
@@ -1448,6 +1530,111 @@ export interface components {
             placeOfBirth?: components["schemas"]["PlaceInputDto"];
             /** @description Setting a new ID number re-fills the parent from the national ID register */
             idNumber?: string;
+        };
+        PaperEntryDto: {
+            /**
+             * @description Register book number, as printed
+             * @example 03/2019
+             */
+            registerBookNo: string;
+            /**
+             * @description Certificate number, as printed
+             * @example 0157
+             */
+            certificateNo: string;
+            /**
+             * @description Registration date, as printed
+             * @example 2019-05-20
+             */
+            registeredAt: string;
+            /**
+             * @description Name of the chief who signed the certificate
+             * @example ហេង សុខា
+             */
+            registrarName: string;
+        };
+        CreatePaperDraftDto: {
+            /** @example កែវ */
+            lastNameKh: string;
+            /** @example សុវណ្ណ */
+            firstNameKh: string;
+            /** @example KEO */
+            lastNameEn: string;
+            /** @example SOVANN */
+            firstNameEn: string;
+            /** @enum {string} */
+            gender: "M" | "F";
+            /** @example 2019-05-12 */
+            dob: string;
+            /** @description Residence at birth (the parents’ permanent residence). Its commune/sangkat keeps the record. */
+            residenceAtBirth: components["schemas"]["AdminCodesDto"];
+            /**
+             * @description Village code of the place of birth; defaults to the residence at birth
+             * @example 12010103
+             */
+            placeOfBirthCode?: string;
+            /** @description With an ID number the mother is filled from the national ID register */
+            mother: components["schemas"]["ParentPatchDto"];
+            father?: components["schemas"]["ParentPatchDto"];
+            paper: components["schemas"]["PaperEntryDto"];
+        };
+        VillageChiefStatementDto: {
+            /**
+             * @description Name of the village chief who confirms the birth
+             * @example សុខ ពិសិដ្ឋ
+             */
+            name: string;
+            /**
+             * @description Date of the chief’s statement
+             * @example 2026-12-08
+             */
+            statementDate: string;
+        };
+        DeclarationEvidenceDto: {
+            /**
+             * @description Up to 2 witnesses, by national ID number
+             * @example [
+             *       "100000005",
+             *       "100000006"
+             *     ]
+             */
+            witnesses?: string[];
+            villageChief?: components["schemas"]["VillageChiefStatementDto"];
+            /**
+             * @description Court decision number: required when declared more than a year after the birth
+             * @example ១២៣/២០២៦
+             */
+            courtDecisionNo?: string;
+        };
+        CreateDeclarationDto: {
+            /** @example កែវ */
+            lastNameKh: string;
+            /** @example សុវណ្ណ */
+            firstNameKh: string;
+            /** @example KEO */
+            lastNameEn: string;
+            /** @example SOVANN */
+            firstNameEn: string;
+            /** @enum {string} */
+            gender: "M" | "F";
+            /** @example 2019-05-12 */
+            dob: string;
+            /** @description Residence at birth (the parents’ permanent residence). Its commune/sangkat keeps the record. */
+            residenceAtBirth: components["schemas"]["AdminCodesDto"];
+            /**
+             * @description Village code of the place of birth; defaults to the residence at birth
+             * @example 12010103
+             */
+            placeOfBirthCode?: string;
+            /** @description With an ID number the mother is filled from the national ID register */
+            mother: components["schemas"]["ParentPatchDto"];
+            father?: components["schemas"]["ParentPatchDto"];
+            /**
+             * @description Where the child was born (shown to the clerk only, never on the record)
+             * @enum {string}
+             */
+            birthSetting: "HOME" | "HEALTH_FACILITY" | "OTHER";
+            declaration: components["schemas"]["DeclarationEvidenceDto"];
         };
         UpdateDraftDto: {
             lastNameKh?: string;
@@ -2652,6 +2839,52 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["CreateDraftDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegistrationDto"];
+                };
+            };
+        };
+    };
+    Registrations_createPaperDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreatePaperDraftDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegistrationDto"];
+                };
+            };
+        };
+    };
+    Registrations_createDeclaration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateDeclarationDto"];
             };
         };
         responses: {

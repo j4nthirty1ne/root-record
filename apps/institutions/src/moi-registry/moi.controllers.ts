@@ -6,7 +6,7 @@ import { IsInt, IsOptional, IsString, Matches, Min } from 'class-validator';
 import { apiError } from '../common/api-error';
 import { NationalIdCardDto, RootRecordDto } from '../common/api-docs';
 import { GatewayRequest, GatewayRequestGuard } from '../common/gateway-request.guard';
-import { CorrectionDto, CreateDraftDto, ParentConfirmDto, RegisterNationalIdDto, UpdateDraftDto } from './dto';
+import { CorrectionDto, CreateDeclarationDto, CreateDraftDto, CreatePaperDraftDto, ParentConfirmDto, RegisterNationalIdDto, UpdateDraftDto } from './dto';
 import {
   AdminAreaDto,
   AdminAreaWithPathDto,
@@ -46,7 +46,7 @@ export class RegistrationsController {
   constructor(private readonly moi: MoiService) {}
 
   @Get()
-  @ApiOperation({ summary: '[clerk] Registrar inbox: registrations created from hospital notifications' })
+  @ApiOperation({ summary: '[clerk] Registrar inbox: hospital notifications, digitised paper certificates and births declared at the commune' })
   @ApiOkResponse({ type: [RegistrationDto] })
   inbox(@Query() q: InboxQuery) {
     return this.moi.listRegistrations((q.status ?? '').split(',').filter(Boolean), q.commune);
@@ -59,6 +59,26 @@ export class RegistrationsController {
   @ApiCreatedResponse({ type: RegistrationDto })
   createDraft(@Body() dto: CreateDraftDto) {
     return this.moi.createDraft(dto);
+  }
+
+  @Post('paper')
+  @ApiOperation({
+    summary:
+      '[clerk] Digitise an existing paper birth certificate (a child born before the system) as a draft. Same path as a hospital draft from here on; on confirmation the record keeps the certificate’s book, number and date. Any ERROR → 422, nothing saved; the same certificate twice → 409',
+  })
+  @ApiCreatedResponse({ type: RegistrationDto })
+  createPaperDraft(@Body() dto: CreatePaperDraftDto) {
+    return this.moi.createPaperDraft(dto);
+  }
+
+  @Post('declaration')
+  @ApiOperation({
+    summary:
+      '[clerk] Declare a birth with no hospital notice (born at home, or never registered). Evidence by lateness: ≤ 30 days 2 witnesses or a village chief statement; ≤ 1 year both; later both + a court decision number. Same path as a hospital draft from here on. Any ERROR → 422, nothing saved',
+  })
+  @ApiCreatedResponse({ type: RegistrationDto })
+  createDeclaration(@Body() dto: CreateDeclarationDto) {
+    return this.moi.createDeclaration(dto);
   }
 
   @Get(':id')

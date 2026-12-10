@@ -4,7 +4,7 @@ import { computeLunarDate } from './lunar';
 import { placesFromNotification } from './places';
 import { certificateStatus, QrPayload } from './qr';
 import { checkRomanisation } from './romanisation';
-import { DraftFields, ValidationContext, validateDraft } from './validation';
+import { DeclarationEvidence, DraftFields, ValidationContext, declarationTier, validateDraft } from './validation';
 
 /** Synthetic codes (the real list is loaded from data/admin by the seed). */
 const areas = new Map<string, AreaRef>(
@@ -110,6 +110,62 @@ describe('MOI validation (9 error types)', () => {
   it('dates: future and hospital mismatch', () => {
     const c = codes({ dob: '2026-12-01', lunarDob: computeLunarDate('2026-12-01') }, { expectedLunar: computeLunarDate('2026-12-01') });
     expect(c).toEqual(expect.arrayContaining(['DOB_IN_FUTURE', 'DOB_MISMATCH_HOSPITAL']));
+  });
+
+  it('digitised paper certificate: registered on or after the birth, and not in the future', () => {
+    const older = { dob: '2019-05-12', lunarDob: computeLunarDate('2019-05-12') };
+    const paper = (paperRegisteredAt: string) => codes(older, { notification: null, expectedLunar: computeLunarDate('2019-05-12'), paperRegisteredAt });
+    expect(paper('2019-05-20')).toEqual([]);
+    expect(paper('2019-05-12')).toEqual([]);
+    expect(paper('2019-05-11')).toEqual(['PAPER_REGISTERED_BEFORE_BIRTH']);
+    expect(paper('2026-11-26')).toEqual(['PAPER_REGISTERED_IN_FUTURE']);
+    expect(paper('20/05/2019')).toEqual(['PAPER_REGISTERED_AT_INVALID']);
+    // A hospital draft has no paper date: no paper rule applies.
+    expect(codes({})).toEqual([]);
+  });
+
+  it('declared birth: lateness tiers (30 days, 1 year)', () => {
+    expect(declarationTier('2026-01-01', '2026-01-31')).toBe('ON_TIME'); // day 30
+    expect(declarationTier('2026-01-01', '2026-02-01')).toBe('LATE'); // day 31
+    expect(declarationTier('2025-01-01', '2026-01-01')).toBe('LATE'); // day 365
+    expect(declarationTier('2025-01-01', '2026-01-02')).toBe('VERY_LATE'); // day 366
+  });
+
+  it('declared birth: evidence needed by tier, and who can be a witness', () => {
+    const witness = (nid: string, dob = '1980-01-01') => ({
+      nid,
+      ref: { nid, lastNameKh: 'ចាន់', firstNameKh: 'ដារា', lastNameEn: 'CHAN', firstNameEn: 'DARA', dob, gender: 'M' },
+    });
+    const W = [witness('100000005'), witness('100000006')];
+    const chief = { name: 'សុខ ពិសិដ្ឋ', statementDate: '2026-11-20' };
+    const declared = (dob: string, ev: Partial<DeclarationEvidence>) =>
+      codes(
+        { dob, lunarDob: computeLunarDate(dob) },
+        {
+          notification: null,
+          expectedLunar: computeLunarDate(dob),
+          declaration: { declaredAt: '2026-11-25', witnesses: [], villageChief: null, courtDecisionNo: null, ...ev },
+        },
+      ).filter((c) => !c.startsWith('PARENT_AGE')); // the older dates move the parents' ages, not under test here
+    // Within 30 days: witnesses OR the chief.
+    expect(declared('2026-11-20', { witnesses: W })).toEqual([]);
+    expect(declared('2026-11-20', { villageChief: chief })).toEqual([]);
+    expect(declared('2026-11-20', { witnesses: [W[0]!] })).toEqual(['DECLARATION_EVIDENCE_MISSING']);
+    // Up to a year: both (and a warning that it is late).
+    expect(declared('2026-06-01', { witnesses: W })).toEqual(['DECLARATION_LATE', 'DECLARATION_EVIDENCE_MISSING']);
+    expect(declared('2026-06-01', { witnesses: W, villageChief: chief })).toEqual(['DECLARATION_LATE']);
+    // Over a year: both + a court decision number.
+    expect(declared('2023-04-10', { witnesses: W, villageChief: chief })).toEqual(['DECLARATION_LATE', 'COURT_DECISION_REQUIRED']);
+    expect(declared('2023-04-10', { witnesses: W, villageChief: chief, courtDecisionNo: '១២៣/២០២៦' })).toEqual(['DECLARATION_LATE']);
+    // Witnesses: in the register, adult, not a parent, not twice.
+    const one = (w: DeclarationEvidence['witnesses'][number]) => declared('2026-11-20', { witnesses: [w, W[1]!] });
+    expect(one({ nid: '100000009', ref: null })).toContain('WITNESS_NOT_IN_REGISTER');
+    expect(one(witness('100000005', '2010-01-01'))).toContain('WITNESS_UNDER_18');
+    expect(one(witness(mother.idNumber!))).toContain('WITNESS_IS_PARENT');
+    expect(one(W[1]!)).toContain('WITNESS_DUPLICATED');
+    expect(declared('2026-11-20', { villageChief: { name: ' ', statementDate: '2026-11-20' } })).toEqual(
+      expect.arrayContaining(['VILLAGE_CHIEF_STATEMENT_INVALID', 'DECLARATION_EVIDENCE_MISSING']),
+    );
   });
 
   it('stale lunar date is flagged', () => {

@@ -6,10 +6,12 @@ import {
   ParentRecord,
   Place,
   ageInYears,
+  daysBetween,
   isIsoDate,
   isKhmerText,
   isLatinName,
   levenshtein,
+  normaliseCourtDecisionNo,
   normaliseKhmerName,
   normaliseLatinName,
   villageChain,
@@ -72,6 +74,85 @@ export interface ValidationContext {
   /** Other registrations/records with the same mother ID number and date of birth. */
   sameMotherSameDob: Array<{ ref: string; nameKh: string; nameEn: string }>;
   expectedLunar: string | null;
+  /** Registration date on the paper certificate being digitised (YYYY-MM-DD); absent for every other draft. */
+  paperRegisteredAt?: string | null;
+  /** Evidence of a birth declared at the commune (no hospital notice, no paper certificate); absent otherwise. */
+  declaration?: DeclarationEvidence | null;
+}
+
+/**
+ * How late a birth is declared. TODO(policy): the thresholds are assumptions, to confirm with MoI.
+ * Within 30 days: 2 witnesses OR a village chief statement. Up to a year: both. Over a year: both + a court decision.
+ */
+export const DECLARATION_ON_TIME_DAYS = 30;
+export const DECLARATION_COURT_AFTER_DAYS = 365;
+export const MIN_WITNESS_AGE = 18;
+export const WITNESSES_REQUIRED = 2;
+export type DeclarationTier = 'ON_TIME' | 'LATE' | 'VERY_LATE';
+
+export function declarationTier(dob: string, declaredAt: string): DeclarationTier {
+  const days = daysBetween(dob, declaredAt);
+  return days <= DECLARATION_ON_TIME_DAYS ? 'ON_TIME' : days <= DECLARATION_COURT_AFTER_DAYS ? 'LATE' : 'VERY_LATE';
+}
+
+export interface DeclarationEvidence {
+  /** YYYY-MM-DD, the day the clerk took the declaration. */
+  declaredAt: string;
+  /** Witness ID numbers as entered, each with its register entry (null when not in the register). */
+  witnesses: Array<{ nid: string; ref: CitizenRef | null }>;
+  villageChief: { name: string; statementDate: string } | null;
+  courtDecisionNo: string | null;
+}
+
+/** The evidence rules for a declared birth (pure). */
+export function checkDeclaration(d: DraftFields, ev: DeclarationEvidence): ValidationIssue[] {
+  const T = CorrectionType.DATE_OF_BIRTH;
+  const issues: ValidationIssue[] = [];
+  if (!isIsoDate(d.dob) || !isIsoDate(ev.declaredAt)) return issues; // the date of birth rule reports it
+  const tier = declarationTier(d.dob, ev.declaredAt);
+  const days = daysBetween(d.dob, ev.declaredAt);
+  if (tier !== 'ON_TIME') {
+    issues.push(
+      E('DECLARATION_LATE', 'declaration', T, `Declared ${days} days after the birth (${tier === 'LATE' ? 'late' : 'over a year late'})`, { tier, days }, 'WARNING'),
+    );
+  }
+
+  const parents = new Set([d.mother?.idNumber, d.father?.idNumber].filter(Boolean));
+  const seen = new Set<string>();
+  ev.witnesses.forEach((w, i) => {
+    const field = `declaration.witnesses.${i}`;
+    if (seen.has(w.nid)) issues.push(E('WITNESS_DUPLICATED', field, T, `Witness ${w.nid} is entered twice`));
+    seen.add(w.nid);
+    if (parents.has(w.nid)) issues.push(E('WITNESS_IS_PARENT', field, T, 'A parent cannot be a witness of their own child’s birth'));
+    else if (!w.ref) issues.push(E('WITNESS_NOT_IN_REGISTER', field, T, `Witness ${w.nid} is not in the national ID register`));
+    else if (ageInYears(w.ref.dob, ev.declaredAt) < MIN_WITNESS_AGE) {
+      issues.push(E('WITNESS_UNDER_18', field, T, `Witness ${w.nid} is under ${MIN_WITNESS_AGE}`));
+    }
+  });
+
+  const chief = !!ev.villageChief?.name.trim() && isIsoDate(ev.villageChief.statementDate);
+  if (ev.villageChief && !chief) {
+    issues.push(E('VILLAGE_CHIEF_STATEMENT_INVALID', 'declaration.villageChief', T, 'The village chief statement needs the chief’s name and the date of the statement'));
+  }
+  const witnessCount = ev.witnesses.length;
+  const enoughWitnesses = witnessCount >= WITNESSES_REQUIRED;
+  const needs = tier === 'ON_TIME' ? 'witnesses or a village chief statement' : 'witnesses and a village chief statement';
+  if (tier === 'ON_TIME' ? !(enoughWitnesses || chief) : !(enoughWitnesses && chief)) {
+    issues.push(
+      E('DECLARATION_EVIDENCE_MISSING', 'declaration', T, `A birth declared ${days} days after it needs ${WITNESSES_REQUIRED} ${needs}`, {
+        tier,
+        witnesses: witnessCount,
+        witnessesRequired: WITNESSES_REQUIRED,
+        villageChief: chief,
+      }),
+    );
+  }
+  if (tier === 'VERY_LATE' && !normaliseCourtDecisionNo(ev.courtDecisionNo)) {
+    issues.push(
+      E('COURT_DECISION_REQUIRED', 'declaration.courtDecisionNo', T, `A birth declared more than ${DECLARATION_COURT_AFTER_DAYS} days after it needs a court decision number`, { tier, days }),
+    );
+  }
+  return issues;
 }
 
 /** Plausible parent age at the birth: outside → WARNING; below the hard minimum → ERROR. */
@@ -234,6 +315,20 @@ export function validateDraft(d: DraftFields, ctx: ValidationContext): Validatio
       issues.push(E('DOB_MISMATCH_HOSPITAL', 'dob', T.DATE_OF_BIRTH, `Date of birth ${d.dob} does not match the hospital notification (${ctx.notification.birthDate})`));
     }
   }
+  // Digitised paper certificate: the birth was registered on paper, so that date can be neither before the birth
+  // nor in the future.
+  const paperAt = ctx.paperRegisteredAt;
+  if (paperAt) {
+    if (!isIsoDate(paperAt)) {
+      issues.push(E('PAPER_REGISTERED_AT_INVALID', 'paper.registeredAt', T.DATE_OF_BIRTH, 'Registration date on the paper certificate must be YYYY-MM-DD'));
+    } else if (paperAt > ctx.today) {
+      issues.push(E('PAPER_REGISTERED_IN_FUTURE', 'paper.registeredAt', T.DATE_OF_BIRTH, `Registration date on the paper certificate (${paperAt}) is in the future`));
+    } else if (isIsoDate(d.dob) && paperAt < d.dob) {
+      issues.push(
+        E('PAPER_REGISTERED_BEFORE_BIRTH', 'dob', T.DATE_OF_BIRTH, `The paper certificate was registered on ${paperAt}, before the date of birth ${d.dob}`, { paperRegisteredAt: paperAt }),
+      );
+    }
+  }
 
   // 5. Lunar date (optional; auto-computed — flags stale values)
   if (d.lunarDob !== null && ctx.expectedLunar !== null && d.lunarDob !== ctx.expectedLunar) {
@@ -289,6 +384,9 @@ export function validateDraft(d: DraftFields, ctx: ValidationContext): Validatio
   if (!d.mother?.idNumber && !d.father?.idNumber) {
     issues.push(E('PARENT_ID_MISSING', 'mother.idNumber', T.PARENT_DETAILS, 'At least one parent needs a national ID number to confirm the registration in CamDigiKey'));
   }
+
+  // Birth declared at the commune: the evidence its lateness requires.
+  if (ctx.declaration) issues.push(...checkDeclaration(d, ctx.declaration));
 
   // 9. Duplicate registration
   const kh = normaliseKhmerName(`${d.lastNameKh} ${d.firstNameKh}`);
