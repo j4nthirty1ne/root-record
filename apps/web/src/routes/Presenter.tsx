@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, ChevronDown, Circle, ExternalLink, Loader2, Play, RefreshCw, RotateCcw, Settings, Timer, XCircle } from 'lucide-react';
+import { CheckCircle2, ChevronDown, Circle, ExternalLink, Loader2, PanelLeftClose, PanelLeftOpen, Play, RefreshCw, RotateCcw, Settings, Timer, XCircle } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -35,14 +35,29 @@ function loadState(): State {
   }
 }
 
-type UiPrefs = { short: boolean; auto: boolean; single: boolean };
+/** `sidebar`: the scenario list is open (docked) on wide screens; collapsed, it is a slim rail. */
+type UiPrefs = { short: boolean; auto: boolean; single: boolean; sidebar: boolean };
 function loadUi(): UiPrefs {
-  const d: UiPrefs = { short: true, auto: true, single: false };
+  const d: UiPrefs = { short: true, auto: true, single: false, sidebar: true };
   try {
     return { ...d, ...(JSON.parse(localStorage.getItem(UI_KEY) ?? '{}') as Partial<UiPrefs>) };
   } catch {
     return d;
   }
+}
+
+/** From this width the scenario list docks beside the screens; below it, it opens as a drawer over them. */
+const DOCK_QUERY = '(min-width: 1536px)';
+function useMediaQuery(query: string) {
+  const [matches, setMatches] = useState(() => window.matchMedia(query).matches);
+  useEffect(() => {
+    const mql = window.matchMedia(query);
+    const update = () => setMatches(mql.matches);
+    update();
+    mql.addEventListener('change', update);
+    return () => mql.removeEventListener('change', update);
+  }, [query]);
+  return matches;
 }
 
 const withPane = (url: string, pane: 'L' | 'R') => `${url}${url.includes('?') ? '&' : '?'}pane=${pane}`;
@@ -376,6 +391,29 @@ export default function Presenter() {
   const [resetting, setResetting] = useState(false);
   const [nonce, setNonce] = useState(0);
   const stepsRef = useRef<HTMLOListElement>(null);
+  const docked = useMediaQuery(DOCK_QUERY);
+  const [drawer, setDrawer] = useState(false);
+  const expanded = docked ? ui.sidebar : drawer;
+
+  // The drawer (smaller screens) closes on a click outside it, Esc, or when focus moves into a pane (iframe).
+  // The toggle is marked data-sidebar too, so pressing it does not close and reopen the drawer.
+  useEffect(() => {
+    if (docked || !drawer) return;
+    const close = () => setDrawer(false);
+    const onDown = (e: PointerEvent) => !(e.target as Element | null)?.closest?.('[data-sidebar]') && close();
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && close();
+    window.addEventListener('pointerdown', onDown);
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('blur', close);
+    return () => {
+      window.removeEventListener('pointerdown', onDown);
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('blur', close);
+    };
+  }, [docked, drawer]);
+  useEffect(() => {
+    if (docked) setDrawer(false);
+  }, [docked]);
 
   useEffect(() => {
     try {
@@ -504,11 +542,11 @@ export default function Presenter() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  // Keep the current step in view in the step list.
+  // Keep the current step in view in the step list (also when the list is opened again).
   const nextId = nextStep?.id;
   useEffect(() => {
     if (nextId) stepsRef.current?.querySelector(`[data-step="${nextId}"]`)?.scrollIntoView({ block: 'nearest' });
-  }, [nextId]);
+  }, [nextId, expanded]);
 
   const reset = async () => {
     setResetting(true);
@@ -548,11 +586,173 @@ export default function Presenter() {
     );
   };
 
+  const toggleSidebar = () => (docked ? setUi({ sidebar: !ui.sidebar }) : setDrawer((d) => !d));
+  const scenarioDone = (s: (typeof SCENARIOS)[number]) => s.steps.every((st) => (ui.short && st.optional) || state.steps[st.id]?.status === 'done');
+
+  /** The full scenario list: docked beside the screens, or in the drawer on smaller screens. */
+  const scenarioPanel = (
+    <>
+      <div className="grid grid-cols-2 gap-1 p-2" role="tablist">
+        {SCENARIOS.map((s) => {
+          const done = scenarioDone(s);
+          const active = state.scenario === s.key;
+          return (
+            <button
+              key={s.key}
+              role="tab"
+              aria-selected={active}
+              data-testid={`scenario-${s.key}`}
+              onClick={() => setState((cur) => ({ ...cur, scenario: s.key }))}
+              className={cx(
+                'flex min-w-0 items-center gap-1.5 rounded-lg px-2 py-1.5 text-left text-sm font-semibold',
+                active ? 'bg-slate-900 text-white' : done ? 'bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200' : 'bg-slate-100 text-slate-700 hover:bg-slate-200',
+              )}
+            >
+              <span className={cx('grid size-6 shrink-0 place-items-center rounded-md font-display font-bold', active ? 'bg-white/15' : 'bg-white')}>{done && !active ? '✓' : s.key}</span>
+              <span className="line-clamp-2 leading-tight">{s.short[lang]}</span>
+            </button>
+          );
+        })}
+      </div>
+      <div className="px-3 pb-1 font-display text-base font-bold leading-snug text-slate-900">{scenario.title[lang]}</div>
+      <ol ref={stepsRef} className="min-h-0 flex-1 space-y-1.5 overflow-y-auto px-2 pb-2">
+        {scenario.steps.map((step) => {
+          const st = state.steps[step.id] ?? { status: 'idle' };
+          const isNext = nextStep?.id === step.id;
+          const skipped = ui.short && step.optional && st.status !== 'done';
+          return (
+            <li
+              key={step.id}
+              data-step={step.id}
+              data-status={st.status}
+              aria-current={isNext ? 'step' : undefined}
+              className={cx('rounded-lg border p-2', isNext ? 'border-sky-400 bg-sky-50' : 'border-slate-200', skipped && 'opacity-50')}
+            >
+              <div className="flex items-start gap-2">
+                <StepIcon status={st.status} current={isNext} />
+                <div className="min-w-0 flex-1">
+                  <div className="font-semibold leading-snug text-slate-900">
+                    <span className="mr-1 font-mono text-xs text-slate-500">{step.id}</span>
+                    {step.label[lang]}
+                    {step.optional && <span className="ml-1 rounded bg-slate-100 px-1 text-xs font-normal text-slate-600">{t('presenter.optional')}</span>}
+                  </div>
+                  <div className={cx('mt-0.5 text-[0.9rem] leading-snug', isNext ? 'text-slate-700' : 'text-slate-600')}>{step.say[lang]}</div>
+                  {st.message && (
+                    <div
+                      data-testid="step-message"
+                      className={cx('mt-1 text-sm font-semibold', st.status === 'failed' ? 'text-red-700' : step.expectsRejection ? 'text-red-700' : 'text-emerald-700')}
+                    >
+                      {st.message}
+                    </div>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    // In the drawer, get out of the way so the screen the step acts on is visible.
+                    if (!docked) setDrawer(false);
+                    void runStep(step);
+                  }}
+                  disabled={st.status === 'running'}
+                  className={cx(
+                    'grid size-8 shrink-0 place-items-center rounded-full',
+                    st.status === 'done' ? 'bg-emerald-100 text-emerald-700' : st.status === 'failed' ? 'bg-red-100 text-red-700' : 'bg-slate-900 text-white',
+                  )}
+                  title={t('presenter.run')}
+                  aria-label={`${t('presenter.run')} ${step.id}`}
+                >
+                  {st.status === 'running' ? <Loader2 className="size-4 animate-spin" /> : st.status === 'done' || st.status === 'failed' ? <RotateCcw className="size-4" /> : <Play className="size-4" />}
+                </button>
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+    </>
+  );
+
+  /** Collapsed: a slim rail with the scenario letters and where the current scenario stands, step by step. */
+  const rail = (
+    <div className="flex min-h-0 flex-1 flex-col items-center gap-1 overflow-y-auto py-2" data-testid="scenario-rail">
+      {SCENARIOS.map((s) => {
+        const done = scenarioDone(s);
+        const active = state.scenario === s.key;
+        return (
+          <button
+            key={s.key}
+            type="button"
+            aria-pressed={active}
+            data-testid={`rail-scenario-${s.key}`}
+            onClick={() => setState((cur) => ({ ...cur, scenario: s.key }))}
+            title={`${s.key} · ${s.short[lang]}`}
+            aria-label={`${s.key} · ${s.short[lang]}`}
+            className={cx(
+              'grid size-9 shrink-0 place-items-center rounded-lg font-display font-bold',
+              active ? 'bg-slate-900 text-white' : done ? 'bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200' : 'bg-slate-100 text-slate-700 hover:bg-slate-200',
+            )}
+          >
+            {done && !active ? '✓' : s.key}
+          </button>
+        );
+      })}
+      <div className="my-1 h-px w-7 shrink-0 bg-slate-200" />
+      {scenario.steps.map((step) => {
+        const st = state.steps[step.id] ?? { status: 'idle' };
+        const isNext = nextStep?.id === step.id;
+        const skipped = ui.short && step.optional && st.status !== 'done';
+        return (
+          <span
+            key={step.id}
+            data-rail-step={step.id}
+            data-status={st.status}
+            title={`${step.id} · ${step.label[lang]}`}
+            className={cx(
+              'grid h-6 w-10 shrink-0 place-items-center rounded-md font-mono text-[0.7rem] font-semibold',
+              st.status === 'done'
+                ? 'bg-emerald-100 text-emerald-800'
+                : st.status === 'failed'
+                  ? 'bg-red-100 text-red-700'
+                  : st.status === 'running'
+                    ? 'bg-sky-100 text-sky-700'
+                    : isNext
+                      ? 'bg-sky-50 text-slate-900 ring-2 ring-sky-400'
+                      : 'bg-slate-100 text-slate-500',
+              skipped && 'opacity-40',
+            )}
+          >
+            {st.status === 'running' ? <Loader2 className="size-3.5 animate-spin" /> : step.id}
+          </span>
+        );
+      })}
+    </div>
+  );
+
+  const gridCols =
+    docked && expanded
+      ? ui.single
+        ? 'grid-cols-[clamp(15rem,19vw,22rem)_minmax(0,1fr)_clamp(11rem,13vw,17rem)]'
+        : 'grid-cols-[clamp(15rem,19vw,22rem)_minmax(0,1fr)_clamp(11rem,13vw,17rem)_minmax(0,1fr)]'
+      : ui.single
+        ? 'grid-cols-[3.25rem_minmax(0,1fr)_clamp(11rem,13vw,17rem)]'
+        : 'grid-cols-[3.25rem_minmax(0,1fr)_clamp(11rem,13vw,17rem)_minmax(0,1fr)]';
+
   return (
     <Shell inst="presenter" wide projector bare fill>
       <div className="flex min-h-0 flex-1 flex-col gap-2">
         {/* Neutral bar so the institution colours stand out. */}
         <header className="flex shrink-0 items-center gap-2 rounded-xl bg-slate-900 px-3 py-1.5 text-white" data-testid="presenter-bar">
+          <button
+            type="button"
+            data-sidebar
+            data-testid="sidebar-toggle"
+            onClick={toggleSidebar}
+            aria-expanded={expanded}
+            aria-label={expanded ? t('presenter.sidebarHide') : t('presenter.sidebarShow')}
+            title={expanded ? t('presenter.sidebarHide') : t('presenter.sidebarShow')}
+            className={cx('grid size-9 shrink-0 place-items-center rounded-lg hover:bg-white/15', expanded && !docked && 'bg-white/15')}
+          >
+            {expanded ? <PanelLeftClose className="size-5" /> : <PanelLeftOpen className="size-5" />}
+          </button>
           <LivePill dark />
           <ScenarioClock timer={state.timer} scenario={state.scenario} />
           <div className="ml-auto flex items-center gap-2">
@@ -574,90 +774,31 @@ export default function Presenter() {
           </div>
         </header>
 
-        <div
-          className={cx(
-            'grid min-h-0 flex-1 gap-2',
-            ui.single ? 'grid-cols-[clamp(15rem,19vw,22rem)_minmax(0,1fr)_8.75rem]' : 'grid-cols-[clamp(15rem,19vw,22rem)_minmax(0,1fr)_8.75rem_minmax(0,1fr)]',
-          )}
-        >
-          <aside className="flex min-h-0 flex-col rounded-xl border border-slate-200 bg-white">
-            <div className="grid grid-cols-2 gap-1 p-2" role="tablist">
-              {SCENARIOS.map((s) => {
-                const done = s.steps.every((st) => (ui.short && st.optional) || state.steps[st.id]?.status === 'done');
-                const active = state.scenario === s.key;
-                return (
-                  <button
-                    key={s.key}
-                    role="tab"
-                    aria-selected={active}
-                    data-testid={`scenario-${s.key}`}
-                    onClick={() => setState((cur) => ({ ...cur, scenario: s.key }))}
-                    className={cx(
-                      'flex min-w-0 items-center gap-1.5 rounded-lg px-2 py-1.5 text-left text-sm font-semibold',
-                      active ? 'bg-slate-900 text-white' : done ? 'bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200' : 'bg-slate-100 text-slate-700 hover:bg-slate-200',
-                    )}
-                  >
-                    <span className={cx('grid size-6 shrink-0 place-items-center rounded-md font-display font-bold', active ? 'bg-white/15' : 'bg-white')}>{done && !active ? '✓' : s.key}</span>
-                    <span className="line-clamp-2 leading-tight">{s.short[lang]}</span>
-                  </button>
-                );
-              })}
-            </div>
-            <div className="px-3 pb-1 font-display text-base font-bold leading-snug text-slate-900">{scenario.title[lang]}</div>
-            <ol ref={stepsRef} className="min-h-0 flex-1 space-y-1.5 overflow-y-auto px-2 pb-2">
-              {scenario.steps.map((step) => {
-                const st = state.steps[step.id] ?? { status: 'idle' };
-                const isNext = nextStep?.id === step.id;
-                const skipped = ui.short && step.optional && st.status !== 'done';
-                return (
-                  <li
-                    key={step.id}
-                    data-step={step.id}
-                    data-status={st.status}
-                    aria-current={isNext ? 'step' : undefined}
-                    className={cx('rounded-lg border p-2', isNext ? 'border-sky-400 bg-sky-50' : 'border-slate-200', skipped && 'opacity-50')}
-                  >
-                    <div className="flex items-start gap-2">
-                      <StepIcon status={st.status} current={isNext} />
-                      <div className="min-w-0 flex-1">
-                        <div className="font-semibold leading-snug text-slate-900">
-                          <span className="mr-1 font-mono text-xs text-slate-500">{step.id}</span>
-                          {step.label[lang]}
-                          {step.optional && <span className="ml-1 rounded bg-slate-100 px-1 text-xs font-normal text-slate-600">{t('presenter.optional')}</span>}
-                        </div>
-                        <div className={cx('mt-0.5 text-[0.9rem] leading-snug', isNext ? 'text-slate-700' : 'text-slate-600')}>{step.say[lang]}</div>
-                        {st.message && (
-                          <div
-                            data-testid="step-message"
-                            className={cx('mt-1 text-sm font-semibold', st.status === 'failed' ? 'text-red-700' : step.expectsRejection ? 'text-red-700' : 'text-emerald-700')}
-                          >
-                            {st.message}
-                          </div>
-                        )}
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => void runStep(step)}
-                        disabled={st.status === 'running'}
-                        className={cx(
-                          'grid size-8 shrink-0 place-items-center rounded-full',
-                          st.status === 'done' ? 'bg-emerald-100 text-emerald-700' : st.status === 'failed' ? 'bg-red-100 text-red-700' : 'bg-slate-900 text-white',
-                        )}
-                        title={t('presenter.run')}
-                        aria-label={`${t('presenter.run')} ${step.id}`}
-                      >
-                        {st.status === 'running' ? <Loader2 className="size-4 animate-spin" /> : st.status === 'done' || st.status === 'failed' ? <RotateCcw className="size-4" /> : <Play className="size-4" />}
-                      </button>
-                    </div>
-                  </li>
-                );
-              })}
-            </ol>
+        {/* Children keep their order (sidebar, L, lane, R, drawer) so toggling never reloads a screen's iframe. */}
+        <div className={cx('relative grid min-h-0 flex-1 gap-2', gridCols)}>
+          <aside className="flex min-h-0 flex-col rounded-xl border border-slate-200 bg-white" data-testid="scenario-sidebar" data-expanded={expanded}>
+            {docked && expanded ? scenarioPanel : rail}
           </aside>
 
           {pane(0)}
           <ExchangeLane panes={ui.single ? [panes[0]] : panes} />
           {paneIdx.length === 2 && pane(1)}
+          <AnimatePresence>
+            {!docked && drawer && (
+              <motion.div
+                key="scenario-drawer"
+                data-sidebar
+                data-testid="scenario-drawer"
+                initial={{ opacity: 0, x: -24 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: -24 }}
+                transition={{ duration: 0.18 }}
+                className="absolute inset-y-0 left-0 z-30 flex w-[min(22rem,calc(100vw-2rem))] flex-col rounded-xl border border-slate-200 bg-white shadow-2xl"
+              >
+                {scenarioPanel}
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
       </div>
       <AnimatePresence>

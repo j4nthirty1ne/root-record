@@ -418,6 +418,8 @@ export const km: Dict = {
     stepDone: 'រួចរាល់',
     stepCurrent: 'បន្ទាប់',
     stepUpcoming: 'នឹងមកដល់',
+    sidebarShow: 'បង្ហាញសេណារីយ៉ូ',
+    sidebarHide: 'លាក់សេណារីយ៉ូ',
   },
   lane: {
     title: 'CamDX',

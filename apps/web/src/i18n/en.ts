@@ -416,6 +416,8 @@ export const en = {
     stepDone: 'done',
     stepCurrent: 'next',
     stepUpcoming: 'upcoming',
+    sidebarShow: 'Show scenarios',
+    sidebarHide: 'Hide scenarios',
   },
   lane: {
     title: 'CamDX',

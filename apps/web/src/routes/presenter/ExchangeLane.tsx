@@ -17,7 +17,7 @@ function Who({ m, side }: { m: Member; side: Side }) {
   const { t } = useTranslation();
   return (
     <span
-      className="inline-flex items-center gap-0.5 whitespace-nowrap rounded px-1 py-px text-[0.7rem] font-bold leading-tight text-white"
+      className="inline-flex items-center gap-0.5 whitespace-nowrap rounded px-1.5 py-0.5 text-[0.8rem] font-bold leading-tight text-white"
       style={{ background: MEMBER_COLOR[m] }}
       title={t(`members.${m}`)}
     >
@@ -35,7 +35,7 @@ function Chip({ children, tone, testid, state, title }: { children: ReactNode; t
       data-state={state}
       title={title}
       className={cx(
-        'max-w-full break-all rounded px-1 py-px text-[0.66rem] font-semibold leading-tight',
+        'max-w-full break-all rounded px-1.5 py-0.5 text-[0.75rem] font-semibold leading-tight',
         tone === 'ok' && 'bg-emerald-500/20 text-emerald-300',
         tone === 'bad' && 'bg-red-600 text-white',
         tone === 'muted' && 'bg-white/10 text-slate-300',
@@ -64,22 +64,22 @@ function PacketCard({ r, sideOf, onOpen, moving }: { r: FeedRow; sideOf: SideOf;
       data-status={ok ? 'ok' : 'rejected'}
       title={t('lane.open')}
       className={cx(
-        'block w-full rounded-lg border p-1.5 text-left shadow-lg transition-colors',
+        'block w-full rounded-lg border p-2 text-left shadow-lg transition-colors',
         ok ? 'border-white/15 bg-slate-800 hover:bg-slate-700' : 'border-red-500 bg-red-950 hover:bg-red-900',
         moving && (ok ? 'ring-2 ring-sky-400/70' : 'ring-2 ring-red-500'),
       )}
     >
-      <div className="flex flex-wrap items-center gap-0.5">
+      <div className="flex flex-wrap items-center gap-1">
         <Who m={h.sender} side={sideOf(h.sender)} />
-        <span className="text-xs text-slate-400" aria-hidden>
+        <span className="text-sm text-slate-400" aria-hidden>
           →
         </span>
         <Who m={h.receiver} side={sideOf(h.receiver)} />
       </div>
-      <div className="mt-0.5 break-all font-mono text-[0.64rem] leading-tight text-sky-200" data-testid="chip-service">
+      <div className="mt-1 break-all font-mono text-[0.75rem] leading-snug text-sky-200" data-testid="chip-service">
         {laneService(r.service)}
       </div>
-      <div className="mt-1 flex flex-wrap gap-0.5">
+      <div className="mt-1.5 flex flex-wrap gap-1">
         {r.signed && (
           <Chip tone="ok" testid="chip-signed">
             {t('lane.signed')}
@@ -151,7 +151,7 @@ function MovingPacket({ r, backlog, sideOf, onDone, onOpen }: { r: FeedRow; back
 
   return (
     <motion.div
-      className="absolute inset-x-1.5 z-10 -mt-3"
+      className="absolute inset-x-2 z-10 -mt-3"
       initial={{ top: `${path[0]}%`, opacity: 0.4 }}
       animate={{ top: path.map((p) => `${p}%`), opacity: 1 }}
       transition={{ duration, ease: 'easeInOut' }}
@@ -166,7 +166,7 @@ function MovingPacket({ r, backlog, sideOf, onDone, onOpen }: { r: FeedRow; back
 
 function Stop({ at, children, dim }: { at: number; children: ReactNode; dim?: boolean }) {
   return (
-    <div className={cx('absolute inset-x-0 flex -translate-y-1/2 items-center gap-1.5 pl-1 transition-opacity', dim && 'opacity-30')} style={{ top: `${at}%` }}>
+    <div className={cx('absolute inset-x-0 flex -translate-y-1/2 items-center gap-2 pl-1 transition-opacity', dim && 'opacity-30')} style={{ top: `${at}%` }}>
       {children}
     </div>
   );
@@ -215,7 +215,7 @@ export function ExchangeLane({ panes }: { panes: readonly string[] }) {
 
   return (
     <div className="flex h-full min-h-0 w-full flex-col overflow-hidden rounded-xl bg-slate-950 text-slate-100" data-testid="exchange-lane" aria-label={t('lane.title')}>
-      <div className="flex items-center justify-center gap-1.5 border-b border-white/10 px-2 py-1.5 font-display text-sm font-bold text-sky-300">
+      <div className="flex items-center justify-center gap-1.5 border-b border-white/10 px-2 py-2 font-display text-base font-bold text-sky-300">
         <span className={cx('size-2 rounded-full', status === 'live' ? 'animate-pulse bg-emerald-400' : status === 'polling' ? 'bg-amber-400' : 'bg-slate-500')} aria-hidden />
         {t('lane.title')}
       </div>
@@ -223,35 +223,37 @@ export function ExchangeLane({ panes }: { panes: readonly string[] }) {
       {/* The route: five stops, the moving packet on top. */}
       <div className="relative shrink-0 basis-[46%]">
         <div className="absolute inset-x-0 bottom-24 top-4">
-          <div className="absolute bottom-0 left-[0.9rem] top-0 w-0.5 bg-linear-to-b from-white/5 via-sky-400/40 to-white/5" aria-hidden />
+          {/* Track line centred at 1.25rem; each stop's marker is shifted so its centre sits on it (pl-1 = 0.25rem). */}
+          <div className="absolute bottom-0 left-[1.1875rem] top-0 w-0.5 bg-linear-to-b from-white/5 via-sky-400/40 to-white/5" aria-hidden />
           <Stop at={STOPS[0]!} dim={!!h && h.from > 0}>
-            <span className="z-0 size-3.5 shrink-0 rounded-full border-2 border-slate-950" style={{ background: h ? MEMBER_COLOR[h.sender] : '#475569', marginLeft: '0.2rem' }} />
-            <span className="min-w-0 truncate text-xs font-bold">{h && h.from === 0 ? MEMBER_CODE[h.sender] : t('lane.sender')}</span>
+            <span className="z-0 size-4 shrink-0 rounded-full border-2 border-slate-950" style={{ background: h ? MEMBER_COLOR[h.sender] : '#475569', marginLeft: '0.5rem' }} />
+            <span className="min-w-0 truncate text-sm font-bold">{h && h.from === 0 ? MEMBER_CODE[h.sender] : t('lane.sender')}</span>
           </Stop>
           <Stop at={STOPS[1]!} dim={!!h && h.from > 1}>
-            <ShieldCheck className="z-0 size-4 shrink-0 rounded bg-slate-950 text-slate-400" style={{ marginLeft: '0.15rem' }} />
-            <span className="truncate text-[0.66rem] text-slate-400">{t('lane.securityServer')}</span>
+            <ShieldCheck className="z-0 size-5 shrink-0 rounded bg-slate-950 text-slate-400" style={{ marginLeft: '0.375rem' }} />
+            <span className="truncate text-xs text-slate-400">{t('lane.securityServer')}</span>
           </Stop>
           <Stop at={STOPS[2]!}>
             <motion.span
               animate={hubTone === 'idle' ? { scale: 1 } : { scale: [1, 1.15, 1] }}
               transition={{ duration: 0.6 }}
               className={cx(
-                'z-0 grid size-7 shrink-0 place-items-center rounded-full border-2 bg-slate-900',
+                'z-0 grid size-9 shrink-0 place-items-center rounded-full border-2 bg-slate-900',
                 hubTone === 'bad' ? 'border-red-500 shadow-[0_0_18px_#ef4444]' : hubTone === 'ok' ? 'border-sky-400 shadow-[0_0_18px_#38bdf8]' : 'border-sky-700',
               )}
+              style={{ marginLeft: '-0.125rem' }}
             >
-              <Network className="size-4 text-sky-300" />
+              <Network className="size-5 text-sky-300" />
             </motion.span>
-            <span className="text-sm font-bold text-sky-300">{t('lane.hub')}</span>
+            <span className="text-base font-bold text-sky-300">{t('lane.hub')}</span>
           </Stop>
           <Stop at={STOPS[3]!} dim={!!h && h.to < 3}>
-            <ShieldCheck className="z-0 size-4 shrink-0 rounded bg-slate-950 text-slate-400" style={{ marginLeft: '0.15rem' }} />
-            <span className="truncate text-[0.66rem] text-slate-400">{t('lane.securityServer')}</span>
+            <ShieldCheck className="z-0 size-5 shrink-0 rounded bg-slate-950 text-slate-400" style={{ marginLeft: '0.375rem' }} />
+            <span className="truncate text-xs text-slate-400">{t('lane.securityServer')}</span>
           </Stop>
           <Stop at={STOPS[4]!} dim={!!h && h.to < 4}>
-            <span className="z-0 size-3.5 shrink-0 rounded-full border-2 border-slate-950" style={{ background: h ? MEMBER_COLOR[h.receiver] : '#475569', marginLeft: '0.2rem' }} />
-            <span className="min-w-0 truncate text-xs font-bold">{h && h.to === 4 ? MEMBER_CODE[h.receiver] : t('lane.receiver')}</span>
+            <span className="z-0 size-4 shrink-0 rounded-full border-2 border-slate-950" style={{ background: h ? MEMBER_COLOR[h.receiver] : '#475569', marginLeft: '0.5rem' }} />
+            <span className="min-w-0 truncate text-sm font-bold">{h && h.to === 4 ? MEMBER_CODE[h.receiver] : t('lane.receiver')}</span>
           </Stop>
           <AnimatePresence>
             {active && <MovingPacket key={active.id} r={active} backlog={queue.length - 1} sideOf={sideOf} onDone={done} onOpen={() => setSelected(active.requestId)} />}
@@ -260,9 +262,9 @@ export function ExchangeLane({ panes }: { panes: readonly string[] }) {
       </div>
 
       {/* Every message so far, newest first. */}
-      <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto border-t border-white/10 p-1.5" data-testid="lane-history">
+      <div className="min-h-0 flex-1 space-y-2 overflow-y-auto border-t border-white/10 p-2" data-testid="lane-history">
         {!history.length && !active ? (
-          <div className="flex flex-col items-center gap-2 px-1 py-4 text-center text-xs text-slate-400">
+          <div className="flex flex-col items-center gap-2 px-1 py-4 text-center text-sm text-slate-400">
             <span className="rr-breathe inline-block size-2.5 rounded-full bg-sky-400" aria-hidden />
             {t('lane.waiting')}
           </div>
