@@ -39,10 +39,12 @@ export function laneService(s: string): string {
   return `${sub}/${parts.slice(2).join('/')}`;
 }
 
-export type ConsentState = 'ok' | 'missing' | 'notNeeded';
+/** `holder`: a holder pulling corrected fields it already holds (getRecordUpdate): no new consent, holders only. */
+export type ConsentState = 'ok' | 'missing' | 'notNeeded' | 'holder';
 export function consentState(r: FeedRow): ConsentState {
   if (r.consentIdShort) return 'ok';
-  if (r.detail === 'CONSENT_REQUIRED' || r.detail === 'CONSENT_INVALID') return 'missing';
+  if (r.detail === 'CONSENT_REQUIRED' || r.detail === 'CONSENT_INVALID' || r.detail === 'CONSENT_REVOKED') return 'missing';
+  if (r.service.endsWith('/getRecordUpdate')) return 'holder';
   return 'notNeeded';
 }
 

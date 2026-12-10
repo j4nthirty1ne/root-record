@@ -2,12 +2,14 @@ import { Injectable, Logger } from '@nestjs/common';
 import {
   ErrorCode,
   H,
+  RecordField,
   MEMBER_CLASS,
   XROAD_INSTANCE,
   ageInYears,
   canonicalRequest,
   canonicalResponse,
   describePick,
+  intersectPaths,
   isValidKidc,
   signEd25519,
 } from '@rr/shared';
@@ -121,9 +123,20 @@ export class ProxyService {
         throw new GatewayError(403, ErrorCode.ACCESS_DENIED, `${client.clientId} is not allowed to call ${entry.service}`);
       }
 
-      // 4. Consent for personal data.
+      // 4. Consent for personal data — or, for a holder-only service, proof that the client already holds the record.
       let allowed: string[] | null = svc.filterResponse ? effectiveFields(acl.allowedFields) : null;
-      if (svc.returnsPersonalData) {
+      if (svc.holderOnly) {
+        const holder = subject
+          ? await this.prisma.subjectHolder.findUnique({ where: { memberCode_subjectRootRecordId: { memberCode: client.member, subjectRootRecordId: subject } } })
+          : null;
+        if (!holder) {
+          throw new GatewayError(403, ErrorCode.NOT_A_HOLDER, `${client.member} never received this record, so it cannot pull its corrections`);
+        }
+        // Only what it already holds (∩ ACL): a correction never widens what a holder has.
+        allowed = intersectPaths(holder.fieldsHeld, effectiveFields(acl.allowedFields));
+        if (acl.allowedFields.includes(RecordField.kidc) && !allowed.includes(RecordField.kidc)) allowed.unshift(RecordField.kidc);
+        entry.fieldsRequested = allowed;
+      } else if (svc.returnsPersonalData) {
         const rawToken = input.headers[H.consent];
         const token = Array.isArray(rawToken) ? rawToken[0] : rawToken;
         if (!token) {
@@ -132,9 +145,16 @@ export class ProxyService {
         const check = verifyConsentToken(token, cfg.camdigikeyPublicKey, {
           requesterMember: client.member,
           subjectRootRecordId: subject,
+          purposes: acl.purposes,
         });
         if (!check.ok) {
           throw new GatewayError(403, ErrorCode.CONSENT_INVALID, `Consent token rejected: ${check.reason}`);
+        }
+        // Withdrawn by the family in CamDigiKey (consent.revoked): refused even though it has not expired.
+        const revoked = await this.prisma.revokedConsent.findUnique({ where: { consentId: check.claims.jti } });
+        if (revoked) {
+          entry.consentId = check.claims.jti;
+          throw new GatewayError(403, ErrorCode.CONSENT_REVOKED, `The family withdrew this consent on ${revoked.revokedAt.toISOString()}`);
         }
         entry.consentId = check.claims.jti;
         entry.purpose = check.claims.purpose;
@@ -212,7 +232,7 @@ export class ProxyService {
         entry.fieldsReturned = returned;
         entry.fieldsStripped = stripped;
       }
-      if (svc.returnsPersonalData && subject) {
+      if (svc.returnsPersonalData && !svc.holderOnly && subject) {
         await this.rememberHolder(client.member, subject, entry.fieldsReturned ?? []);
       }
 

@@ -202,6 +202,7 @@ export class AuditService {
       this.prisma.auditLog.deleteMany(),
       this.prisma.exchangeFeed.deleteMany(),
       this.prisma.subjectHolder.deleteMany(),
+      this.prisma.revokedConsent.deleteMany(),
     ]);
     this.feed$.next({ kind: 'RESET', createdAt: new Date().toISOString() });
   }

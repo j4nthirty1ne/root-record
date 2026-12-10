@@ -70,6 +70,7 @@ export class RegistryService {
         description: s.description,
         returnsPersonalData: s.returnsPersonalData,
         filterResponse: s.filterResponse,
+        holderOnly: s.holderOnly,
       })),
       acl: acl
         .filter((a) => !this.switchedOff(a.service.subsystem.memberCode))
@@ -78,6 +79,7 @@ export class RegistryService {
         service: `${a.service.subsystem.memberCode}/${a.service.subsystem.code}/${a.service.code}`,
         allowedFields: a.allowedFields,
         minSubjectAge: a.minSubjectAge,
+        purposes: a.purposes,
       })),
       subscriptions: subscriptions.map((s) => ({ eventType: s.eventType, member: s.memberCode, endpoint: s.endpoint })),
     };

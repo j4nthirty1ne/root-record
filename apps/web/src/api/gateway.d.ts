@@ -235,12 +235,16 @@ export interface components {
             description: string;
             returnsPersonalData: boolean;
             filterResponse: boolean;
+            /** @description No consent token: only members that already hold the record, only the fields they hold */
+            holderOnly: boolean;
         };
         AclEntryDto: {
             client: string;
             service: string;
             allowedFields: string[];
             minSubjectAge: number | null;
+            /** @description Purposes a consent token must name to be used on this service */
+            purposes: string[];
         };
         SubscriptionEntryDto: {
             eventType: string;
@@ -359,7 +363,7 @@ export interface components {
         };
         PublishEventDto: {
             /** @enum {string} */
-            eventType: "record.created" | "record.corrected" | "consent.decided" | "registration.awaiting_parent" | "correction.rejected" | "national_id.issued";
+            eventType: "record.created" | "record.corrected" | "consent.decided" | "consent.revoked" | "registration.awaiting_parent" | "correction.rejected" | "national_id.issued";
             /**
              * @description KIDC (prototype, NSPI 2017–2026): 10 digits, reserved digit 1 or 9, 8 random digits, Mod 11 check digit
              * @example 1760895687

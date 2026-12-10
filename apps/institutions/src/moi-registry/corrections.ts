@@ -1,4 +1,15 @@
-import { ALL_CORRECTION_TYPES, CorrectionType, ErrorCode, daysBetween, isIsoDate, levenshtein, normaliseKhmerName, normaliseLatinName } from '@rr/shared';
+import {
+  ALL_CORRECTION_TYPES,
+  COURT_ONLY_CORRECTION_TYPES,
+  CorrectionType,
+  ErrorCode,
+  daysBetween,
+  isIsoDate,
+  levenshtein,
+  normaliseCourtDecisionNo,
+  normaliseKhmerName,
+  normaliseLatinName,
+} from '@rr/shared';
 
 /** Keys a clerk must/may send in `changes` for each correction type. */
 export const CORRECTION_INPUT: Record<CorrectionType, string[]> = {
@@ -11,6 +22,7 @@ export const CORRECTION_INPUT: Record<CorrectionType, string[]> = {
   [CorrectionType.REGISTRATION_ADDRESS]: ['provinceCode', 'districtCode', 'communeCode', 'residenceVillageCode'],
   [CorrectionType.PARENT_DETAILS]: ['motherIdNumber', 'fatherIdNumber'],
   [CorrectionType.DUPLICATE_REGISTRATION]: ['duplicateOf'],
+  [CorrectionType.NAME_CHANGE]: ['lastNameKh', 'firstNameKh', 'lastNameEn', 'firstNameEn'],
 };
 
 /** Limits that keep a correction "clerical". Larger changes are substantive → court. */
@@ -30,9 +42,18 @@ export interface CurrentForCorrection {
   fatherIdNumber: string | null;
 }
 
+/**
+ * `byCourt`: the change goes beyond what a commune may correct on its own and is applied on a court decision
+ * (its number was entered). Without a number, the same change is refused with COURT_ORDER_REQUIRED.
+ */
 export type CorrectionAssessment =
-  | { ok: true; type: CorrectionType; changes: Record<string, string | null> }
+  | { ok: true; type: CorrectionType; changes: Record<string, string | null>; byCourt: boolean }
   | { ok: false; error: string; message: string };
+
+export interface CorrectionOptions {
+  /** The number of the court decision that orders this change (see normaliseCourtDecisionNo). */
+  courtDecisionNo?: string | null;
+}
 
 const court = (message: string): CorrectionAssessment => ({ ok: false, error: ErrorCode.COURT_ORDER_REQUIRED, message });
 const invalid = (message: string): CorrectionAssessment => ({ ok: false, error: ErrorCode.VALIDATION_FAILED, message });
@@ -41,10 +62,30 @@ const invalid = (message: string): CorrectionAssessment => ({ ok: false, error: 
  * Decide whether a requested correction is an administrative (commune-level) one.
  * Pure; the service then re-runs the full validation on the corrected record.
  */
-export function assessCorrection(type: string, current: CurrentForCorrection, rawChanges: Record<string, unknown>): CorrectionAssessment {
-  if (!(ALL_CORRECTION_TYPES as string[]).includes(type)) {
-    return court(`"${type}" is not one of the 9 administrative correction types — this change requires a court order`);
+export function assessCorrection(
+  type: string,
+  current: CurrentForCorrection,
+  rawChanges: Record<string, unknown>,
+  opts: CorrectionOptions = {},
+): CorrectionAssessment {
+  const decision = normaliseCourtDecisionNo(opts.courtDecisionNo);
+  let byCourt = false;
+  /** Beyond a commune's limits: refused, unless a court decision number was entered (then the court's change applies). */
+  const beyond = (message: string): CorrectionAssessment | null => {
+    if (!decision) return court(`${message}. Enter the court decision number to apply a change the court ordered`);
+    byCourt = true;
+    return null;
+  };
+  const isCourtOnly = (COURT_ONLY_CORRECTION_TYPES as string[]).includes(type);
+  if (!(ALL_CORRECTION_TYPES as string[]).includes(type) && !isCourtOnly) {
+    return decision
+      ? invalid(`Unknown correction type "${type}": use ${CorrectionType.NAME_CHANGE} or one of the 9 types for the fields the court changed`)
+      : court(`"${type}" is not one of the 9 administrative correction types — this change requires a court order`);
   }
+  if (isCourtOnly && !decision) {
+    return court(`${type} is ordered by a court — enter the court decision number`);
+  }
+  if (isCourtOnly) byCourt = true;
   const t = type as CorrectionType;
   const allowed = CORRECTION_INPUT[t];
   const extra = Object.keys(rawChanges).filter((k) => !allowed.includes(k));
@@ -66,7 +107,8 @@ export function assessCorrection(type: string, current: CurrentForCorrection, ra
       const sameParts = a.split(' ').length === b.split(' ').length;
       const dist = levenshtein(a, b);
       if (!sameParts || dist > MAX_LATIN_NAME_EDITS(a.length)) {
-        return court(`Changing "${a}" to "${b}" (${dist} edits) is a change of name, not a spelling correction — requires a court order`);
+        const r = beyond(`Changing "${a}" to "${b}" (${dist} edits) is a change of name, not a spelling correction — requires a court order`);
+        if (r) return r;
       }
       if ('lastNameEn' in changes) changes.lastNameEn = next.last;
       if ('firstNameEn' in changes) changes.firstNameEn = next.first;
@@ -79,7 +121,8 @@ export function assessCorrection(type: string, current: CurrentForCorrection, ra
       const b = `${next.last} ${next.first}`;
       if (a === b) return invalid('New Khmer name is identical to the current one');
       if (levenshtein(a, b) > MAX_KHMER_NAME_EDITS) {
-        return court(`Changing "${a}" to "${b}" is a change of name, not a spelling correction — requires a court order`);
+        const r = beyond(`Changing "${a}" to "${b}" is a change of name, not a spelling correction — requires a court order`);
+        if (r) return r;
       }
       if ('lastNameKh' in changes) changes.lastNameKh = next.last;
       if ('firstNameKh' in changes) changes.firstNameKh = next.first;
@@ -92,7 +135,8 @@ export function assessCorrection(type: string, current: CurrentForCorrection, ra
       const next = need('dob');
       if (!next || !isIsoDate(next)) return invalid('changes.dob must be YYYY-MM-DD');
       if (Math.abs(daysBetween(current.dob, next)) > MAX_DOB_SHIFT_DAYS) {
-        return court(`Moving the date of birth by more than ${MAX_DOB_SHIFT_DAYS} days requires a court order`);
+        const r = beyond(`Moving the date of birth by more than ${MAX_DOB_SHIFT_DAYS} days requires a court order`);
+        if (r) return r;
       }
       break;
     }
@@ -117,7 +161,8 @@ export function assessCorrection(type: string, current: CurrentForCorrection, ra
         if (!next) return invalid(`${key} cannot be removed administratively`);
         // Adding a missing father is an acknowledgement; replacing a parent is not clerical.
         if (old && levenshtein(old, next) > MAX_NID_DIGIT_EDITS) {
-          return court(`Replacing the ${key === 'motherIdNumber' ? 'mother' : 'father'} (not a typo in the ID number) requires a court order`);
+          const r = beyond(`Replacing the ${key === 'motherIdNumber' ? 'mother' : 'father'} (not a typo in the ID number) requires a court order`);
+          if (r) return r;
         }
       }
       break;
@@ -125,6 +170,19 @@ export function assessCorrection(type: string, current: CurrentForCorrection, ra
     case CorrectionType.DUPLICATE_REGISTRATION:
       if (!need('duplicateOf')) return invalid('changes.duplicateOf (surviving KIDC) is required');
       break;
+    case CorrectionType.NAME_CHANGE: {
+      // Ordered by a court: Khmer and Latin names together (the record is validated again afterwards, incl. romanisation).
+      const next = {
+        lastNameKh: normaliseKhmerName(need('lastNameKh') ?? current.lastNameKh),
+        firstNameKh: normaliseKhmerName(need('firstNameKh') ?? current.firstNameKh),
+        lastNameEn: normaliseLatinName(need('lastNameEn') ?? current.lastNameEn),
+        firstNameEn: normaliseLatinName(need('firstNameEn') ?? current.firstNameEn),
+      };
+      const now = [current.lastNameKh, current.firstNameKh, current.lastNameEn, current.firstNameEn].map((s, i) => (i < 2 ? normaliseKhmerName(s) : normaliseLatinName(s)));
+      if (JSON.stringify(Object.values(next)) === JSON.stringify(now)) return invalid('The new name is identical to the current one');
+      for (const k of Object.keys(next) as (keyof typeof next)[]) if (k in changes) changes[k] = next[k];
+      break;
+    }
   }
-  return { ok: true, type: t, changes };
+  return { ok: true, type: t, changes, byCourt };
 }

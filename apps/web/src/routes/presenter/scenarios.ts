@@ -82,6 +82,13 @@ export const forgetSessions = () => sessions.clear();
 const approveAs = async (userId: string, consentRequestId: string) =>
   call(inst.POST('/camdigikey/consent-requests/{id}/approve', { params: { path: { id: consentRequestId }, header: { authorization: `Bearer ${await login(userId)}` } } }));
 
+const revokeAs = async (userId: string, consentRequestId: string) =>
+  call(inst.POST('/camdigikey/consent-requests/{id}/revoke', { params: { path: { id: consentRequestId }, header: { authorization: `Bearer ${await login(userId)}` } } }));
+
+/** F2: what the court ordered (Khmer and Latin together) and its decision number. */
+const COURT_NAME = { lastNameKh: 'សៅ', firstNameKh: 'វិច្ឆិកា', lastNameEn: 'SAO', firstNameEn: 'VICHEKA' };
+const COURT_DECISION_NO = '១២៣/២០២៦';
+
 async function waitFor<T>(fn: () => Promise<T | null | undefined | false>, timeoutMs = 15_000): Promise<T> {
   const end = Date.now() + timeoutMs;
   for (;;) {
@@ -146,8 +153,13 @@ async function confirmAs(userId: string, registrationId: string): Promise<I['Con
 }
 
 /** Run a correction in the commune pane (so the audience sees the diff) or straight through the API. */
-async function correct(pane: 'L' | 'R', rootRecordId: string, changes: { lastNameEn?: string; firstNameEn?: string }): Promise<I['CorrectionResultDto']> {
-  const payload = { rootRecordId, type: 'NAME_LATIN_SPELLING', changes };
+async function correct(
+  pane: 'L' | 'R',
+  rootRecordId: string,
+  changes: Record<string, string>,
+  opts: { type?: 'NAME_LATIN_SPELLING' | 'NAME_CHANGE'; courtDecisionNo?: string } = {},
+): Promise<I['CorrectionResultDto']> {
+  const payload = { rootRecordId, type: opts.type ?? 'NAME_LATIN_SPELLING', changes, ...(opts.courtDecisionNo ? { courtDecisionNo: opts.courtDecisionNo } : {}) };
   const r = await sendRemote('commune.correct', payload, pane);
   if (r.handled) {
     if (!r.ok) throw new ApiError(422, r.error?.includes('court') ? 'COURT_ORDER_REQUIRED' : 'REMOTE', r.error ?? 'failed');
@@ -156,7 +168,7 @@ async function correct(pane: 'L' | 'R', rootRecordId: string, changes: { lastNam
   return call(
     inst.POST('/moi/records/{rootRecordId}/corrections', {
       params: { path: { rootRecordId } },
-      body: { ...payload, reason: 'Clerical error on the original certificate', requestedBy: 'CLERK-01' },
+      body: { ...payload, reason: opts.courtDecisionNo ? 'Court decision' : 'Clerical error on the original certificate', requestedBy: 'CLERK-01' },
     }),
   );
 }
@@ -427,6 +439,22 @@ export const SCENARIOS: Scenario[] = [
           return { message: `${r.student.lastNameEn} ${r.student.firstNameEn} enrolled` };
         },
       },
+      {
+        id: 'C6',
+        secs: 15,
+        optional: true,
+        label: { en: 'Mother withdraws her consent', km: 'ម្តាយដកការយល់ព្រមវិញ' },
+        say: {
+          en: 'She can change her mind: one tap withdraws the consent. From that moment CamDX refuses the school’s token, even before it expires, and the school is told.',
+          km: 'គាត់អាចប្តូរចិត្តបាន៖ ចុចម្តង ដកការយល់ព្រមវិញ។ ចាប់ពីពេលនោះ CamDX បដិសេធសោរបស់សាលា ទោះមិនទាន់ផុតកំណត់ ហើយសាលាទទួលដំណឹង។',
+        },
+        panes: () => ['/school', cit(U.motherC)],
+        run: async (ctx) => {
+          if (!ctx.crC) throw new ApiError(0, 'ORDER', 'Run C2 and C4 first');
+          const r = await revokeAs(U.motherC, ctx.crC);
+          return { message: `${r.status} — CamDX now refuses this token (CONSENT_REVOKED)` };
+        },
+      },
     ],
   },
   {
@@ -603,11 +631,14 @@ export const SCENARIOS: Scenario[] = [
 
         secs: 20,
         label: { en: 'Clerk corrects the spelling', km: 'មន្ត្រីកែអក្ខរាវិរុទ្ធ' },
-        say: { en: 'One administrative correction at the commune… and the school updates by itself.', km: 'ការកែតម្រូវរដ្ឋបាលមួយនៅឃុំ… ហើយសាលាធ្វើបច្ចុប្បន្នភាពដោយខ្លួនឯង។' },
+        say: {
+          en: 'One administrative correction at the commune. Only the offices that hold her record are told which field changed — no values — and they pull the new spelling through CamDX.',
+          km: 'ការកែតម្រូវរដ្ឋបាលមួយនៅឃុំ។ មានតែស្ថាប័នដែលមានកំណត់ត្រារបស់នាងទទួលដំណឹងថាចន្លោះណាបានប្តូរ — គ្មានតម្លៃ — ហើយពួកគេទាញយកអក្ខរាវិរុទ្ធថ្មីតាម CamDX។',
+        },
         panes: (ctx) => [`/commune?tab=corrections&record=${ctx.ids?.E ?? ''}`, '/school?school=S-PP-002'],
         run: async (ctx) => {
           const r = await correct('L', ctx.ids!.E, { firstNameEn: 'CHANMONY' });
-          return { message: `v${r.version}: ${r.changedFields.join(', ')} → pushed` };
+          return { message: `v${r.version}: ${r.changedFields.join(', ')} → holders told (names only), they pull` };
         },
       },
       {
@@ -637,6 +668,21 @@ export const SCENARIOS: Scenario[] = [
         run: async (ctx) => {
           await correct('L', ctx.ids!.E, { lastNameEn: 'SAO', firstNameEn: 'VICHEKA' });
           return { message: 'Unexpectedly applied' };
+        },
+      },
+      {
+        id: 'F2',
+        secs: 18,
+        optional: true,
+        label: { en: 'The court decided: clerk enters its number', km: 'តុលាការបានសម្រេច៖ មន្ត្រីបញ្ចូលលេខសាលក្រម' },
+        say: {
+          en: 'Once the court has decided, the clerk enters the decision number. The change applies, the number is kept with the record, and holders are told like any correction.',
+          km: 'ពេលតុលាការសម្រេចហើយ មន្ត្រីបញ្ចូលលេខសាលក្រម។ ការផ្លាស់ប្តូរត្រូវបានអនុវត្ត លេខសាលក្រមរក្សាទុកជាមួយកំណត់ត្រា ហើយស្ថាប័នដែលមានកំណត់ត្រាទទួលដំណឹងដូចការកែតម្រូវធម្មតា។',
+        },
+        panes: (ctx) => [`/commune?tab=corrections&record=${ctx.ids?.E ?? ''}`, '/school?school=S-PP-002'],
+        run: async (ctx) => {
+          const r = await correct('L', ctx.ids!.E, COURT_NAME, { type: 'NAME_CHANGE', courtDecisionNo: COURT_DECISION_NO });
+          return { message: `v${r.version} · ${r.legalBasis} ${r.courtDecisionNo ?? ''} → ${COURT_NAME.lastNameEn} ${COURT_NAME.firstNameEn}` };
         },
       },
     ],

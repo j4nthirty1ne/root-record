@@ -62,6 +62,11 @@ describe('consent verification', () => {
     expect(verifyConsentToken(token, keys.publicKey, expected, now + CONSENT_TTL_SECONDS + 1)).toEqual({ ok: false, reason: 'EXPIRED' });
     expect(verifyConsentToken(token, generateEd25519KeyPair().publicKey, expected)).toEqual({ ok: false, reason: 'BAD_SIGNATURE' });
   });
+
+  it('is bound to its purpose: only a purpose the ACL accepts for this service', () => {
+    expect(verifyConsentToken(token, keys.publicKey, { ...expected, purposes: ['SCHOOL_ENROLLMENT'] })).toEqual({ ok: true, claims });
+    expect(verifyConsentToken(token, keys.publicKey, { ...expected, purposes: ['NATIONAL_ID_APPLICATION'] })).toEqual({ ok: false, reason: 'WRONG_PURPOSE' });
+  });
 });
 
 describe('audit hash chain', () => {

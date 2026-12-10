@@ -49,6 +49,9 @@ model Service {
   filterResponse      Boolean   @map("filter_response")
   /// The first trailing path segment is the subject rootRecordId.
   subjectInPath       Boolean   @map("subject_in_path")
+  /// No consent token: only a member that already holds the subject's record may call it, and it receives only the
+  /// fields it holds (∩ ACL). Used to pull corrections (getRecordUpdate).
+  holderOnly          Boolean   @default(false) @map("holder_only")
   subsystem           Subsystem @relation(fields: [subsystemId], references: [id], onDelete: Cascade)
   acl                 AclRule[]
 
@@ -66,6 +69,8 @@ model AclRule {
   allowedFields   String[] @map("allowed_fields")
   /// Service-level policy: the subject must be at least this old (checked before anything is released).
   minSubjectAge   Int?     @map("min_subject_age")
+  /// Purposes a consent token must name for this client to use it on this service (empty: no consent involved).
+  purposes        String[] @default([]) @map("purposes")
   service         Service  @relation(fields: [serviceId], references: [id], onDelete: Cascade)
 
   @@unique([clientMember, clientSubsystem, serviceId])
@@ -159,8 +164,21 @@ model Delivery {
   @@schema("gateway")
 }
 
+/// Consents the family withdrew in CamDigiKey (consent.revoked). A token whose jti is here is refused before it expires.
+model RevokedConsent {
+  consentId           String   @id @map("consent_id")
+  consentRequestId    String   @map("consent_request_id")
+  requesterMember     String   @map("requester_member")
+  subjectRootRecordId String?  @map("subject_root_record_id")
+  revokedAt           DateTime @map("revoked_at")
+
+  @@map("revoked_consent")
+  @@schema("gateway")
+}
+
 /// Members that already obtained a subject's record (under consent) and which fields they hold.
-/// Corrections are pushed only to these holders, and only for fields they hold.
+/// Only these holders are told about a correction (field names only, for the fields they hold), and only they may
+/// pull the new values (getRecordUpdate).
 model SubjectHolder {
   memberCode          String   @map("member_code")
   subjectRootRecordId String   @map("subject_root_record_id")

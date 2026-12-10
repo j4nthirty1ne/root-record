@@ -5,6 +5,7 @@ import {
   AreaLevel,
   CAMBODIA_KH,
   CORRECTION_FIELDS,
+  CorrectionLegalBasis,
   CorrectionType,
   adminCodesOf,
   ErrorCode,
@@ -22,6 +23,7 @@ import {
   Place,
   RegistrationAwaitingParentData,
   Residence,
+  RecordCorrectedData,
   RootRecordView,
   ServiceCode,
   ageInYears,
@@ -37,6 +39,7 @@ import {
   nationalIdMrz,
   normaliseKhmerName,
   normaliseLatinName,
+  normaliseCourtDecisionNo,
   parseDateOnly,
   pickFields,
   randomToken,
@@ -799,14 +802,22 @@ export class MoiService {
   }
 
   // ── corrections ─────────────────────────────────────────────────────────
-  /** Apply (or, with dryRun, preview) one of the 9 administrative corrections. */
+  /**
+   * Apply (or, with dryRun, preview) one of the 9 administrative corrections — or a change only a court may order,
+   * when the clerk enters the court decision number (kept with the revision). Without it, that change is refused.
+   */
   async correct(kidc: string, dto: CorrectionDto, dryRun = false) {
     const rec = await this.activeRecord(kidc);
     const current = this.regFields(rec);
+    const courtDecisionNo = dto.courtDecisionNo?.trim() ? normaliseCourtDecisionNo(dto.courtDecisionNo) : null;
+    if (dto.courtDecisionNo?.trim() && !courtDecisionNo) {
+      throw apiError(422, ErrorCode.VALIDATION_FAILED, 'A court decision number has 3–40 characters and at least one digit (e.g. ១២៣/២០២៦)');
+    }
     const a = assessCorrection(
       dto.type,
       { ...current, motherIdNumber: rec.motherIdNumber, fatherIdNumber: rec.fatherIdNumber },
       dto.changes ?? {},
+      { courtDecisionNo },
     );
     if (!a.ok) {
       if (!dryRun && a.error === ErrorCode.COURT_ORDER_REQUIRED) {
@@ -824,6 +835,8 @@ export class MoiService {
           version: rec.version + 1,
           correctionType: a.type,
           changedFields: [],
+          legalBasis: courtDecisionNo ? ('COURT_DECISION' as const) : ('ADMINISTRATIVE' as const),
+          courtDecisionNo,
           before: {},
           after: {},
           internalChanges: { status: ['ACTIVE', 'CANCELLED_DUPLICATE'] },
@@ -831,7 +844,7 @@ export class MoiService {
           eventId: null,
         };
       }
-      return this.cancelDuplicate(rec, a.changes.duplicateOf as string, dto);
+      return this.cancelDuplicate(rec, a.changes.duplicateOf as string, dto, courtDecisionNo);
     }
 
     const next: DraftFields = { ...current };
@@ -855,6 +868,8 @@ export class MoiService {
         .filter((k) => JSON.stringify(next[k]) !== JSON.stringify(current[k]))
         .map((k) => [k, [current[k], next[k]]]),
     );
+    const legalBasis: CorrectionLegalBasis = a.byCourt ? 'COURT_DECISION' : 'ADMINISTRATIVE';
+    const courtNo = a.byCourt ? courtDecisionNo : null;
     const changedOf = (after: RootRecordView) =>
       CORRECTION_FIELDS[a.type].filter((f) => JSON.stringify(before[f as keyof RootRecordView]) !== JSON.stringify(after[f as keyof RootRecordView]));
     if (dryRun) {
@@ -867,6 +882,8 @@ export class MoiService {
         version: rec.version + 1,
         correctionType: a.type,
         changedFields,
+        legalBasis,
+        courtDecisionNo: courtNo,
         before: pickFields(before, changedFields),
         after: pickFields(after, changedFields),
         internalChanges,
@@ -887,17 +904,15 @@ export class MoiService {
         after: json(next),
         reason: dto.reason,
         requestedBy: dto.requestedBy,
+        courtDecisionNo: courtNo,
       },
     });
 
     let eventId: string | null = null;
     if (changedFields.length > 0) {
-      eventId = await this.publishSafe(EventType.RecordCorrected, kidc, {
-        version: updated.version,
-        correctionType: a.type,
-        changedFields,
-        record: pickFields(after, changedFields),
-      });
+      // A notice with the field NAMES only: each holder pulls the values it holds through CamDX (getRecordUpdate).
+      const notice: RecordCorrectedData = { version: updated.version, correctionType: a.type, legalBasis, changedFields };
+      eventId = await this.publishSafe(EventType.RecordCorrected, kidc, notice);
       if (eventId) await this.db.recordRevision.update({ where: { id: revision.id }, data: { eventId } });
     }
     return {
@@ -907,6 +922,8 @@ export class MoiService {
       version: updated.version,
       correctionType: a.type,
       changedFields,
+      legalBasis,
+      courtDecisionNo: courtNo,
       before: pickFields(before, changedFields),
       after: pickFields(after, changedFields),
       eventId,
@@ -914,11 +931,27 @@ export class MoiService {
     };
   }
 
-  private async cancelDuplicate(rec: RootRecord, duplicateOf: string, dto: CorrectionDto) {
+  /**
+   * getRecordUpdate (gateway only): after a record.corrected notice, a holder pulls the current values of the fields
+   * changed since `since`. The gateway lets only holders call it and releases only the fields each one holds.
+   */
+  async recordUpdate(kidc: string, since: number): Promise<Partial<RootRecordView>> {
+    const rec = await this.activeRecord(kidc);
+    const revisions = await this.db.recordRevision.findMany({ where: { rootRecordId: kidc, version: { gt: since } }, select: { changedFields: true } });
+    const changed = [...new Set(revisions.flatMap((r) => r.changedFields))];
+    return { kidc, ...pickFields(await this.view(rec), changed) };
+  }
+
+  private async cancelDuplicate(rec: RootRecord, duplicateOf: string, dto: CorrectionDto, courtDecisionNo: string | null) {
     if (duplicateOf === rec.rootRecordId) throw apiError(422, ErrorCode.VALIDATION_FAILED, 'A record cannot duplicate itself');
     const survivor = await this.activeRecord(duplicateOf);
-    if (survivor.motherIdNumber !== rec.motherIdNumber || dateOnly(survivor.dob) !== dateOnly(rec.dob)) {
-      throw apiError(422, ErrorCode.COURT_ORDER_REQUIRED, 'Records do not share mother and date of birth — not an administrative duplicate');
+    const administrative = survivor.motherIdNumber === rec.motherIdNumber && dateOnly(survivor.dob) === dateOnly(rec.dob);
+    if (!administrative && !courtDecisionNo) {
+      throw apiError(
+        422,
+        ErrorCode.COURT_ORDER_REQUIRED,
+        'Records do not share mother and date of birth — not an administrative duplicate. Enter the court decision number to apply a court order',
+      );
     }
     const updated = await this.db.rootRecord.update({
       where: { rootRecordId: rec.rootRecordId },
@@ -934,6 +967,7 @@ export class MoiService {
         after: json({ status: updated.status, duplicateOf }),
         reason: dto.reason,
         requestedBy: dto.requestedBy,
+        courtDecisionNo: administrative ? null : courtDecisionNo,
       },
     });
     return { kidc: rec.rootRecordId, version: updated.version, correctionType: CorrectionType.DUPLICATE_REGISTRATION, status: updated.status, duplicateOf };

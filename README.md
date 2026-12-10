@@ -6,7 +6,9 @@ A child's birth is registered once at the commune as a verified digital **root r
 National ID, passport) **read** it through a CamDX-style exchange gateway instead of asking for paper copies. Parents
 approve access via a CamDigiKey-style consent flow (the birth record itself proves who the parents are); from 15 the
 young person approves for themself once they have their own CamDigiKey account, which is opened with a national ID
-card. Corrections are made once and pushed to every service that holds a copy. Every access is written to an audit log.
+card. Consent is bound to who asks, about whom, for what purpose and which fields, expires after 15 minutes, and can be
+withdrawn. Corrections are made once: every service that holds a copy is told which fields changed (names only) and
+pulls the new values through CamDX. Every access is written to an audit log.
 
 ## MVP scope
 
@@ -19,10 +21,10 @@ hash-chained audit log (the CamDX lane in the presenter shows it live).
 | 1 | **Birth notice.** The hospital (MoH) notifies the commune of the parents' residence over CamDX. Birth weight and the hospital stay at MoH, and the hospital is never on the certificate | A1 |
 | 2 | **Registration.** The clerk reviews a pre-filled draft. Inconsistent data is caught before anything is saved, and a parent confirms in CamDigiKey, which issues the KIDC (prototype) and the register-book entry | A2–A3, B |
 | 3 | **Certificate and public QR check.** Khmer solar date, the chief's title from the commune type (ចៅសង្កាត់ / មេឃុំ), and a QR to the prototype verify page, which shows minimal fields only: valid / superseded / revoked / invalid | A4 |
-| 4 | **School enrolment with consent.** The school asks, a parent approves in CamDigiKey, and the school receives a read-only form with only the fields it may have | C |
+| 4 | **School enrolment with consent.** The school asks, a parent approves in CamDigiKey, and the school receives a read-only form with only the fields it may have. The consent token is bound to the requester, the child, the purpose and the fields, expires after 15 minutes, and the family can withdraw it: CamDX then refuses it | C |
 | 5 | **First ID card at 15, and the hand-over.** A parent approves until the teen has a card. With the card, the teen opens CamDigiKey and from then on only the teen decides | D |
-| 6 | **Correction made once.** The commune corrects the record, and only the institutions that already received it are told, about the fields they hold | E |
-| 7 | **A new name needs a court.** A change that is not a clerical correction is refused at the commune (`COURT_ORDER_REQUIRED`) | F |
+| 6 | **Correction made once.** The commune corrects the record. Only the institutions that already received it are told, with the names of the changed fields they hold and no values. Each one pulls the new values through CamDX | E |
+| 7 | **A new name needs a court.** A change beyond a clerical correction is refused at the commune (`COURT_ORDER_REQUIRED`) until the clerk enters the court decision number. The change then applies, the number is kept with the record, and holders are told like any correction | F |
 
 **Demo paths** (picked in the presenter's top bar, which shows the number of presses and the estimated time):
 **3 minutes** = A, C, E. **5 minutes** = A, C, D, E, F. B (errors caught) is on neither path; open it from its tab when asked.
@@ -138,6 +140,8 @@ run `pnpm keys:gen` first to add `MEMBER_KEY_COMMUNE_POLICE` to `.env`).
 Migrations `moi/0003_birth_certificate_shape`, `moi/0006_national_id_card`, `moh/0002_name_parts`, `moeys/0002_name_parts`
 and `camdigikey/0002_kyc_and_place_of_birth` reshape tables and **truncate demo data** — run `pnpm db:reset` after pulling
 (also after `camdigikey/0003_register_with_id_card`, so the old seeded teen accounts without an ID card are dropped).
+Also after `gateway/0004_consent_revocation_and_pull` and `moi/0007_court_decision`: the gateway seed adds the
+`getRecordUpdate` service, the ACL purposes and the `consent.revoked` subscriptions.
 
 ```
                     ┌──────────────────────── apps/gateway :4000 (CamDX security-server mock) ─────────────────────────┐
@@ -169,7 +173,7 @@ pnpm build
 pnpm start               # gateway :4000 + institutions :4100   (Swagger: /docs on both)
 
 # in another terminal
-pnpm demo                # full story over HTTP, 91 self-checks (93 with the family book on), exits 1 on any failure
+pnpm demo                # full story over HTTP, 103 self-checks (105 with the family book on), exits 1 on any failure
 ```
 
 **Pitch setup (backends + web frontend in one command):** `pnpm build && pnpm start:all`, then open
@@ -181,8 +185,8 @@ Re-run `pnpm db:reset` before each `pnpm demo` (the demo creates new births; on 
 | Command | What it does |
 |---|---|
 | `pnpm lint` / `pnpm typecheck` / `pnpm test` | turbo across shared, gateway, institutions (unit tests) |
-| `pnpm test:e2e` | builds nothing — run `pnpm build` first. Creates/uses DB `rootrecord_test`, migrates + seeds it, starts both apps on :4500/:4600 with the family book **off**, runs the HTTP tests (30; the 3 family-book tests are skipped) |
-| `pnpm test:future` | the future plan, with `FEATURE_FAMILY_BOOK=true`: every unit test incl. the family book, the e2e suite against servers with the flag on (32), then `pnpm demo` against them (93 checks). Same needs as `test:e2e` |
+| `pnpm test:e2e` | builds nothing — run `pnpm build` first. Creates/uses DB `rootrecord_test`, migrates + seeds it, starts both apps on :4500/:4600 with the family book **off**, runs the HTTP tests (32; the 3 family-book tests are skipped) |
+| `pnpm test:future` | the future plan, with `FEATURE_FAMILY_BOOK=true`: every unit test incl. the family book, the e2e suite against servers with the flag on (34), then `pnpm demo` against them (105 checks). Same needs as `test:e2e` |
 | `pnpm openapi:split` | after `pnpm build`: writes one OpenAPI file per mock service to `docs/openapi/` (see below) |
 | `pnpm db:migrate` / `pnpm db:seed` | migrate only / seed only |
 
@@ -208,8 +212,8 @@ writes `apps/web/src/api/{gateway,institutions}.d.ts` — no hand-written fetch 
 |---|---|---|
 | `/presenter` | Scenario stepper A–F (→ / PageDown / Space = next step). The top bar picks the demo path: **3 min** (A, C, E), **5 min** (A, C, D, E, F) or **All**, each with its number of presses and estimated time; B and the optional steps stay one click away. Next to two screens in iframes, with the **CamDX lane** between them: every message animates sender → security server → CamDX → security server → receiver with chips (✓ signed, consent, fields n/total, service); click one for its X-Road headers, minimised payload and hash-chain entry. The coloured pane headers pick the screen; ⚙ holds the options, language, numerals, zoom (100/115/125 %) and a 2-second hold-to-reset. “15 years later” transition | neutral bar |
 | `/hospital` | MoH birth notification: family / given name in Khmer and Latin, gender, parent ID lookup via CamDX, presets A/B | teal |
-| `/commune` | MoI registrar: live inbox, pre-filled form (child, father \| mother side by side) with inline rule messages, admin-area drop-downs, send to parents, records, A4 certificate copy in the layout of the official form (`/commune/certificate/:id`), corrections with preview diff + court-order panel | indigo |
-| `/citizen` | CamDigiKey phone (390 px frame): demo login picker (`?as=U-…`), register with an ID card (`?register=1`: card details + simulated selfie), birth confirmations, consent requests (who / purpose / exact fields / validity; why a parent decides for a 15+ teen without an ID card, or “Only X can approve now” once the teen has an account), family QR, digital ID card, “who used my data” | dark blue |
+| `/commune` | MoI registrar: live inbox, pre-filled form (child, father \| mother side by side) with inline rule messages, admin-area drop-downs, send to parents, records, A4 certificate copy in the layout of the official form (`/commune/certificate/:id`), corrections with preview diff + court-order panel; a court decision number applies a change only a court may order (e.g. *Change of name (court decision)*) | indigo |
+| `/citizen` | CamDigiKey phone (390 px frame): demo login picker (`?as=U-…`), register with an ID card (`?register=1`: card details + simulated selfie), birth confirmations, consent requests (who / purpose / exact fields / validity; why a parent decides for a 15+ teen without an ID card, or “Only X can approve now” once the teen has an account), **withdraw** an approved consent, family QR, digital ID card, “who used my data” | dark blue |
 | `/school` | MoEYS: scan/paste ID → request access → live wait → read-only pre-filled form, grade/class only; student list with “Updated from root record” change log | green |
 | `/id-office` | GDI: request consent (goes to the parents: a first-time applicant has no ID card, so no CamDigiKey) → pre-filled application, *Awaiting photo & fingerprints* → counter: photo, fingerprints, height, identifying marks → *Issue card*: the register assigns the number and the card preview appears (Khmer + Latin, MRZ); clear under-15 refusal | amber |
 | `/police` | **Only with `FEATURE_FAMILY_BOOK=true`.** Commune police post: pending tasks (“ត្រូវបង្កើតសៀវភៅគ្រួសារ”), family books (search by KIDC, ID number, book no. or name), the book with every line; a line added from MOI is highlighted with “ពី MOI ✓ — មិនបាច់យកសំបុត្រកំណើតមក” and its evidence (certificate no., register book, record version). `?q=` opens the matching book | brown |
@@ -267,7 +271,8 @@ tests/e2e/             cross-app HTTP tests
 | Route | Clients (ACL) | Consent | Notes |
 |---|---|---|---|
 | `POST /r1/CAMBODIA/GOV/MOI/CIVIL_REGISTRY/createDraft` | MOH/BIRTH_NOTIFY | no | birth notification → draft at the commune/sangkat of `parentsResidence` (admin codes; it becomes the place of birth and the residence at birth). `placeOfDelivery` (hospital id + village) is kept for the clerk only, never on the record; birth weight and hospital name are *not* sent |
-| `GET  /r1/CAMBODIA/GOV/MOI/CIVIL_REGISTRY/getRecord/{kidc}` | MOEYS, GDI, PASSPORT | **yes** | fields = ACL ∩ consent; age policy; invalid KIDC → `400 INVALID_SUBJECT` |
+| `GET  /r1/CAMBODIA/GOV/MOI/CIVIL_REGISTRY/getRecord/{kidc}` | MOEYS, GDI, PASSPORT | **yes** | fields = ACL ∩ consent; the token must name the purpose the ACL accepts (`SCHOOL_ENROLLMENT` / `NATIONAL_ID_APPLICATION` / `PASSPORT_APPLICATION`, else `CONSENT_INVALID (WRONG_PURPOSE)`) and must not be withdrawn (`CONSENT_REVOKED`); age policy; invalid KIDC → `400 INVALID_SUBJECT` |
+| `GET  …/MOI/CIVIL_REGISTRY/getRecordUpdate/{kidc}?since={version}` | MOEYS, GDI, PASSPORT | no: **holders only** | after a `record.corrected` notice: the current values of the fields changed since `version`, narrowed to the fields this member already holds. A member that never received the record → `403 NOT_A_HOLDER` |
 | `GET  /r1/CAMBODIA/GOV/MOI/CIVIL_REGISTRY/getGuardians/{kidc}` | CAMDIGIKEY/CONSENT | no (ACL) | guardian ID numbers + DOB for approval rules |
 | `GET  …/MOI/CIVIL_REGISTRY/lookupParent/{nid}` | MOH | no (ACL: names + residence) | mother/father lookup on the hospital form; the mother’s registered residence pre-fills the parents’ residence |
 | `GET  …/MOI/CIVIL_REGISTRY/getChildren/{nid}` | CAMDIGIKEY | no (ACL) | CamDigiKey “My family” |
@@ -277,7 +282,7 @@ tests/e2e/             cross-app HTTP tests
 | `POST …/CAMDIGIKEY/CONSENT/createConsentRequest` | MOEYS, GDI, PASSPORT | — | *Root Record extension (not part of the real CamDigiKey API).* Requester = the calling member (never the body); CamDigiKey looks up guardians + age at creation |
 | `GET  …/CAMDIGIKEY/CONSENT/getConsentToken/{requestId}` | MOEYS, GDI, PASSPORT | — | *Root Record extension (not part of the real CamDigiKey API).* The requester collects its token **once**; the citizen’s phone never holds it |
 | `POST /r1/CAMBODIA/GOV/CAMDX-20201222/CAMDIGIKEY_KYC/{info-v2.1 \| info-face-v2.1 \| ocr-idcard-v2.1}` | MOH, MOI, GDI | no | **mirrors the real CamDigiKey KYC API** (see below) |
-| `POST /events` | MOI, CAMDIGIKEY | — | `record.created`, `record.corrected`, `registration.awaiting_parent`, `correction.rejected`, `national_id.issued` (MOI → CamDigiKey); `consent.decided` (CamDigiKey, delivered only to the requester) |
+| `POST /events` | MOI, CAMDIGIKEY | — | `record.created`, `record.corrected`, `registration.awaiting_parent`, `correction.rejected`, `national_id.issued` (MOI → CamDigiKey); `consent.decided` and `consent.revoked` (CamDigiKey, delivered only to the requester; on `consent.revoked` the gateway first records the withdrawal and refuses the token from then on) |
 | `GET /audit?subject=` · `GET /registry` · `GET /health` | — | — | family view, ACL matrix |
 | `GET /exchange/feed` · `/exchange/stats` · `/exchange/requests/:id` · `/exchange/stream` (SSE) | — | — | masked live dashboard data; drill-down shows the X-Road request headers, signed response headers, field names sent / released / stripped, and the entry’s place in the hash chain |
 | `GET /exchange/chain` | — | — | re-computes the audit hash chain: `{ entries, intact, brokenAtSeq, headSeq, headHash }` |
@@ -329,8 +334,11 @@ marked **"Assumed contract — to confirm with the ministry"** (`info.x-contract
 specification exists for these services — and `camdigikey-kyc.json` (`x-contract-status: mirrors-published-api`) with
 the three published CamDX paths. The full specs stay at `/docs` on both apps.
 
-**Corrections** are fanned out only to members that previously received that subject's record (`subject_holder`)
-and only for changed fields they actually hold.
+**Corrections** are announced only to members that previously received that subject's record (`subject_holder`) and
+only for changed fields they actually hold. The notice carries the version, the correction type, the legal basis
+(`ADMINISTRATIVE` or `COURT_DECISION`) and the **names** of those fields, never their values. Each holder then pulls the
+values itself through `getRecordUpdate` (holders only, fields held only), so every value it receives is a logged,
+signed CamDX read.
 
 ## Demo walkthrough (`pnpm demo`)
 
@@ -338,10 +346,10 @@ and only for changed fields they actually hold.
 |---|---|---|
 | A | Clean birth today | MOH notification → MOI draft with both parents filled from the ID register (residence at birth from the mother), lunar date auto-computed, **0 issues**; stranger can't confirm (`NOT_A_PARENT`); mother confirms → a new KIDC (prototype, e.g. `1xxxxxxxxx`), register book `01/<year>`, certificate `0001`, signed QR; delivered at Calmette (សង្កាត់វត្តភ្នំ) but the family lives in សង្កាត់ទន្លេបាសាក់ → the notice goes to Tonle Basak, which issues the record, and place of birth = residence at birth = the parents’ residence (the hospital is never on the certificate); the certificate copy has both parents and the residence, the date of birth as `ថ្ងៃ… ទី… ខែ… ឆ្នាំ…` in Khmer numerals (no lunar date) and the chief's title from the commune type (ឃុំ → មេឃុំ, សង្កាត់ → ចៅសង្កាត់, + ស្តីទី when acting); `record.created` links the MOH notification; QR verify returns only `status / certificateNo / childNameKh / childNameEn / issueDate / issuingCommune`; forged or re-encoded QR → `status: invalid`; with the family book on, MOI → commune police `family-book-member-add`: the baby is line 3 (កូន) of family book `FB-120101-0035`, evidence = certificate no. + record version 1, and the gateway logged only the minimal body fields |
 | B | Inconsistent data | Hospital typed family name `KHAN` for `ចាន់` → `NAME_ROMANISATION_MISMATCH`; confirm blocked; clerk gender typo → `422` (`GENDER_MISMATCH_HOSPITAL`) and **nothing saved**; fix `lastNameEn` → clean → confirmed; with the family book on, the mother holds no family book → task “ត្រូវបង្កើតសៀវភៅគ្រួសារ” at the police post, the birth still registered |
-| C | School enrolment (6-year-old) | MOEYS direct call to MOI → `403 GATEWAY_SIGNATURE_REQUIRED`; gateway call without consent → `403 CONSENT_REQUIRED`; stranger approval → `NOT_A_GUARDIAN`; mother approves; school over-asked for whole parents + `placeOfBirth` → gets the parents' **names only** (ID numbers, DOB, place of birth stripped); token replayed by GDI → `CONSENT_INVALID (WRONG_REQUESTER)` |
+| C | School enrolment (6-year-old) | MOEYS direct call to MOI → `403 GATEWAY_SIGNATURE_REQUIRED`; gateway call without consent → `403 CONSENT_REQUIRED`; stranger approval → `NOT_A_GUARDIAN`; mother approves; school over-asked for whole parents + `placeOfBirth` → gets the parents' **names only** (ID numbers, DOB, place of birth stripped); token replayed by GDI → `CONSENT_INVALID (WRONG_REQUESTER)`; a token approved for `MARKETING` → `CONSENT_INVALID (WRONG_PURPOSE)`; the mother withdraws her consent (a stranger cannot: `NOT_A_GUARDIAN`) → the same unexpired token → `403 CONSENT_REVOKED` |
 | D | First ID at 15 (born exactly 15 years ago) | no ID card → no CamDigiKey account (login by record ID → `400`), so the rule is `GUARDIAN`: a stranger → `NOT_A_GUARDIAN`, the father approves; GDI application pre-filled with the whole birth record incl. both parents, `AWAITING_BIOMETRICS`; photo, fingerprints and height → card issued: MOI assigns a 9-digit ID number, card + MRZ; a second card → `409`; `national_id.issued` → KYC knows the card (score 100); the teen registers in CamDigiKey with the card (wrong DOB → `422 IDENTITY_NOT_VERIFIED`; account linked to his record; digital card; same card again → `409`); now only he decides: passport (18+) asks, father → `SUBJECT_MUST_APPROVE`, teen approves, gateway → `403 SUBJECT_TOO_YOUNG`, nothing released |
-| E | Correction propagates | 16-year-old has no ID card, so her mother consents to school + GDI; clerk fixes `firstNameEn` `CHANMONEY → CHANMONY` once → v2 → outbox pushes to MOEYS and GDI only (both keep change logs); the QR of the v1 copy now verifies as `superseded`, the reprint as `valid` |
-| F | Different name | `TEP CHANMONY → SAO VICHEKA` or type `NAME_CHANGE` → `422 COURT_ORDER_REQUIRED` |
+| E | Correction propagates | 16-year-old has no ID card, so her mother consents to school + GDI; clerk fixes `firstNameEn` `CHANMONEY → CHANMONY` once → v2 → the outbox tells MOEYS and GDI only, with the field name and no value; each pulls `firstNameEn` (+ kidc) through `getRecordUpdate` (both keep change logs); PASSPORT, which never held the record, → `403 NOT_A_HOLDER`; the QR of the v1 copy now verifies as `superseded`, the reprint as `valid` |
+| F | Different name | `TEP CHANMONY → SAO VICHEKA` as a spelling fix, or `NAME_CHANGE` without a court decision number → `422 COURT_ORDER_REQUIRED`; with decision `១២៣/២០២៦` the `NAME_CHANGE` (Khmer + Latin) applies as v3, `legalBasis: COURT_DECISION`, the number is kept with the revision, and the school pulls the new name |
 | G | CamDigiKey KYC | `info-v2.1` with matching card data → `error 0, score 100, incorrectFields []`; wrong DOB + Latin family name → `incorrectFields [lastNameEn, dob]`, score 75; unknown ID → `error ≠ 0`; MOEYS (not on the KYC ACL) → `403 ACCESS_DENIED` |
 | — | Audit + minimisation | audit tables for C and D; per-institution "received ⊆ ACL" report at path level; MOEYS never received a parent ID number or DOB |
 
@@ -363,7 +371,8 @@ families A, C, D, E (A and C in Tonle Basak; used only with the family book on).
 | Authentication | Mocked. CamDigiKey login = “who are you” (NID or demo user id), no credential. Member API keys stand in for X-Road mTLS certificates. **Clerk endpoints (`PATCH /moi/registrations/:id`, send-to-parents, corrections) are unauthenticated.** Parent confirmation is now done in CamDigiKey (session) and forwarded through CamDX — MOI no longer trusts a NID from the browser. |
 | KIDC (prototype) | Follows NSPI 2017–2026 as far as the public plan describes it (10 digits: reserved digit, 8 random, Mod 11 check). The exact official weights and issuing process are not published, so the Mod 11 weights (10…2) are our assumption. Foreigner codes (`9…`) are supported by `generateKidc('foreigner')` but no demo flow issues one. The certificate QR carries no KIDC (only an opaque token, commune and issue date); the child's record card QR on the parent's phone is `KIDC:<code>`. |
 | Teen identity | A CamDigiKey account needs a national ID card, so a 15+ young person without one has no account and a parent approves for them. After the first card they register with it (card details checked against the KYC table; the selfie / face match is simulated, and any other steps of the real registration are not modelled); the account is linked to their `rootRecordId` through the card’s `national_id.issued` event. |
-| Consent | 15-minute EdDSA JWT. The requester collects it **once** through CamDX (then it is deleted at CamDigiKey); the approving phone never receives it. A collected token is still **reusable by that requester for that subject until expiry**; **no revocation endpoint** (`revoked_at` unused). |
+| Consent | 15-minute EdDSA JWT bound to requester, subject, purpose and fields. The requester collects it **once** through CamDX (then it is deleted at CamDigiKey); the approving phone never receives it. A collected token is reusable by that requester for that subject until expiry **unless withdrawn**: `POST /camdigikey/consent-requests/:id/revoke` (by whoever approved, or decides for the person now) publishes `consent.revoked`, which the gateway records before answering. Withdrawal does not undo what was already received (an enrolled student stays enrolled). Purposes per requester are fixed in the ACL (one each, `CONSENT_PURPOSE`). |
+| Court decisions | The commune applies a court-ordered change when the clerk enters the decision number (3–40 characters with a digit, e.g. `១២៣/២០២៦`); the number is kept with the revision. It is **not checked against a court register** (none is reachable), and the decision document itself is not attached. Court-only type: `NAME_CHANGE` (Khmer + Latin together); the 9 administrative types also accept a number for changes beyond their limits. |
 | Audit of bypass attempts | Direct calls that skip the gateway are refused by the provider but **never reach the gateway audit log** — TODO: provider-side security log. |
 | Family audit view | `/citizen` → “Who used my data” reads `GET /audit?subject=` on the gateway, which is **unauthenticated** — TODO: require the CamDigiKey session and check the family link. |
 | Demo-only endpoints | `POST /admin/reset` (both apps, `DEMO_ADMIN=true`), `/moeys/_probe/*` (`DEMO_PROBES=true`), `/camdigikey/demo-users`. Disable all three outside a demo. |

@@ -8,14 +8,14 @@ The demo shows the **MVP**: the seven core flows (README, *MVP scope*). The fami
 |---|---|---|---|
 | **៣ នាទី / 3 min** (default) | A birth → certificate + verify, C school with consent, E correction | 9 | ≈ 2:55 |
 | **៥ នាទី / 5 min** | the 3-minute path + D hand-over at 15 + F court-order refusal | 15 | ≈ 4:30 |
-| **ទាំងអស់ / All** | A–F with every optional step (rehearsal, Q&A) | 24 | ≈ 6:20 |
+| **ទាំងអស់ / All** | A–F with every optional step (rehearsal, Q&A) | 26 | ≈ 6:55 |
 
 B (errors caught before saving) is on neither path: its tab stays one click away.
 
 Rehearsed end to end with a scripted browser (`pnpm rehearse`):
-- **Full run:** 24/24 steps passed, with no broken or slow steps and no family-book packet on the lane.
-- **3-minute path:** 9 presses, about **20 s of machine time**, which leaves about 2⅔ minutes for talking.
-- **5-minute path:** 15 presses, about **33 s of machine time**, which leaves about 4½ minutes for talking.
+- **Full run:** 26/26 steps passed, with no broken or slow steps and no family-book packet on the lane.
+- **3-minute path:** 9 presses, about **19 s of machine time**, which leaves about 2⅔ minutes for talking.
+- **5-minute path:** 15 presses, about **34 s of machine time**, which leaves about 4½ minutes for talking.
 - **Fallback:** with the live stream blocked, screens still updated by polling within about 3.5 s.
 
 Screenshots are in [docs/rehearsal/](docs/rehearsal/).
@@ -54,7 +54,7 @@ L = left pane, R = right pane. They switch automatically when you press →.
 | 1:39 | **C2** School requests access | School \| Mother’s phone | “The school asks for the child’s names, date of birth and gender, and the parents’ names — not their ID numbers.” | Phone shows who is asking, the purpose, the exact field list and 15-minute validity |
 | 1:55 | **C4** Mother approves | School \| Mother’s phone | “One tap, and the school form fills itself. Read-only, no typing.” | School: *Filled from the root record via CamDX* with locked names, date of birth, gender and the parents’ names (no ID numbers); the lane packet carries **✓ signed** and **✓ consent** |
 | 2:11 | **E1** Setup: school + ID office | School (high school) \| ID office | “Chanmony’s Latin name was misspelt at birth. Her school and the ID office both have it.” | Both show `TEP CHANMONEY` |
-| 2:23 | **E2** Clerk corrects the spelling | Commune (corrections) \| School | “The commune fixes it once, and only the offices that already have her record are told.” | Before/after diff; then the school shows the badge **Updated from root record** with `CHANMONEY → CHANMONY` |
+| 2:23 | **E2** Clerk corrects the spelling | Commune (corrections) \| School | “The commune fixes it once. Only the offices that already have her record are told which field changed, and they fetch the new spelling through CamDX.” | Before/after diff; on the lane the notice `record.corrected` (field names only) goes to the school and the ID office, then each pulls with `getRecordUpdate` (chip **✓ holder**, fields 2/2); the school shows the badge **Updated from root record** with `CHANMONEY → CHANMONY` |
 | 2:43 | — | (point at the CamDX lane or /exchange) | “Every access is signed, minimised and audited. Families can see who used their data.” | Counters: requests, refused (no consent / under age), corrections pushed |
 | 2:53 | end | | | |
 
@@ -74,8 +74,8 @@ The 3-minute path plus the hand-over at 15 (D) and the court-order refusal (F). 
 | 2:34 | **D3** Father approves | ID office \| Father’s phone | “His father approves. The application fills itself; Makara comes in person.” | ID application pre-filled; **Awaiting photo & fingerprints** |
 | 2:49 | **D4** Photo, fingerprints → ID card | ID office \| Exchange | “At the counter: photo, fingerprints, height. The national ID register gives Makara his number.” | Capture tiles tick, height is entered, *Issue ID card*: the card preview appears with a **new 9-digit ID number**, Khmer and Latin names and the machine-readable lines |
 | 3:09 | **D5** Makara opens CamDigiKey with his card | ID office \| Makara’s phone | “With his new card he opens his own CamDigiKey. From now on, he decides — not his parents.” | The phone types in the card details and takes a selfie (simulated); his account opens on the **ID card** tab |
-| 3:27 | **E1**, **E2** | as above | as above (E2: “…and only the offices that already have her record are told…”) | as above |
-| 3:59 | **F1** A completely different name | Commune \| Exchange | “…but a new name is not a correction. That needs a court.” | Large red **Court order required** panel; red dot on the exchange and a red packet on the lane |
+| 3:27 | **E1**, **E2** | as above | as above (E2: “…only the offices that already have her record are told, and they fetch the new spelling…”) | as above |
+| 3:59 | **F1** A completely different name | Commune \| Exchange | “…but a new name is not a correction. The commune cannot apply it until a court has decided.” | Large red **Court order required** panel; red dot on the exchange and a red packet on the lane |
 | 4:19 | — | (point at the CamDX lane or /exchange) | closing line as above | Counters, now also *court order* refused |
 | 4:29 | end | | | |
 
@@ -87,10 +87,12 @@ Pick **ទាំងអស់ / All** in the top bar (Next then walks A–F with 
 - **B1–B4:** mistakes are caught before saving (`KHAN` for `ចាន់`, a gender typo), then the fixed draft is confirmed.
 - **C3:** a stranger tries to approve.
 - **C5:** enrol in grade 1.
+- **C6:** the mother withdraws her consent on her phone (**ដកវិញ / Withdraw** under *Recent decisions*). The lane shows `consent.revoked`; from then on CamDX refuses the school’s token, even before its 15 minutes are up (`CONSENT_REVOKED`), and a school that has not enrolled yet loses the pre-filled form.
 - **D** and **F** on the 3-minute path.
 - **D6:** a high school asks about Makara. His father sees the request but can no longer approve it: 🔒 *Only PICH MAKARA can approve now (age 15)*.
 - **D7:** a 6-year-old at the ID office gets nothing released.
 - **E3:** the ID office is updated too.
+- **F2:** the court has decided: the clerk enters decision number **១២៣/២០២៦** with the new name in Khmer and Latin. The change applies as v3 with the badge *Ordered by court decision ១២៣/២០២៦*, the number stays in the history, and the school pulls **SAO VICHEKA** like any correction.
 
 Good things to show live:
 - **Click any packet in the CamDX lane** (or any row on /exchange). It shows the X-Road headers, the **signed response headers**, the minimised payload (field names only) with the fields **stripped by minimisation** struck through (e.g. the school read), and the message’s **hash-chain entry** (✓ unchanged and linked; whole chain intact).
@@ -126,7 +128,7 @@ Screenshots from a run with it on are in [docs/rehearsal/future/](docs/rehearsal
 | **Camera doesn’t work** | — | All QR inputs **default to paste**: the 📷 button is optional. Paste a KIDC (cheat sheet below) into School / ID office, or the verify code into /verify. The code is in the `/verify?code=…` link under the certificate. |
 | **Backend crashed** | toasts “Cannot reach the server” | In the terminal: `Ctrl+C`, then `pnpm start:all` (≈ 5 s). Data is kept in Postgres. Reset (⚙, hold 2 s) if the story is out of order. |
 | **Database down** | errors everywhere | `pnpm db:up`, wait 5 s, then reset (⚙, hold 2 s). |
-| **Everything fails** | — | Show the recorded run instead: the screenshots in `docs/rehearsal/` (in step order) and the CLI demo output `docs/demo-output.txt` (91 checks). Or run `pnpm demo` in a terminal: it tells the whole story in text. |
+| **Everything fails** | — | Show the recorded run instead: the screenshots in `docs/rehearsal/` (in step order) and the CLI demo output `docs/demo-output.txt` (103 checks). Or run `pnpm demo` in a terminal: it tells the whole story in text. |
 
 ---
 

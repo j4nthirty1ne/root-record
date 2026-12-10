@@ -510,6 +510,8 @@ interface PendingCorrection {
   rootRecordId: string;
   type: CorrectionType;
   changes: Record<string, string>;
+  /** A change a court ordered: its decision number. */
+  courtDecisionNo?: string;
   resolve: (v: unknown) => void;
   reject: (e: unknown) => void;
 }
@@ -576,6 +578,7 @@ function CorrectionsTab({ initialRecord, pending, onPendingDone }: { initialReco
   const [changes, setChanges] = useState<Record<string, string>>({});
   const [reason, setReason] = useState('');
   const [clerk, setClerk] = useState('CLERK-01');
+  const [courtNo, setCourtNo] = useState('');
   const [outcome, setOutcome] = useState<{ kind: 'preview' | 'applied'; result: CorrectionResult } | { kind: 'error'; error: ApiError } | null>(null);
   // Presenter: bring the result (diff, or the court-order refusal) into view.
   useEffect(() => {
@@ -600,10 +603,16 @@ function CorrectionsTab({ initialRecord, pending, onPendingDone }: { initialReco
     enabled: !!recordId,
   });
 
-  const body = (ty: string, ch: Record<string, string>) => ({ type: ty, changes: ch, reason: reason || 'Clerical error on the certificate', requestedBy: clerk });
+  type Args = { id: string; ty: string; ch: Record<string, string>; court?: string };
+  const body = (a: Args) => ({
+    type: a.ty,
+    changes: a.ch,
+    reason: reason || 'Clerical error on the certificate',
+    requestedBy: clerk,
+    ...(a.court?.trim() ? { courtDecisionNo: a.court.trim() } : {}),
+  });
   const preview = useMutation({
-    mutationFn: (a: { id: string; ty: string; ch: Record<string, string> }) =>
-      call(inst.POST('/moi/records/{rootRecordId}/corrections/preview', { params: { path: { rootRecordId: a.id } }, body: body(a.ty, a.ch) })),
+    mutationFn: (a: Args) => call(inst.POST('/moi/records/{rootRecordId}/corrections/preview', { params: { path: { rootRecordId: a.id } }, body: body(a) })),
     onSuccess: (result) => setOutcome({ kind: 'preview', result }),
     onError: (e) => {
       if (isApiError(e)) setOutcome({ kind: 'error', error: e });
@@ -611,8 +620,7 @@ function CorrectionsTab({ initialRecord, pending, onPendingDone }: { initialReco
     },
   });
   const submit = useMutation({
-    mutationFn: (a: { id: string; ty: string; ch: Record<string, string> }) =>
-      call(inst.POST('/moi/records/{rootRecordId}/corrections', { params: { path: { rootRecordId: a.id } }, body: body(a.ty, a.ch) })),
+    mutationFn: (a: Args) => call(inst.POST('/moi/records/{rootRecordId}/corrections', { params: { path: { rootRecordId: a.id } }, body: body(a) })),
     onSuccess: (result) => {
       setOutcome({ kind: 'applied', result });
       toast.success(t('commune.applied', { v: result.version }));
@@ -633,9 +641,10 @@ function CorrectionsTab({ initialRecord, pending, onPendingDone }: { initialReco
     setRecordId(p.rootRecordId);
     setType(p.type);
     setChanges(p.changes);
-    setReason('Clerical error on the original certificate');
+    setCourtNo(p.courtDecisionNo ?? '');
+    setReason(p.courtDecisionNo ? 'Court decision' : 'Clerical error on the original certificate');
     (async () => {
-      const args = { id: p.rootRecordId, ty: p.type, ch: p.changes };
+      const args = { id: p.rootRecordId, ty: p.type, ch: p.changes, court: p.courtDecisionNo };
       try {
         await preview.mutateAsync(args);
       } catch (e) {
@@ -693,7 +702,22 @@ function CorrectionsTab({ initialRecord, pending, onPendingDone }: { initialReco
       />
     );
   };
-  const args = { id: recordId, ty: type, ch: Object.fromEntries(Object.entries(changes).filter(([k, v]) => inputs.includes(k) && v)) };
+  const args: Args = { id: recordId, ty: type, ch: Object.fromEntries(Object.entries(changes).filter(([k, v]) => inputs.includes(k) && v)), court: courtNo };
+  const courtRefused = outcome?.kind === 'error' && outcome.error.code === 'COURT_ORDER_REQUIRED';
+  /** The court-order refusal of a name fix → a change of name by court decision, Khmer and Latin together. */
+  const toCourtNameChange = () => {
+    const f = record.data?.record;
+    setType('NAME_CHANGE');
+    setChanges({
+      lastNameKh: f?.lastNameKh ?? '',
+      firstNameKh: f?.firstNameKh ?? '',
+      lastNameEn: f?.lastNameEn ?? '',
+      firstNameEn: f?.firstNameEn ?? '',
+      ...Object.fromEntries(Object.entries(changes).filter(([k]) => CORRECTION_INPUTS.NAME_CHANGE.includes(k))),
+    });
+    setOutcome(null);
+    setTimeout(() => document.querySelector<HTMLInputElement>('[data-testid="court-decision-no"]')?.focus(), 50);
+  };
 
   return (
     <div className="grid gap-4 lg:grid-cols-[1.2fr_1fr]">
@@ -726,6 +750,7 @@ function CorrectionsTab({ initialRecord, pending, onPendingDone }: { initialReco
               onChange={(e) => {
                 setType(e.target.value as CorrectionType);
                 setChanges({});
+                setCourtNo('');
                 setOutcome(null);
               }}
             >
@@ -741,6 +766,11 @@ function CorrectionsTab({ initialRecord, pending, onPendingDone }: { initialReco
               {input(k)}
             </Field>
           ))}
+          {(type === 'NAME_CHANGE' || courtRefused || courtNo) && (
+            <Field label={t('commune.courtDecisionNo')} hint={t('commune.courtDecisionHint')}>
+              <Input value={courtNo} onChange={(e) => setCourtNo(e.target.value)} lang="km" data-testid="court-decision-no" />
+            </Field>
+          )}
           <div className="grid grid-cols-2 gap-3">
             <Field label={t('commune.reason')}>
               <Input value={reason} onChange={(e) => setReason(e.target.value)} />
@@ -772,11 +802,22 @@ function CorrectionsTab({ initialRecord, pending, onPendingDone }: { initialReco
             </div>
             <p className="mt-3">{t('commune.courtOrderHint')}</p>
             <p className="mt-2 text-sm text-red-800">{outcome.error.message}</p>
+            <p className="mt-3 text-sm font-semibold">{t('commune.courtOrderHasDecision')}</p>
+            {(type === 'NAME_LATIN_SPELLING' || type === 'NAME_KH_SPELLING') && (
+              <Button variant="secondary" className="mt-2" icon={<Gavel className="size-4" />} onClick={toCourtNameChange} data-testid="use-court-decision">
+                {t('commune.useCourtDecision')}
+              </Button>
+            )}
           </div>
         )}
         {outcome?.kind === 'error' && outcome.error.code !== 'COURT_ORDER_REQUIRED' && <Notice tone="error" title={explain(outcome.error)}>{outcome.error.message}</Notice>}
         {(outcome?.kind === 'preview' || outcome?.kind === 'applied') && (
           <Card title={outcome.kind === 'preview' ? t('commune.previewOk') : t('commune.applied', { v: outcome.result.version })}>
+            {outcome.result.legalBasis === 'COURT_DECISION' && (
+              <div className="mb-3 flex items-center gap-2 rounded-lg bg-indigo-50 p-2 text-sm font-semibold text-indigo-900" data-testid="court-applied">
+                <Gavel className="size-4 shrink-0" /> {t('commune.byCourt', { no: outcome.result.courtDecisionNo })}
+              </div>
+            )}
             <DiffTable result={outcome.result} />
             {outcome.kind === 'applied' && (
               <Notice tone="success" title={t('commune.pushedTo')}>
@@ -799,6 +840,11 @@ function CorrectionsTab({ initialRecord, pending, onPendingDone }: { initialReco
                     <span className="text-slate-500">{time(rv.createdAt)}</span>
                   </div>
                   <div className="text-slate-600">{rv.changedFields.map(label).join(', ') || '—'}</div>
+                  {rv.courtDecisionNo && (
+                    <div className="mt-0.5 flex items-center gap-1 text-xs font-semibold text-indigo-800">
+                      <Gavel className="size-3.5" /> {t('commune.byCourt', { no: rv.courtDecisionNo })}
+                    </div>
+                  )}
                 </li>
               ))}
             </ul>
@@ -833,7 +879,7 @@ export default function Commune() {
     return new Promise((resolve, reject) => setPendingEdit({ regId: id, patch, resolve, reject }));
   });
   useRemoteCommand<{ regId: string }>('commune.open', async ({ regId: id }) => go({ tab: 'inbox', reg: id }));
-  useRemoteCommand<{ rootRecordId: string; type: CorrectionType; changes: Record<string, string> }>('commune.correct', (p) => {
+  useRemoteCommand<{ rootRecordId: string; type: CorrectionType; changes: Record<string, string>; courtDecisionNo?: string }>('commune.correct', (p) => {
     go({ tab: 'corrections', record: p.rootRecordId });
     return new Promise((resolve, reject) => setPendingCorrection({ ...p, resolve, reject }));
   });

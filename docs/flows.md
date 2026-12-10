@@ -132,7 +132,9 @@ sequenceDiagram
 
 The institution asks for exact fields. A parent approves for a child under 15. From 15, the young person decides,
 but only once they have their own CamDigiKey account, and that needs a national ID card. Until then a parent still
-approves. The gateway releases only what the access rules allow **and** the family approved.
+approves. The gateway releases only what the access rules allow **and** the family approved. The token is bound to the
+requester, the child, the purpose (one the access rules accept for that service) and the fields; it expires after 15
+minutes, and the family can withdraw it before that.
 
 ```mermaid
 sequenceDiagram
@@ -163,12 +165,21 @@ sequenceDiagram
   C-->>I: consent token
 
   I->>G: getRecord/KIDC + consent token
-  G->>G: Check token, access rules, age rule (GDI 15+, Passport 18+)
+  G->>G: Check token (requester, child, purpose, fields, expiry),<br/>not withdrawn, access rules, age rule (GDI 15+, Passport 18+)
   G->>M: signed request
   M-->>G: full birth record
   G->>G: Keep only access rules ∩ consent<br/>(down to mother.lastNameKh…)
   G-->>I: filtered, signed record
   Note over I: School gets parents' names only,<br/>not their ID numbers or DOB
+
+  opt The family changes its mind
+    A->>C: Withdraw
+    C->>G: event consent.revoked
+    G->>G: Record the withdrawal (before answering)
+    G->>I: deliver (only to the requester)
+    I->>G: getRecord/KIDC + the same token
+    G-->>I: 403 CONSENT_REVOKED
+  end
 ```
 
 What each institution can receive:
@@ -211,22 +222,29 @@ sequenceDiagram
 
 ## 4. Corrections
 
-The commune corrects a record once. The change is pushed only to institutions that already hold the record, and only
-for the fields they hold.
+The commune corrects a record once. Only institutions that already hold the record are told, and only about the fields
+they hold: the notice carries the field **names**, never the values. Each holder then pulls the new values through
+CamDX (`getRecordUpdate`), which only a holder may call and which returns only the fields it holds. A change only a
+court may order is refused until the clerk enters the court decision number.
 
 ```mermaid
 flowchart TD
   K[Clerk requests a correction] --> T{One of the 9 types?}
-  T -- No --> CO[422 COURT_ORDER_REQUIRED]
+  T -- No --> CN{Court decision<br/>number entered?}
   T -- Yes --> S{Small, clerical change?<br/>e.g. ≤ 2 letters in a name,<br/>DOB within 31 days}
-  S -- No --> CO
+  S -- No --> CN
+  CN -- No --> CO[422 COURT_ORDER_REQUIRED]
+  CN -- Yes --> V
   S -- Yes --> V[Re-validate the whole record]
-  V --> R[Save version N+1 + history]
-  R --> E[Event record.corrected]
+  V --> R[Save version N+1 + history<br/>+ court decision number, if any]
+  R --> E[Notice record.corrected:<br/>version + changed field NAMES]
   E --> F{Which institutions hold<br/>this person's record?}
-  F --> Sc[School: update the fields it holds + change log]
-  F --> Gd[GDI: update the fields it holds + change log]
+  F --> Sc[School: told the fields it holds]
+  F --> Gd[GDI: told the fields it holds]
   F -. never received it .-> X[Passport: not told]
+  Sc --> P[getRecordUpdate via CamDX<br/>holders only, fields held only]
+  Gd --> P
+  P --> U[Update the copy + change log]
 ```
 
 ## 5. CamDigiKey KYC

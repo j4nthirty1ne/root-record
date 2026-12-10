@@ -332,6 +332,7 @@
               "record.created",
               "record.corrected",
               "consent.decided",
+              "consent.revoked",
               "registration.awaiting_parent",
               "correction.rejected",
               "national_id.issued"

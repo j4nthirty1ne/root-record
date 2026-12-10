@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { ALL_CORRECTION_TYPES, HEIGHT_CM_RANGE } from '@rr/shared';
+import { ALL_CORRECTION_TYPES, COURT_ONLY_CORRECTION_TYPES, HEIGHT_CM_RANGE } from '@rr/shared';
 import { Type } from 'class-transformer';
 import { IsIn, IsInt, IsISO8601, IsNotEmpty, IsObject, IsOptional, IsString, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 import { AdminCodesDto } from '../common/admin-codes.dto';
@@ -106,7 +106,9 @@ export class RegisterNationalIdDto {
 
 export class CorrectionDto {
   @ApiProperty({
-    description: `One of: ${ALL_CORRECTION_TYPES.join(', ')}. Anything else → COURT_ORDER_REQUIRED.`,
+    description:
+      `One of the 9 administrative types: ${ALL_CORRECTION_TYPES.join(', ')}; or, with courtDecisionNo, a court-only type: ` +
+      `${COURT_ONLY_CORRECTION_TYPES.join(', ')}. Anything else, or a change beyond a type's limits without courtDecisionNo → COURT_ORDER_REQUIRED.`,
     example: 'NAME_LATIN_SPELLING',
   })
   @IsString()
@@ -117,6 +119,19 @@ export class CorrectionDto {
   @IsOptional()
   @IsObject()
   changes?: Record<string, unknown>;
+
+  @ApiPropertyOptional({
+    example: '១២៣/២០២៦',
+    maxLength: 60,
+    description:
+      'Number of the court decision that orders this change. Needed for a change beyond what a commune may correct (a new name, ' +
+      'a date of birth moved by more than 31 days, another parent): without it that change is refused with COURT_ORDER_REQUIRED. ' +
+      '3–40 characters with at least one digit.',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(60)
+  courtDecisionNo?: string;
 
   @ApiProperty({ example: 'Spelling error on the original certificate' }) @IsString() @IsNotEmpty() reason!: string;
   @ApiProperty({ example: 'CLERK-120202-01' }) @IsString() @IsNotEmpty() requestedBy!: string;

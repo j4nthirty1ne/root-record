@@ -38,6 +38,11 @@ export const ServiceCode = {
   confirmRegistration: 'confirmRegistration',
   createConsentRequest: 'createConsentRequest',
   getConsentToken: 'getConsentToken',
+  /**
+   * Holder → MOI: after a record.corrected notice (field names only), pull the new values. No consent token: the
+   * gateway lets only a member that already holds the record call it, and releases only the fields it holds.
+   */
+  getRecordUpdate: 'getRecordUpdate',
   /** GDI → MOI: enter a newly issued card in the national ID register (the register assigns the number). */
   registerNationalId: 'registerNationalId',
   /** CamDigiKey → MOI: the signed-in holder's own card, for the digital ID card in the app. */
@@ -47,6 +52,16 @@ export const ServiceCode = {
   /** CamDigiKey → commune police: the signed-in holder's own family book. */
   familyBookGet: 'family-book-get',
 } as const;
+
+/**
+ * The one purpose each requester's consent may name. The gateway's ACL for getRecord accepts a consent token only
+ * when it names this purpose, so a token given for school enrolment cannot be used for anything else.
+ */
+export const CONSENT_PURPOSE: Partial<Record<MemberCode, string>> = {
+  [MemberCode.MOEYS]: 'SCHOOL_ENROLLMENT',
+  [MemberCode.GDI]: 'NATIONAL_ID_APPLICATION',
+  [MemberCode.PASSPORT]: 'PASSPORT_APPLICATION',
+};
 
 /**
  * The real CamDigiKey KYC API is published on CamDX under this member and subsystem:

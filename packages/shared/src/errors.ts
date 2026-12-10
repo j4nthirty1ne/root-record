@@ -9,6 +9,10 @@ export const ErrorCode = {
   INVALID_SUBJECT: 'INVALID_SUBJECT',
   CONSENT_REQUIRED: 'CONSENT_REQUIRED',
   CONSENT_INVALID: 'CONSENT_INVALID',
+  /** The family withdrew this consent in CamDigiKey: the token is refused even before it expires. */
+  CONSENT_REVOKED: 'CONSENT_REVOKED',
+  /** getRecordUpdate: only a member that already holds the subject's record may pull its corrections. */
+  NOT_A_HOLDER: 'NOT_A_HOLDER',
   UPSTREAM_UNREACHABLE: 'UPSTREAM_UNREACHABLE',
   // providers
   GATEWAY_SIGNATURE_REQUIRED: 'GATEWAY_SIGNATURE_REQUIRED',

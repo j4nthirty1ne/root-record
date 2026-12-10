@@ -2,7 +2,8 @@
  * Root Record — end-to-end demo over HTTP (both apps must be running, DB freshly seeded):
  *   pnpm db:reset && pnpm start   (other terminal)   pnpm demo
  *
- * birth → validation → parent confirm → certificate + QR verify → school enrolment with parent consent →
+ * birth → validation → parent confirm → certificate + QR verify → school enrolment with parent consent (bound to its
+ * purpose, and withdrawn afterwards) →
  * ID application at 15 (no ID card yet, so a parent consents) → first ID card issued (register assigns the number) →
  * the teen opens CamDigiKey with the card and decides from then on → correction propagates → CamDigiKey KYC (mirrored API) →
  * audit log + minimisation report (down to parent fields).
@@ -12,6 +13,7 @@
 import {
   CAMDIGIKEY_KYC,
   ConsentClaims,
+  H,
   MEMBER_SUBSYSTEM,
   MemberCode,
   PARENT_NAME_PATHS,
@@ -107,6 +109,11 @@ async function sendAndConfirm(registrationId: string, parentNid: string): Promis
 
 function approve(requestId: string, session: string) {
   return http<Any>('POST', `${INST}/camdigikey/consent-requests/${requestId}/approve`, {}, { authorization: `Bearer ${session}` });
+}
+
+/** An institution reads the birth record through CamDX with a consent token. */
+function readRecord(member: string, kidc: string, consentToken: string) {
+  return http<Any>('GET', `${GW}/r1/CAMBODIA/GOV/MOI/CIVIL_REGISTRY/getRecord/${kidc}`, undefined, { ...asMember(member), [H.consent]: consentToken });
 }
 
 /** Wall-clock birth time = a few minutes ago (so DOB is today in Cambodia). */
@@ -358,6 +365,25 @@ async function main(): Promise<void> {
   info('result', replay.body);
   check('403 CONSENT_INVALID (WRONG_REQUESTER)', replay.status === 403 && errOf(replay) === 'CONSENT_INVALID');
 
+  step('A token is bound to its purpose: the mother approves a request for "MARKETING", the school tries to read with it');
+  const crMkt = await requestConsent('MOEYS', 'MARKETING', ['lastNameKh'], S.C.kidc);
+  await approve(crMkt, await login({ nid: NID.C_MOTHER }));
+  const wrongPurpose = await readRecord('MOEYS', S.C.kidc, await collect('MOEYS', crMkt));
+  info('result', wrongPurpose.body);
+  check('403 CONSENT_INVALID (WRONG_PURPOSE): the ACL accepts only SCHOOL_ENROLLMENT', wrongPurpose.status === 403 && String(wrongPurpose.body.message).includes('WRONG_PURPOSE'), wrongPurpose.body);
+
+  step('The mother withdraws her consent in CamDigiKey (the token has not expired)');
+  const beforeRevoke = await readRecord('MOEYS', S.C.kidc, tokenC);
+  check('before: the school can still read with its token', beforeRevoke.status === 200, beforeRevoke.body);
+  const stranger = await http<Any>('POST', `${INST}/camdigikey/consent-requests/${crC}/revoke`, {}, { authorization: `Bearer ${await login({ nid: NID.STRANGER })}` });
+  check('a stranger cannot withdraw it (403 NOT_A_GUARDIAN)', stranger.status === 403 && errOf(stranger) === 'NOT_A_GUARDIAN', stranger.body);
+  const revoked = await http<Any>('POST', `${INST}/camdigikey/consent-requests/${crC}/revoke`, {}, { authorization: `Bearer ${await login({ nid: NID.C_MOTHER })}` });
+  check('withdrawn → REVOKED', revoked.status === 200 && revoked.body.status === 'REVOKED', revoked.body);
+  const afterRevoke = await readRecord('MOEYS', S.C.kidc, tokenC);
+  info('result', afterRevoke.body);
+  check('after: CamDX refuses the same, unexpired token (403 CONSENT_REVOKED)', afterRevoke.status === 403 && errOf(afterRevoke) === 'CONSENT_REVOKED', afterRevoke.body);
+  check('the token had not expired', claimsC.exp * 1000 > Date.now());
+
   // ══ Scenario D ══════════════════════════════════════════════════════════
   section(`D. First national ID at 15 (${nameEn(S.D)}, ${S.D.kidc}, born ${S.D.dob})`);
   step('No ID card yet → no CamDigiKey account (an account is opened with a national ID card)');
@@ -427,7 +453,7 @@ async function main(): Promise<void> {
   check('403 SUBJECT_TOO_YOUNG — nothing released to PASSPORT', pD.status === 403 && errOf(pD) === 'SUBJECT_TOO_YOUNG');
 
   // ══ Scenario E ══════════════════════════════════════════════════════════
-  section(`E. Correction made once, pushed everywhere (${nameEn(S.E)} → TEP CHANMONY, ${S.E.kidc})`);
+  section(`E. Correction made once: holders told (field names only), they pull (${nameEn(S.E)} → TEP CHANMONY, ${S.E.kidc})`);
   step('Setup: the 16-year-old has no ID card (so no CamDigiKey); her mother consents to a high school and to GDI (both now hold a copy)');
   const crE1 = await requestConsent('MOEYS', 'SCHOOL_ENROLLMENT', SCHOOL_FIELDS, S.E.kidc);
   const sessE = await login({ nid: NID.E_MOTHER });
@@ -461,7 +487,7 @@ async function main(): Promise<void> {
   info('QR of the old copy / the reprint', `${vOld.body.status} / ${vNew.body.status}`);
   check('old printed copy → superseded; reprint (v2) → valid', vOld.body.status === 'superseded' && vNew.body.status === 'valid', { old: vOld.body, reprint: vNew.body });
 
-  step('Outbox delivers record.corrected to the holders (MOEYS, GDI) — not to PASSPORT');
+  step('Outbox tells the holders (MOEYS, GDI) which fields changed — not PASSPORT; each holder pulls the values (getRecordUpdate)');
   const synced = await waitFor(async () => {
     const [st, ga] = await Promise.all([
       http<Any[]>('GET', `${INST}/moeys/students?rootRecordId=${S.E.kidc}`),
@@ -479,8 +505,22 @@ async function main(): Promise<void> {
   }
   const auditE = (await http<Any[]>('GET', `${GW}/audit?subject=${S.E.kidc}`)).body;
   const deliveries = auditE.filter((a) => a.service.startsWith('EVENT record.corrected (delivery)'));
-  info('deliveries', deliveries.map((d) => `${d.client} ${d.status} fields=${d.fieldsReturned.join(',')}`));
-  check('exactly MOEYS + GDI received the push', deliveries.map((d) => d.client).sort().join() === 'GDI,MOEYS', deliveries);
+  info('notices', deliveries.map((d) => `${d.client} ${d.status} sent=${(d.fieldsSent as string[]).filter((f) => f.startsWith('data.')).join(',')}`));
+  check('exactly MOEYS + GDI were told', deliveries.map((d) => d.client).sort().join() === 'GDI,MOEYS', deliveries);
+  check(
+    'the notice carries field names only: version, type, legal basis, changed field names — no values',
+    deliveries.every((d) => d.fieldsReturned.length === 0 && (d.fieldsSent as string[]).filter((f) => f.startsWith('data.')).every((f) => /^data\.(version|correctionType|legalBasis|changedFields)/.test(f))),
+    deliveries.map((d) => d.fieldsSent),
+  );
+  const pulls = auditE.filter((a) => a.service === 'MOI/CIVIL_REGISTRY/getRecordUpdate');
+  info('pulls', pulls.map((p) => `${p.client} ${p.status} fields=${p.fieldsReturned.join(',')}`));
+  check(
+    'MOEYS and GDI pulled the value through CamDX, receiving only the corrected field (+ kidc)',
+    pulls.map((p) => `${p.client.split('/')[2]}:${p.status}:${[...p.fieldsReturned].sort().join('+')}`).sort().join() === 'GDI:OK:firstNameEn+kidc,MOEYS:OK:firstNameEn+kidc',
+    pulls,
+  );
+  const outsider = await http<Any>('GET', `${GW}/r1/CAMBODIA/GOV/MOI/CIVIL_REGISTRY/getRecordUpdate/${S.E.kidc}?since=0`, undefined, asMember('PASSPORT'));
+  check('PASSPORT never held the record → cannot pull it (403 NOT_A_HOLDER)', outsider.status === 403 && errOf(outsider) === 'NOT_A_HOLDER', outsider.body);
 
   // ══ Scenario F ══════════════════════════════════════════════════════════
   section('F. A completely different name is not a correction');
@@ -493,7 +533,7 @@ async function main(): Promise<void> {
   });
   info('result', f1.body);
   check('422 COURT_ORDER_REQUIRED', f1.status === 422 && errOf(f1) === 'COURT_ORDER_REQUIRED');
-  step('Clerk tries a type outside the 9 (NAME_CHANGE)');
+  step('Clerk tries a change of name (NAME_CHANGE) without a court decision number');
   const f2 = await http<Any>('POST', `${INST}/moi/records/${S.E.kidc}/corrections`, {
     type: 'NAME_CHANGE',
     changes: { lastNameEn: 'SAO', firstNameEn: 'VICHEKA' },
@@ -504,6 +544,24 @@ async function main(): Promise<void> {
   check('422 COURT_ORDER_REQUIRED', f2.status === 422 && errOf(f2) === 'COURT_ORDER_REQUIRED');
   const hist = await http<Any>('GET', `${INST}/moi/records/${S.E.kidc}/corrections`);
   check('record still at version 2 (only the spelling fix applied)', hist.body.currentVersion === 2, hist.body.currentVersion);
+
+  step('The court decided (decision ១២៣/២០២៦): the clerk enters its number with the new name, Khmer and Latin');
+  const f3 = await http<Any>('POST', `${INST}/moi/records/${S.E.kidc}/corrections`, {
+    type: 'NAME_CHANGE',
+    changes: { lastNameKh: 'សៅ', firstNameKh: 'វិច្ឆិកា', lastNameEn: 'SAO', firstNameEn: 'VICHEKA' },
+    courtDecisionNo: '១២៣/២០២៦',
+    reason: 'Court decision',
+    requestedBy: 'CLERK-120202-01',
+  });
+  info('result', { version: f3.body.version, legalBasis: f3.body.legalBasis, courtDecisionNo: f3.body.courtDecisionNo, changedFields: f3.body.changedFields });
+  check('applied as v3, by court decision ១២៣/២០២៦', f3.status === 201 && f3.body.version === 3 && f3.body.legalBasis === 'COURT_DECISION' && f3.body.courtDecisionNo === '១២៣/២០២៦', f3.body);
+  const histF = await http<Any>('GET', `${INST}/moi/records/${S.E.kidc}/corrections`);
+  check('the decision number is kept with the revision', histF.body.revisions.at(-1)?.courtDecisionNo === '១២៣/២០២៦', histF.body.revisions.at(-1));
+  const renamed = await waitFor(async () => {
+    const st = await http<Any[]>('GET', `${INST}/moeys/students?rootRecordId=${S.E.kidc}`);
+    return st.body[0]?.lastNameEn === 'SAO' ? st.body[0] : null;
+  });
+  check('the school pulled the new name like any correction', !!renamed, renamed);
 
   // ══ CamDigiKey KYC (mirrors the published API) ═══════════════════════════
   section(`G. CamDigiKey KYC — /r1/CAMBODIA/GOV/${CAMDIGIKEY_KYC.member}/${CAMDIGIKEY_KYC.subsystem}/{endpoint}`);

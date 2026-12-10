@@ -4,6 +4,7 @@ import {
   AGE_OF_SELF_CONSENT,
   ConsentClaims,
   ConsentDecidedData,
+  ConsentRevokedData,
   ErrorCode,
   EventType,
   GatewayEvent,
@@ -24,7 +25,7 @@ import { GatewayEventDto } from '../common/event.dto';
 import { GatewayClient } from '../common/gateway-client';
 import { GatewayRequestGuard } from '../common/gateway-request.guard';
 import { pgAdapter } from '../common/prisma-adapter';
-import { FieldChange, applyCorrection } from '../common/record-sync';
+import { FieldChange, applyCorrection, pullCorrection } from '../common/record-sync';
 import { AccessRequest, IdApplication, Prisma, PrismaClient } from './generated/prisma/client';
 import { IsKidc, KIDC_DESCRIPTION } from '../common/is-kidc';
 
@@ -87,7 +88,7 @@ class GdiAccessRequestDto {
   @ApiProperty() id!: string;
   @ApiProperty() rootRecordId!: string;
   @ApiProperty({ type: String, nullable: true }) consentRequestId!: string | null;
-  @ApiProperty({ enum: ['REQUESTED', 'DONE', 'REJECTED', 'REJECTED_TOO_YOUNG', 'FAILED'] }) status!: string;
+  @ApiProperty({ enum: ['REQUESTED', 'DONE', 'REJECTED', 'REJECTED_TOO_YOUNG', 'REVOKED', 'FAILED'] }) status!: string;
   @ApiProperty({ type: [String] }) fieldsReceived!: string[];
   @ApiProperty({ type: String, nullable: true }) errorCode!: string | null;
   @ApiProperty({ type: String, nullable: true }) errorMessage!: string | null;
@@ -158,6 +159,17 @@ export class GdiService {
   async accessRequests() {
     const rows = await this.db.accessRequest.findMany({ orderBy: { createdAt: 'desc' }, take: 20 });
     return Promise.all(rows.map((a) => this.presentAccess(a)));
+  }
+
+  /** The family withdrew its consent before the application was pre-filled: the request is closed. */
+  private async onConsentRevoked(d: ConsentRevokedData) {
+    const ar = await this.db.accessRequest.findUnique({ where: { consentRequestId: d.consentRequestId } });
+    if (!ar || ar.status !== 'REQUESTED') return { ignored: true };
+    await this.db.accessRequest.update({
+      where: { id: ar.id },
+      data: { status: 'REVOKED', errorCode: 'CONSENT_REVOKED', errorMessage: 'The family withdrew its consent in CamDigiKey' },
+    });
+    return { updated: true };
   }
 
   private async onConsentDecided(d: ConsentDecidedData) {
@@ -254,14 +266,19 @@ export class GdiService {
 
   async onEvent(ev: GatewayEventDto) {
     if (ev.eventType === EventType.ConsentDecided) return this.onConsentDecided(ev.data as unknown as ConsentDecidedData);
+    if (ev.eventType === EventType.ConsentRevoked) return this.onConsentRevoked(ev.data as unknown as ConsentRevokedData);
     if (ev.eventType !== EventType.RecordCorrected) return { ignored: true };
     const event = ev as unknown as GatewayEvent<RecordCorrectedData>;
     const apps = await this.db.idApplication.findMany({ where: { rootRecordId: ev.subjectRootRecordId } });
+    const pending = apps.filter((a) => !((a.changeLog as unknown as FieldChange[]) ?? []).some((c) => c.sourceEventId === ev.eventId));
+    if (pending.length === 0) return { updatedApplications: 0 };
+    // The notice names the fields only: pull the new values through CamDX.
+    const record = await pullCorrection(this.gateway, event);
     let updated = 0;
-    for (const a of apps) {
+    for (const a of pending) {
       const log = (a.changeLog as unknown as FieldChange[]) ?? [];
       if (log.some((c) => c.sourceEventId === ev.eventId)) continue;
-      const { next, changes } = applyCorrection(a.prefilled as Record<string, unknown>, event);
+      const { next, changes } = applyCorrection(a.prefilled as Record<string, unknown>, event, record);
       if (changes.length === 0) continue;
       await this.db.idApplication.update({
         where: { id: a.id },

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Baby, Building2, CheckCircle2, Clock, History, IdCard, Inbox, Info, Loader2, Lock, LogOut, ScanFace, ShieldAlert, Users, XCircle } from 'lucide-react';
+import { Ban, Baby, Building2, CheckCircle2, Clock, History, IdCard, Inbox, Info, Loader2, Lock, LogOut, ScanFace, ShieldAlert, Users, XCircle } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -310,6 +310,45 @@ function ConsentCard({ c, token, onDone }: { c: I['InboxConsentDto']; token: str
   );
 }
 
+/** A decision already taken. An approved consent can be withdrawn here: CamDX refuses its token from then on. */
+function RecentDecision({ c, token, onDone }: { c: I['InboxConsentDto']; token: string; onDone: () => void }) {
+  const { t } = useTranslation();
+  const revoke = useMutation({
+    mutationFn: () => call(inst.POST('/camdigikey/consent-requests/{id}/revoke', { params: { path: { id: c.id }, ...H(token) } })),
+    onSuccess: () => {
+      toast.success(t('citizen.withdrawn'));
+      onDone();
+    },
+    onError: (e) => toastError(e),
+  });
+  const approved = c.status === 'APPROVED';
+  const revoked = c.status === 'REVOKED';
+  return (
+    <li
+      data-testid="recent-decision"
+      data-status={c.status}
+      className={cx('flex items-center gap-2 rounded-lg p-2', approved ? 'bg-emerald-50' : revoked ? 'bg-amber-50' : 'bg-red-50')}
+    >
+      {approved ? (
+        <CheckCircle2 className="size-4 shrink-0 text-emerald-600" />
+      ) : revoked ? (
+        <Ban className="size-4 shrink-0 text-amber-700" />
+      ) : (
+        <XCircle className="size-4 shrink-0 text-red-600" />
+      )}
+      <span className="min-w-0 flex-1 truncate">
+        {t(`membersShort.${c.requesterMember}`)} · {t(`purposes.${c.purpose}`, { defaultValue: c.purpose })}
+        {revoked && <span className="ml-1 font-semibold text-amber-800">· {t('citizen.withdrawnShort')}</span>}
+      </span>
+      {approved && c.canRevoke && (
+        <Button variant="secondary" className="shrink-0 px-2 py-0.5 text-xs" loading={revoke.isPending} onClick={() => revoke.mutate()} data-testid="revoke-consent">
+          {t('citizen.withdraw')}
+        </Button>
+      )}
+    </li>
+  );
+}
+
 function InboxTab({ userId, token }: { userId: string; token: string }) {
   const { t } = useTranslation();
   const interval = useLiveInterval();
@@ -368,12 +407,7 @@ function InboxTab({ userId, token }: { userId: string; token: string }) {
               </li>
             ))}
             {d.recentDecisions.map((c) => (
-              <li key={c.id} className={cx('flex items-center gap-2 rounded-lg p-2', c.status === 'APPROVED' ? 'bg-emerald-50' : 'bg-red-50')}>
-                {c.status === 'APPROVED' ? <CheckCircle2 className="size-4 text-emerald-600" /> : <XCircle className="size-4 text-red-600" />}
-                <span className="truncate">
-                  {t(`membersShort.${c.requesterMember}`)} · {t(`purposes.${c.purpose}`)}
-                </span>
-              </li>
+              <RecentDecision key={c.id} c={c} token={token} onDone={() => void q.refetch()} />
             ))}
           </ul>
         </div>

@@ -8,12 +8,14 @@ class AclEntryDto {
   @ApiProperty() service!: string;
   @ApiProperty({ type: [String] }) allowedFields!: string[];
   @ApiProperty({ type: Number, nullable: true }) minSubjectAge!: number | null;
+  @ApiProperty({ type: [String], description: 'Purposes a consent token must name to be used on this service' }) purposes!: string[];
 }
 class ServiceEntryDto {
   @ApiProperty() route!: string;
   @ApiProperty() description!: string;
   @ApiProperty() returnsPersonalData!: boolean;
   @ApiProperty() filterResponse!: boolean;
+  @ApiProperty({ description: 'No consent token: only members that already hold the record, only the fields they hold' }) holderOnly!: boolean;
 }
 class SubsystemEntryDto {
   @ApiProperty() code!: string;

@@ -207,9 +207,25 @@ export enum CorrectionType {
   REGISTRATION_ADDRESS = 'REGISTRATION_ADDRESS',
   PARENT_DETAILS = 'PARENT_DETAILS',
   DUPLICATE_REGISTRATION = 'DUPLICATE_REGISTRATION',
+  /** Court only: a change of name (Khmer and Latin together), applied by the commune with the court decision number. */
+  NAME_CHANGE = 'NAME_CHANGE',
 }
 
-export const ALL_CORRECTION_TYPES = Object.values(CorrectionType);
+/** Changes only a court may order. The commune applies them when the clerk enters the court decision number. */
+export const COURT_ONLY_CORRECTION_TYPES: readonly CorrectionType[] = [CorrectionType.NAME_CHANGE];
+
+/** The 9 administrative corrections a commune may make on its own. */
+export const ALL_CORRECTION_TYPES = Object.values(CorrectionType).filter((t) => !COURT_ONLY_CORRECTION_TYPES.includes(t));
+
+/**
+ * A court decision number as written on the decision (e.g. `១២៣/២០២៦` or `123/2026`): 3–40 characters with at least
+ * one digit (Latin or Khmer). Anything else is not a number → null.
+ */
+export function normaliseCourtDecisionNo(v: unknown): string | null {
+  if (typeof v !== 'string') return null;
+  const s = v.trim().replace(/\s+/g, ' ');
+  return s.length >= 3 && s.length <= 40 && /[0-9០-៩]/.test(s) ? s : null;
+}
 
 /** Released record fields each correction type can change (drives event payloads). */
 export const CORRECTION_FIELDS: Record<CorrectionType, RecordField[]> = {
@@ -223,6 +239,7 @@ export const CORRECTION_FIELDS: Record<CorrectionType, RecordField[]> = {
   [CorrectionType.PARENT_DETAILS]: [RecordField.father, RecordField.mother],
   // Cancelling a duplicate record does not change released fields of the surviving one.
   [CorrectionType.DUPLICATE_REGISTRATION]: [],
+  [CorrectionType.NAME_CHANGE]: [RecordField.lastNameKh, RecordField.firstNameKh, RecordField.lastNameEn, RecordField.firstNameEn],
 };
 
 export enum EventType {
@@ -230,6 +247,8 @@ export enum EventType {
   RecordCorrected = 'record.corrected',
   /** CamDigiKey → the requesting institution only. */
   ConsentDecided = 'consent.decided',
+  /** CamDigiKey → the gateway (which refuses the token from then on) and the requesting institution. */
+  ConsentRevoked = 'consent.revoked',
   /** MOI → CamDigiKey: ask the parents to confirm a draft registration. */
   RegistrationAwaitingParent = 'registration.awaiting_parent',
   /** MOI → audit/exchange only: a correction was refused (court order required). */
@@ -252,6 +271,14 @@ export interface ConsentDecidedData {
   consentRequestId: string;
   requesterMember: string;
   status: 'APPROVED' | 'REJECTED';
+}
+
+/** The family withdrew a consent. `consentId` is the token's `jti`. */
+export interface ConsentRevokedData {
+  consentId: string;
+  consentRequestId: string;
+  requesterMember: string;
+  revokedAt: string;
 }
 
 export interface RegistrationAwaitingParentData {
@@ -285,13 +312,19 @@ export interface RecordCreatedData {
   notificationRef: string | null;
 }
 
+/** ADMINISTRATIVE: one of the 9 commune corrections. COURT_DECISION: a change only a court may order, with its decision number. */
+export type CorrectionLegalBasis = 'ADMINISTRATIVE' | 'COURT_DECISION';
+
+/**
+ * A notice, not the data: the version and the NAMES of the changed fields (filtered per holder by the gateway).
+ * A holder pulls the new values itself through CamDX (getRecordUpdate), and gets only the fields it holds.
+ */
 export interface RecordCorrectedData {
   version: number;
   correctionType: CorrectionType;
+  legalBasis: CorrectionLegalBasis;
   /** Changed record paths (top-level fields, or `father.x` once filtered for a holder). */
   changedFields: string[];
-  /** New values of the changed fields (filtered per subscriber by the gateway). */
-  record: Partial<RootRecordView>;
 }
 
 export type ConsentApproverRole = 'GUARDIAN' | 'SUBJECT';

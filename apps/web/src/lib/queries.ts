@@ -15,6 +15,8 @@ export const CORRECTION_TYPES = [
   'REGISTRATION_ADDRESS',
   'PARENT_DETAILS',
   'DUPLICATE_REGISTRATION',
+  // Court only: applied with the court decision number.
+  'NAME_CHANGE',
 ] as const;
 export type CorrectionType = (typeof CORRECTION_TYPES)[number];
 
@@ -29,4 +31,5 @@ export const CORRECTION_INPUTS: Record<CorrectionType, string[]> = {
   REGISTRATION_ADDRESS: ['provinceCode', 'districtCode', 'communeCode', 'residenceVillageCode'],
   PARENT_DETAILS: ['motherIdNumber', 'fatherIdNumber'],
   DUPLICATE_REGISTRATION: ['duplicateOf'],
+  NAME_CHANGE: ['lastNameKh', 'firstNameKh', 'lastNameEn', 'firstNameEn'],
 };

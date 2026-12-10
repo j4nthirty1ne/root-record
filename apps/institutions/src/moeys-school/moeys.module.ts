@@ -3,6 +3,7 @@ import { ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiProperty, ApiProper
 import {
   ConsentClaims,
   ConsentDecidedData,
+  ConsentRevokedData,
   ErrorCode,
   EventType,
   GatewayEvent,
@@ -27,7 +28,7 @@ import { GatewayEventDto } from '../common/event.dto';
 import { GatewayClient } from '../common/gateway-client';
 import { GatewayRequestGuard } from '../common/gateway-request.guard';
 import { pgAdapter } from '../common/prisma-adapter';
-import { applyCorrection } from '../common/record-sync';
+import { applyCorrection, pullCorrection } from '../common/record-sync';
 import { AccessRequest, Prisma, PrismaClient, Student } from './generated/prisma/client';
 import { IsKidc, KIDC_DESCRIPTION, KIDC_EXAMPLE } from '../common/is-kidc';
 
@@ -73,7 +74,7 @@ class AccessRequestDto {
   @ApiProperty() schoolId!: string;
   @ApiProperty() rootRecordId!: string;
   @ApiProperty({ type: String, nullable: true }) consentRequestId!: string | null;
-  @ApiProperty({ enum: ['REQUESTED', 'READY', 'REJECTED', 'FAILED', 'DONE'] }) status!: string;
+  @ApiProperty({ enum: ['REQUESTED', 'READY', 'REJECTED', 'REVOKED', 'FAILED', 'DONE'] }) status!: string;
   @ApiProperty({ type: PartialRecordDto, nullable: true }) preview!: PartialRecordDto | null;
   @ApiProperty({ type: [String] }) fieldsReceived!: string[];
   @ApiProperty({ type: String, nullable: true }) errorCode!: string | null;
@@ -170,6 +171,21 @@ export class MoeysService {
   }
 
   /** consent.decided → collect the token (once) → read the record through CamDX. */
+  /**
+   * The family withdrew its consent in CamDigiKey. Not enrolled yet: the pre-filled form is dropped and enrolment is
+   * no longer possible. Already enrolled: the student record stays (it was made under a valid consent); the gateway
+   * refuses the token from now on either way.
+   */
+  private async onConsentRevoked(d: ConsentRevokedData) {
+    const ar = await this.db.accessRequest.findUnique({ where: { consentRequestId: d.consentRequestId } });
+    if (!ar || !['REQUESTED', 'READY'].includes(ar.status)) return { ignored: true };
+    await this.db.accessRequest.update({
+      where: { id: ar.id },
+      data: { status: 'REVOKED', preview: Prisma.DbNull, errorCode: 'CONSENT_REVOKED', errorMessage: 'The family withdrew its consent in CamDigiKey' },
+    });
+    return { updated: true };
+  }
+
   private async onConsentDecided(d: ConsentDecidedData) {
     const ar = await this.db.accessRequest.findUnique({ where: { consentRequestId: d.consentRequestId } });
     if (!ar || ar.status !== 'REQUESTED') return { ignored: true };
@@ -281,9 +297,13 @@ export class MoeysService {
 
   async onEvent(ev: GatewayEventDto) {
     if (ev.eventType === EventType.ConsentDecided) return this.onConsentDecided(ev.data as unknown as ConsentDecidedData);
+    if (ev.eventType === EventType.ConsentRevoked) return this.onConsentRevoked(ev.data as unknown as ConsentRevokedData);
     if (ev.eventType !== EventType.RecordCorrected) return { ignored: true };
     const event = ev as unknown as GatewayEvent<RecordCorrectedData>;
     const students = await this.db.student.findMany({ where: { rootRecordId: ev.subjectRootRecordId } });
+    if (students.length === 0) return { updatedStudents: 0 };
+    // The notice names the fields only: pull the new values through CamDX.
+    const record = await pullCorrection(this.gateway, event);
     let updated = 0;
     for (const s of students) {
       const held: Record<string, unknown> = {
@@ -296,7 +316,7 @@ export class MoeysService {
         father: s.father,
         mother: s.mother,
       };
-      const { next, changes } = applyCorrection(held, event);
+      const { next, changes } = applyCorrection(held, event, record);
       const already = await this.db.studentChangeLog.count({ where: { studentId: s.id, sourceEventId: ev.eventId } });
       if (changes.length === 0 || already > 0) continue;
       await this.db.$transaction([

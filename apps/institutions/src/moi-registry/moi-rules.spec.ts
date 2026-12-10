@@ -235,12 +235,36 @@ describe('corrections', () => {
       ok: true,
       type: CorrectionType.NAME_LATIN_SPELLING,
       changes: { firstNameEn: 'CHANMONY' },
+      byCourt: false,
     });
   });
 
   it('scenario F: a different name needs a court order', () => {
     expect(assessCorrection('NAME_LATIN_SPELLING', current, { lastNameEn: 'SAO', firstNameEn: 'VICHEKA' })).toMatchObject({ ok: false, error: 'COURT_ORDER_REQUIRED' });
     expect(assessCorrection('NAME_CHANGE', current, {})).toMatchObject({ ok: false, error: 'COURT_ORDER_REQUIRED' });
+  });
+
+  it('a court decision number unlocks a change only a court may order, and is required for it', () => {
+    const name = { lastNameKh: 'សៅ', firstNameKh: 'វិច្ឆិកា', lastNameEn: 'sao', firstNameEn: 'vicheka' };
+    // Not a number: still refused.
+    for (const courtDecisionNo of [undefined, null, '', '   ', 'abc', 'no number here']) {
+      expect(assessCorrection('NAME_CHANGE', current, name, { courtDecisionNo })).toMatchObject({ ok: false, error: 'COURT_ORDER_REQUIRED' });
+      expect(assessCorrection('NAME_LATIN_SPELLING', current, { lastNameEn: 'SAO', firstNameEn: 'VICHEKA' }, { courtDecisionNo })).toMatchObject({ error: 'COURT_ORDER_REQUIRED' });
+    }
+    // With the number (Khmer or Latin digits): applied as ordered by the court.
+    expect(assessCorrection('NAME_CHANGE', current, name, { courtDecisionNo: '១២៣/២០២៦' })).toEqual({
+      ok: true,
+      type: CorrectionType.NAME_CHANGE,
+      changes: { lastNameKh: 'សៅ', firstNameKh: 'វិច្ឆិកា', lastNameEn: 'SAO', firstNameEn: 'VICHEKA' },
+      byCourt: true,
+    });
+    expect(assessCorrection('DATE_OF_BIRTH', current, { dob: '2011-08-17' }, { courtDecisionNo: '45/2026' })).toMatchObject({ ok: true, byCourt: true });
+    expect(assessCorrection('PARENT_DETAILS', current, { fatherIdNumber: '100000010' }, { courtDecisionNo: '45/2026' })).toMatchObject({ ok: true, byCourt: true });
+    // A clerical fix stays administrative even when a number is entered.
+    expect(assessCorrection('NAME_LATIN_SPELLING', current, { firstNameEn: 'chanmony' }, { courtDecisionNo: '45/2026' })).toMatchObject({ ok: true, byCourt: false });
+    // A court decision does not make an unknown type valid, nor an identical name a change.
+    expect(assessCorrection('NEW_NAME', current, name, { courtDecisionNo: '45/2026' })).toMatchObject({ error: 'VALIDATION_FAILED' });
+    expect(assessCorrection('NAME_CHANGE', current, { lastNameEn: 'tep' }, { courtDecisionNo: '45/2026' })).toMatchObject({ error: 'VALIDATION_FAILED' });
   });
 
   it('Khmer spelling: one-character fix is administrative', () => {

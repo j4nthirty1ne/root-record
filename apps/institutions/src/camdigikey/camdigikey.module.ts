@@ -62,7 +62,7 @@ class ConsentRequestDto {
   @ApiProperty() purpose!: string;
   @ApiProperty({ type: [String] }) fields!: string[];
   @ApiProperty() subjectRootRecordId!: string;
-  @ApiProperty({ enum: ['PENDING', 'APPROVED', 'REJECTED'] }) status!: string;
+  @ApiProperty({ enum: ['PENDING', 'APPROVED', 'REJECTED', 'REVOKED'], description: 'REVOKED: approved, then withdrawn by the family' }) status!: string;
   @ApiProperty({ type: String, nullable: true }) approverRole!: string | null;
   @ApiProperty({ type: String, nullable: true, enum: ['GUARDIAN', 'SUBJECT'] }) approverRule!: string | null;
   @ApiProperty({ type: String, nullable: true }) decidedAt!: string | null;
@@ -84,6 +84,7 @@ class SubjectDto {
 class InboxConsentDto extends ConsentRequestDto {
   @ApiProperty({ type: SubjectDto }) subject!: SubjectDto;
   @ApiProperty() canApprove!: boolean;
+  @ApiProperty({ description: 'An approved consent this user may withdraw (who approved it, or who decides for the person now)' }) canRevoke!: boolean;
   @ApiProperty({ type: String, nullable: true, enum: ['ONLY_SUBJECT', 'NOT_A_GUARDIAN'] }) blockedReason!: string | null;
   @ApiProperty() validForMinutes!: number;
 }
@@ -307,6 +308,18 @@ export class CamdigikeyController {
   @ApiOkResponse({ type: ConsentRequestDto })
   reject(@Param('id') id: string, @Headers('authorization') auth?: string) {
     return this.cdk.reject(id, auth);
+  }
+
+  @Post('consent-requests/:id/revoke')
+  @ApiTags(TAG_CONSENT)
+  @HttpCode(200)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: EXT + 'Withdraw an approved consent. CamDX refuses its token from then on (consent.revoked), even before it expires; the requester is told',
+  })
+  @ApiOkResponse({ type: ConsentRequestDto })
+  revoke(@Param('id') id: string, @Headers('authorization') auth?: string) {
+    return this.cdk.revoke(id, auth);
   }
 
   @Get('consents')

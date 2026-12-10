@@ -1038,13 +1038,18 @@
           },
           "filterResponse": {
             "type": "boolean"
+          },
+          "holderOnly": {
+            "type": "boolean",
+            "description": "No consent token: only members that already hold the record, only the fields they hold"
           }
         },
         "required": [
           "route",
           "description",
           "returnsPersonalData",
-          "filterResponse"
+          "filterResponse",
+          "holderOnly"
         ]
       },
       "AclEntryDto": {
@@ -1065,13 +1070,21 @@
           "minSubjectAge": {
             "type": "number",
             "nullable": true
+          },
+          "purposes": {
+            "description": "Purposes a consent token must name to be used on this service",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [
           "client",
           "service",
           "allowedFields",
-          "minSubjectAge"
+          "minSubjectAge",
+          "purposes"
         ]
       },
       "SubscriptionEntryDto": {
@@ -1556,6 +1569,7 @@
               "record.created",
               "record.corrected",
               "consent.decided",
+              "consent.revoked",
               "registration.awaiting_parent",
               "correction.rejected",
               "national_id.issued"

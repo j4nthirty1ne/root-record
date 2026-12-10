@@ -308,6 +308,53 @@
         ]
       }
     },
+    "/moi/records/{rootRecordId}/update": {
+      "get": {
+        "description": "No consent token: the gateway lets only a member that already holds this record call it, and releases only the fields it holds.",
+        "operationId": "Records_update",
+        "parameters": [
+          {
+            "name": "rootRecordId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "since",
+            "required": false,
+            "in": "query",
+            "description": "The version the holder has: fields changed in later versions are returned",
+            "schema": {
+              "default": 0,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "kidc + only the fields changed since `since` (filtered again by the gateway)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RootRecordDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
+        "summary": "[gateway only] getRecordUpdate: after a record.corrected notice, a holder pulls the current values of the fields changed since a version",
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
     "/moi/records/{rootRecordId}/guardians": {
       "get": {
         "operationId": "Records_guardians",
@@ -419,7 +466,7 @@
             }
           }
         },
-        "summary": "[clerk] Apply one of the 9 administrative corrections; pushes record.corrected to holders",
+        "summary": "[clerk] Apply one of the 9 administrative corrections, or a court-ordered change with its court decision number; tells holders (field names only)",
         "tags": [
           "moi-registry"
         ]
@@ -1227,7 +1274,7 @@
         "properties": {
           "type": {
             "type": "string",
-            "description": "One of: NAME_KH_SPELLING, NAME_LATIN_SPELLING, GENDER, DATE_OF_BIRTH, LUNAR_DATE_OF_BIRTH, PLACE_OF_BIRTH, REGISTRATION_ADDRESS, PARENT_DETAILS, DUPLICATE_REGISTRATION. Anything else → COURT_ORDER_REQUIRED.",
+            "description": "One of the 9 administrative types: NAME_KH_SPELLING, NAME_LATIN_SPELLING, GENDER, DATE_OF_BIRTH, LUNAR_DATE_OF_BIRTH, PLACE_OF_BIRTH, REGISTRATION_ADDRESS, PARENT_DETAILS, DUPLICATE_REGISTRATION; or, with courtDecisionNo, a court-only type: NAME_CHANGE. Anything else, or a change beyond a type's limits without courtDecisionNo → COURT_ORDER_REQUIRED.",
             "example": "NAME_LATIN_SPELLING"
           },
           "changes": {
@@ -1239,6 +1286,12 @@
             "example": {
               "firstNameEn": "CHANMONY"
             }
+          },
+          "courtDecisionNo": {
+            "type": "string",
+            "example": "១២៣/២០២៦",
+            "maxLength": 60,
+            "description": "Number of the court decision that orders this change. Needed for a change beyond what a commune may correct (a new name, a date of birth moved by more than 31 days, another parent): without it that change is refused with COURT_ORDER_REQUIRED. 3–40 characters with at least one digit."
           },
           "reason": {
             "type": "string",
@@ -1276,6 +1329,19 @@
               "type": "string"
             }
           },
+          "legalBasis": {
+            "type": "string",
+            "enum": [
+              "ADMINISTRATIVE",
+              "COURT_DECISION"
+            ],
+            "description": "COURT_DECISION: a change only a court may order, applied with its decision number"
+          },
+          "courtDecisionNo": {
+            "type": "string",
+            "nullable": true,
+            "example": "១២៣/២០២៦"
+          },
           "before": {
             "type": "object",
             "additionalProperties": true
@@ -1306,6 +1372,8 @@
           "version",
           "correctionType",
           "changedFields",
+          "legalBasis",
+          "courtDecisionNo",
           "before",
           "after",
           "internalChanges",
@@ -2141,6 +2209,11 @@
           "requestedBy": {
             "type": "string"
           },
+          "courtDecisionNo": {
+            "type": "string",
+            "nullable": true,
+            "description": "The court decision that ordered this change, if any"
+          },
           "eventId": {
             "type": "string",
             "nullable": true
@@ -2158,6 +2231,7 @@
           "after",
           "reason",
           "requestedBy",
+          "courtDecisionNo",
           "eventId",
           "createdAt"
         ]

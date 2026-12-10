@@ -1,7 +1,8 @@
 import { Body, Controller, Get, HttpCode, Param, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiPropertyOptional, ApiQuery, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { AREA_LEVELS, AREA_TYPES, ErrorCode } from '@rr/shared';
-import { IsOptional, IsString, Matches } from 'class-validator';
+import { Type } from 'class-transformer';
+import { IsInt, IsOptional, IsString, Matches, Min } from 'class-validator';
 import { apiError } from '../common/api-error';
 import { NationalIdCardDto, RootRecordDto } from '../common/api-docs';
 import { GatewayRequest, GatewayRequestGuard } from '../common/gateway-request.guard';
@@ -104,6 +105,15 @@ export class RegistrationsController {
   }
 }
 
+class UpdateQuery {
+  @ApiPropertyOptional({ default: 0, description: 'The version the holder has: fields changed in later versions are returned' })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  since?: number;
+}
+
 @ApiTags('moi-registry')
 @Controller('moi/records')
 export class RecordsController {
@@ -116,6 +126,18 @@ export class RecordsController {
   @ApiOkResponse({ type: RootRecordDto })
   get(@Param('rootRecordId') id: string) {
     return this.moi.getRecord(id);
+  }
+
+  @Get(':rootRecordId/update')
+  @UseGuards(GatewayRequestGuard)
+  @ApiSecurity('gateway-signature')
+  @ApiOperation({
+    summary: '[gateway only] getRecordUpdate: after a record.corrected notice, a holder pulls the current values of the fields changed since a version',
+    description: 'No consent token: the gateway lets only a member that already holds this record call it, and releases only the fields it holds.',
+  })
+  @ApiOkResponse({ type: RootRecordDto, description: 'kidc + only the fields changed since `since` (filtered again by the gateway)' })
+  update(@Param('rootRecordId') id: string, @Query() q: UpdateQuery) {
+    return this.moi.recordUpdate(id, q.since ?? 0);
   }
 
   @Get(':rootRecordId/guardians')
@@ -144,7 +166,9 @@ export class RecordsController {
   }
 
   @Post(':rootRecordId/corrections')
-  @ApiOperation({ summary: '[clerk] Apply one of the 9 administrative corrections; pushes record.corrected to holders' })
+  @ApiOperation({
+    summary: '[clerk] Apply one of the 9 administrative corrections, or a court-ordered change with its court decision number; tells holders (field names only)',
+  })
   @ApiCreatedResponse({ type: CorrectionResultDto })
   correct(@Param('rootRecordId') id: string, @Body() dto: CorrectionDto) {
     return this.moi.correct(id, dto, false);

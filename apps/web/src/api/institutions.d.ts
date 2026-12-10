@@ -226,6 +226,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/moi/records/{rootRecordId}/update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * [gateway only] getRecordUpdate: after a record.corrected notice, a holder pulls the current values of the fields changed since a version
+         * @description No consent token: the gateway lets only a member that already holds this record call it, and releases only the fields it holds.
+         */
+        get: operations["Records_update"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/moi/records/{rootRecordId}/guardians": {
         parameters: {
             query?: never;
@@ -273,7 +293,7 @@ export interface paths {
         /** [clerk] Full correction history (before/after per version) */
         get: operations["Records_history"];
         put?: never;
-        /** [clerk] Apply one of the 9 administrative corrections; pushes record.corrected to holders */
+        /** [clerk] Apply one of the 9 administrative corrections, or a court-ordered change with its court decision number; tells holders (field names only) */
         post: operations["Records_correct"];
         delete?: never;
         options?: never;
@@ -682,6 +702,23 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["Camdigikey_reject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/camdigikey/consent-requests/{id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** [Root Record extension, not part of the real CamDigiKey API] Withdraw an approved consent. CamDX refuses its token from then on (consent.revoked), even before it expires; the requester is told */
+        post: operations["Camdigikey_revoke"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1249,7 +1286,7 @@ export interface components {
         GatewayEventDto: {
             eventId: string;
             /** @enum {string} */
-            eventType: "record.created" | "record.corrected" | "consent.decided" | "registration.awaiting_parent" | "correction.rejected" | "national_id.issued";
+            eventType: "record.created" | "record.corrected" | "consent.decided" | "consent.revoked" | "registration.awaiting_parent" | "correction.rejected" | "national_id.issued";
             publisher: string;
             subjectRootRecordId: string;
             occurredAt: string;
@@ -1590,7 +1627,7 @@ export interface components {
         };
         CorrectionDto: {
             /**
-             * @description One of: NAME_KH_SPELLING, NAME_LATIN_SPELLING, GENDER, DATE_OF_BIRTH, LUNAR_DATE_OF_BIRTH, PLACE_OF_BIRTH, REGISTRATION_ADDRESS, PARENT_DETAILS, DUPLICATE_REGISTRATION. Anything else → COURT_ORDER_REQUIRED.
+             * @description One of the 9 administrative types: NAME_KH_SPELLING, NAME_LATIN_SPELLING, GENDER, DATE_OF_BIRTH, LUNAR_DATE_OF_BIRTH, PLACE_OF_BIRTH, REGISTRATION_ADDRESS, PARENT_DETAILS, DUPLICATE_REGISTRATION; or, with courtDecisionNo, a court-only type: NAME_CHANGE. Anything else, or a change beyond a type's limits without courtDecisionNo → COURT_ORDER_REQUIRED.
              * @example NAME_LATIN_SPELLING
              */
             type: string;
@@ -1602,6 +1639,11 @@ export interface components {
             changes?: {
                 [key: string]: string | null;
             };
+            /**
+             * @description Number of the court decision that orders this change. Needed for a change beyond what a commune may correct (a new name, a date of birth moved by more than 31 days, another parent): without it that change is refused with COURT_ORDER_REQUIRED. 3–40 characters with at least one digit.
+             * @example ១២៣/២០២៦
+             */
+            courtDecisionNo?: string;
             /** @example Spelling error on the original certificate */
             reason: string;
             /** @example CLERK-120202-01 */
@@ -1613,6 +1655,13 @@ export interface components {
             version: number;
             correctionType: string;
             changedFields: string[];
+            /**
+             * @description COURT_DECISION: a change only a court may order, applied with its decision number
+             * @enum {string}
+             */
+            legalBasis: "ADMINISTRATIVE" | "COURT_DECISION";
+            /** @example ១២៣/២០២៦ */
+            courtDecisionNo: string | null;
             before: {
                 [key: string]: unknown;
             };
@@ -1639,6 +1688,8 @@ export interface components {
             };
             reason: string;
             requestedBy: string;
+            /** @description The court decision that ordered this change, if any */
+            courtDecisionNo: string | null;
             eventId: string | null;
             createdAt: string;
         };
@@ -1853,8 +1904,11 @@ export interface components {
             purpose: string;
             fields: string[];
             subjectRootRecordId: string;
-            /** @enum {string} */
-            status: "PENDING" | "APPROVED" | "REJECTED";
+            /**
+             * @description REVOKED: approved, then withdrawn by the family
+             * @enum {string}
+             */
+            status: "PENDING" | "APPROVED" | "REJECTED" | "REVOKED";
             approverRole: string | null;
             /** @enum {string|null} */
             approverRule: "GUARDIAN" | "SUBJECT" | null;
@@ -1862,6 +1916,8 @@ export interface components {
             createdAt: string;
             subject: components["schemas"]["SubjectDto"];
             canApprove: boolean;
+            /** @description An approved consent this user may withdraw (who approved it, or who decides for the person now) */
+            canRevoke: boolean;
             /** @enum {string|null} */
             blockedReason: "ONLY_SUBJECT" | "NOT_A_GUARDIAN" | null;
             validForMinutes: number;
@@ -2034,8 +2090,11 @@ export interface components {
             purpose: string;
             fields: string[];
             subjectRootRecordId: string;
-            /** @enum {string} */
-            status: "PENDING" | "APPROVED" | "REJECTED";
+            /**
+             * @description REVOKED: approved, then withdrawn by the family
+             * @enum {string}
+             */
+            status: "PENDING" | "APPROVED" | "REJECTED" | "REVOKED";
             approverRole: string | null;
             /** @enum {string|null} */
             approverRule: "GUARDIAN" | "SUBJECT" | null;
@@ -2062,8 +2121,11 @@ export interface components {
             purpose: string;
             fields: string[];
             subjectRootRecordId: string;
-            /** @enum {string} */
-            status: "PENDING" | "APPROVED" | "REJECTED";
+            /**
+             * @description REVOKED: approved, then withdrawn by the family
+             * @enum {string}
+             */
+            status: "PENDING" | "APPROVED" | "REJECTED" | "REVOKED";
             approverRole: string | null;
             /** @enum {string|null} */
             approverRule: "GUARDIAN" | "SUBJECT" | null;
@@ -2166,7 +2228,7 @@ export interface components {
             rootRecordId: string;
             consentRequestId: string | null;
             /** @enum {string} */
-            status: "REQUESTED" | "READY" | "REJECTED" | "FAILED" | "DONE";
+            status: "REQUESTED" | "READY" | "REJECTED" | "REVOKED" | "FAILED" | "DONE";
             preview: components["schemas"]["PartialRecordDto"] | null;
             fieldsReceived: string[];
             errorCode: string | null;
@@ -2263,7 +2325,7 @@ export interface components {
             rootRecordId: string;
             consentRequestId: string | null;
             /** @enum {string} */
-            status: "REQUESTED" | "DONE" | "REJECTED" | "REJECTED_TOO_YOUNG" | "FAILED";
+            status: "REQUESTED" | "DONE" | "REJECTED" | "REJECTED_TOO_YOUNG" | "REVOKED" | "FAILED";
             fieldsReceived: string[];
             errorCode: string | null;
             errorMessage: string | null;
@@ -2731,6 +2793,31 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RootRecordDto"];
+                };
+            };
+        };
+    };
+    Records_update: {
+        parameters: {
+            query?: {
+                /** @description The version the holder has: fields changed in later versions are returned */
+                since?: number;
+            };
+            header?: never;
+            path: {
+                rootRecordId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description kidc + only the fields changed since `since` (filtered again by the gateway) */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -3329,6 +3416,29 @@ export interface operations {
         };
     };
     Camdigikey_reject: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsentRequestDto"];
+                };
+            };
+        };
+    };
+    Camdigikey_revoke: {
         parameters: {
             query?: never;
             header: {

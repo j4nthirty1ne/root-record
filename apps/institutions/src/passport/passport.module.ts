@@ -18,7 +18,7 @@ import { GatewayEventDto } from '../common/event.dto';
 import { GatewayClient } from '../common/gateway-client';
 import { GatewayRequestGuard } from '../common/gateway-request.guard';
 import { pgAdapter } from '../common/prisma-adapter';
-import { FieldChange, applyCorrection } from '../common/record-sync';
+import { FieldChange, applyCorrection, pullCorrection } from '../common/record-sync';
 import { Prisma, PrismaClient } from './generated/prisma/client';
 import { IsKidc, KIDC_DESCRIPTION, KIDC_EXAMPLE } from '../common/is-kidc';
 
@@ -80,10 +80,14 @@ export class PassportService {
     if (ev.eventType !== EventType.RecordCorrected) return { ignored: true };
     const event = ev as unknown as GatewayEvent<RecordCorrectedData>;
     const apps = await this.db.passportApplication.findMany({ where: { rootRecordId: ev.subjectRootRecordId } });
-    for (const a of apps) {
+    const pending = apps.filter((a) => !((a.changeLog as unknown as FieldChange[]) ?? []).some((c) => c.sourceEventId === ev.eventId));
+    if (pending.length === 0) return { ok: true };
+    // The notice names the fields only: pull the new values through CamDX.
+    const record = await pullCorrection(this.gateway, event);
+    for (const a of pending) {
       const log = (a.changeLog as unknown as FieldChange[]) ?? [];
       if (log.some((c) => c.sourceEventId === ev.eventId)) continue;
-      const { next, changes } = applyCorrection(a.prefilled as Record<string, unknown>, event);
+      const { next, changes } = applyCorrection(a.prefilled as Record<string, unknown>, event, record);
       if (changes.length === 0) continue;
       await this.db.passportApplication.update({
         where: { id: a.id },

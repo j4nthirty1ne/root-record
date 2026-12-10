@@ -5,6 +5,7 @@
 import { PrismaPg } from '@prisma/adapter-pg';
 import {
   CAMDIGIKEY_KYC,
+  CONSENT_PURPOSE,
   EventType,
   KYC_ENDPOINTS,
   MEMBER_NAMES,
@@ -67,6 +68,7 @@ async function main(): Promise<void> {
           prisma.auditLog.deleteMany(),
           prisma.exchangeFeed.deleteMany(),
           prisma.subjectHolder.deleteMany(),
+          prisma.revokedConsent.deleteMany(),
         ]
       : []),
     prisma.aclRule.deleteMany(),
@@ -109,6 +111,20 @@ async function main(): Promise<void> {
       returnsPersonalData: true,
       filterResponse: true,
       subjectInPath: true,
+    },
+  });
+  // A holder pulls the values after a record.corrected notice (names only): no consent token, holders only, fields held.
+  const getRecordUpdate = await prisma.service.create({
+    data: {
+      subsystemId: moi,
+      code: ServiceCode.getRecordUpdate,
+      method: 'GET',
+      upstreamPath: '/moi/records/{path}/update',
+      description: 'A holder pulls the corrected values (?since=<version>) after a record.corrected notice — holders only, only the fields they hold',
+      returnsPersonalData: true,
+      filterResponse: true,
+      subjectInPath: true,
+      holderOnly: true,
     },
   });
   const getGuardians = await prisma.service.create({
@@ -182,7 +198,9 @@ async function main(): Promise<void> {
     { member: MemberCode.CAMDIGIKEY, serviceId: familyBookGet.id, fields: [] as string[] },
     ...requesters.map((member) => ({ member, serviceId: createConsentRequest.id, fields: [] as string[] })),
     ...requesters.map((member) => ({ member, serviceId: getConsentToken.id, fields: [] as string[] })),
-    ...(Object.entries(RECORD_ACL) as [MemberCode, string[]][]).map(([member, fields]) => ({ member, serviceId: getRecord.id, fields })),
+    ...(Object.entries(RECORD_ACL) as [MemberCode, string[]][]).map(([member, fields]) => ({ member, serviceId: getRecord.id, fields, purposes: [CONSENT_PURPOSE[member]!] })),
+    // Pulling corrections: never more than getRecord allows (the gateway narrows it further to the fields held).
+    ...(Object.entries(RECORD_ACL) as [MemberCode, string[]][]).map(([member, fields]) => ({ member, serviceId: getRecordUpdate.id, fields })),
     ...KYC_CLIENTS.flatMap((member) => kyc.map((k) => ({ member, serviceId: k.id, fields: [] as string[] }))),
   ];
   for (const a of acl) {
@@ -193,6 +211,7 @@ async function main(): Promise<void> {
         serviceId: a.serviceId,
         allowedFields: a.fields,
         minSubjectAge: a.serviceId === getRecord.id ? (MIN_SUBJECT_AGE[a.member] ?? null) : null,
+        purposes: 'purposes' in a ? a.purposes : [],
       },
     });
   }
@@ -207,6 +226,9 @@ async function main(): Promise<void> {
     [EventType.ConsentDecided, MemberCode.MOEYS, '/moeys/events'],
     [EventType.ConsentDecided, MemberCode.GDI, '/gdi/events'],
     [EventType.ConsentDecided, MemberCode.PASSPORT, '/passport/events'],
+    [EventType.ConsentRevoked, MemberCode.MOEYS, '/moeys/events'],
+    [EventType.ConsentRevoked, MemberCode.GDI, '/gdi/events'],
+    [EventType.ConsentRevoked, MemberCode.PASSPORT, '/passport/events'],
   ];
   for (const [eventType, memberCode, path] of subs) {
     await prisma.subscription.create({ data: { eventType, memberCode, endpoint: `${INST}${path}` } });

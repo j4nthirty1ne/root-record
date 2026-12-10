@@ -1,6 +1,6 @@
 import { Body, Controller, Headers, HttpCode, Post, Res } from '@nestjs/common';
 import { ApiHeader, ApiOperation, ApiProperty, ApiTags } from '@nestjs/swagger';
-import { ErrorCode, EventType, H, MemberCode } from '@rr/shared';
+import { ConsentRevokedData, ErrorCode, EventType, H, MemberCode } from '@rr/shared';
 import type { Response } from 'express';
 import { IsEnum, IsObject, IsOptional } from 'class-validator';
 import { randomUUID } from 'node:crypto';
@@ -35,6 +35,7 @@ const PUBLISHERS: Record<EventType, string[]> = {
   [EventType.CorrectionRejected]: [MemberCode.MOI],
   [EventType.NationalIdIssued]: [MemberCode.MOI],
   [EventType.ConsentDecided]: [MemberCode.CAMDIGIKEY],
+  [EventType.ConsentRevoked]: [MemberCode.CAMDIGIKEY],
 };
 
 @ApiTags('events')
@@ -66,6 +67,7 @@ export class EventsController {
       if (!PUBLISHERS[dto.eventType].includes(auth.member)) {
         throw new GatewayError(403, ErrorCode.ACCESS_DENIED, `${auth.member} may not publish ${dto.eventType}`);
       }
+      if (dto.eventType === EventType.ConsentRevoked) await this.revoke(dto.data, dto.subjectRootRecordId ?? null);
       const event = await this.prisma.outboxEvent.create({
         data: {
           eventType: dto.eventType,
@@ -108,5 +110,22 @@ export class EventsController {
       });
     }
     res.status(out.status).set(out.headers).send(out.body);
+  }
+
+  /**
+   * consent.revoked: from this moment the gateway refuses the token (before CamDigiKey's revoke call returns), and
+   * the outbox tells the requesting institution.
+   */
+  private async revoke(data: Record<string, unknown>, subject: string | null): Promise<void> {
+    const d = data as Partial<ConsentRevokedData>;
+    if (typeof d.consentId !== 'string' || typeof d.consentRequestId !== 'string' || typeof d.requesterMember !== 'string') {
+      throw new GatewayError(400, ErrorCode.VALIDATION_FAILED, 'consent.revoked needs consentId, consentRequestId and requesterMember', 'BAD_REQUEST');
+    }
+    const revokedAt = typeof d.revokedAt === 'string' && !Number.isNaN(Date.parse(d.revokedAt)) ? new Date(d.revokedAt) : new Date();
+    await this.prisma.revokedConsent.upsert({
+      where: { consentId: d.consentId },
+      create: { consentId: d.consentId, consentRequestId: d.consentRequestId, requesterMember: d.requesterMember, subjectRootRecordId: subject, revokedAt },
+      update: {},
+    });
   }
 }

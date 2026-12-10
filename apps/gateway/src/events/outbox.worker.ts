@@ -8,11 +8,11 @@ import {
   RecordCorrectedData,
   canonicalRequest,
   intersectPaths,
-  pickPaths,
   signEd25519,
 } from '@rr/shared';
 import { randomUUID } from 'node:crypto';
 import { AuditService } from '../audit/audit.service';
+import { bodyFieldPaths } from '../audit/hash-chain';
 import { gatewayConfig } from '../config';
 import { PrismaService } from '../prisma.service';
 
@@ -61,8 +61,8 @@ export class OutboxWorker implements OnApplicationBootstrap, OnModuleDestroy {
       const subs = await this.prisma.subscription.findMany({ where: { eventType: ev.eventType } });
       for (const sub of subs) {
         let fields: string[] = [];
-        if (ev.eventType === EventType.ConsentDecided) {
-          // A consent decision goes only to the institution that asked for it.
+        if (ev.eventType === EventType.ConsentDecided || ev.eventType === EventType.ConsentRevoked) {
+          // A consent decision or withdrawal goes only to the institution that asked for it.
           if ((ev.payload as unknown as ConsentDecidedData).requesterMember !== sub.memberCode) continue;
         }
         if (ev.eventType === EventType.RecordCorrected) {
@@ -97,13 +97,15 @@ export class OutboxWorker implements OnApplicationBootstrap, OnModuleDestroy {
       const ev = d.outboxEvent;
       let data: unknown = ev.payload;
       if (ev.eventType === EventType.RecordCorrected) {
+        // A notice with field NAMES only (those this holder holds). The holder pulls the values via getRecordUpdate.
         const p = ev.payload as unknown as RecordCorrectedData;
-        data = {
+        const notice: RecordCorrectedData = {
           version: p.version,
           correctionType: p.correctionType,
+          legalBasis: p.legalBasis ?? 'ADMINISTRATIVE',
           changedFields: d.fieldsDelivered,
-          record: pickPaths(p.record as unknown as Record<string, unknown>, d.fieldsDelivered),
         };
+        data = notice;
       }
       const message: GatewayEvent = {
         eventId: ev.id,
@@ -126,7 +128,9 @@ export class OutboxWorker implements OnApplicationBootstrap, OnModuleDestroy {
         client: d.subscription.memberCode,
         service: `EVENT ${ev.eventType} (delivery)`,
         subjectRootRecordId: ev.subjectRootRecordId,
-        fieldsReturned: d.fieldsDelivered,
+        // No record values travel with an event: a correction notice names the changed fields, the holder pulls them.
+        fieldsReturned: [] as string[],
+        fieldsSent: bodyFieldPaths(message),
         purpose: ev.eventType === EventType.RecordCorrected ? 'RECORD_SYNC' : null,
         kind: 'EVENT_DELIVERY' as const,
         providerMember: d.subscription.memberCode,

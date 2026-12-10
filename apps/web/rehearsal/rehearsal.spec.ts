@@ -57,6 +57,8 @@ const PLAN_ALL: Plan[] = [
   { scenario: 'C', step: 'C3', expect: [] },
   { scenario: 'C', step: 'C4', expect: [{ pane: 'L', text: 'Filled from the root record via CamDX' }, { pane: 'L', text: 'HENG DALIN' }, { exchange: /getRecord/ }] },
   { scenario: 'C', step: 'C5', expect: [{ pane: 'L', text: /Enrolled|HENG DALIN/ }] },
+  // The mother withdraws her consent on the phone: CamDX keeps the withdrawal (consent.revoked) and refuses the token from then on.
+  { scenario: 'C', step: 'C6', expect: [{ pane: 'R', text: 'withdrawn' }, { exchange: /consent\.revoked/ }] },
   { scenario: 'D', step: 'D1', expect: [] },
   // No ID card yet → no CamDigiKey account: the father's phone can approve, and says why.
   { scenario: 'D', step: 'D2', expect: [{ pane: 'R', text: /PICH MAKARA is 15 but has no ID card yet/ }, { exchange: /createConsentRequest/ }] },
@@ -67,9 +69,16 @@ const PLAN_ALL: Plan[] = [
   { scenario: 'D', step: 'D6', expect: [{ pane: 'R', text: /Only .*PICH MAKARA.* can approve now/ }] },
   { scenario: 'D', step: 'D7', expect: [{ pane: 'L', text: 'under 15' }, { exchange: /SUBJECT_TOO_YOUNG/ }] },
   { scenario: 'E', step: 'E1', expect: [{ pane: 'L', text: 'TEP CHANMONEY' }, { pane: 'R', text: 'TEP CHANMONEY' }] },
-  { scenario: 'E', step: 'E2', expect: [{ pane: 'R', text: 'Updated from root record' }, { pane: 'R', text: 'TEP CHANMONY' }, { exchange: /record\.corrected · delivery/ }] },
+  // The notice names the field only; the school and the ID office pull the value (getRecordUpdate, holders only).
+  {
+    scenario: 'E',
+    step: 'E2',
+    expect: [{ pane: 'R', text: 'Updated from root record' }, { pane: 'R', text: 'TEP CHANMONY' }, { exchange: /record\.corrected · delivery/ }, { exchange: /getRecordUpdate/ }],
+  },
   { scenario: 'E', step: 'E3', expect: [{ pane: 'L', text: 'TEP CHANMONY' }] },
   { scenario: 'F', step: 'F1', expect: [{ pane: 'L', text: 'Court order required' }, { exchange: /COURT_ORDER_REQUIRED/ }] },
+  // With the court decision number the change applies, and the holders pull it like any correction.
+  { scenario: 'F', step: 'F2', expect: [{ pane: 'L', text: /Ordered by court decision/ }, { pane: 'R', text: 'SAO VICHEKA' }, { exchange: /getRecordUpdate/ }] },
 ];
 
 const frame = (page: Page, pane: 'L' | 'R'): FrameLocator => page.frameLocator('iframe').nth(pane === 'L' ? 0 : 1);
@@ -157,7 +166,7 @@ test('rehearse the full demo through /presenter', async ({ page, context, reques
     if (stepMs > 6000) findings.push(`SLOW ${p.step}: step took ${stepMs}ms`);
     note(`${p.step} [${status}] ${stepMs}ms · exchange +${newRows} rows · "${message.trim()}"\n    ${checks.join('\n    ')}`);
     await page.screenshot({ path: path.join(OUT, `${p.step}-presenter.png`) });
-    if (['A1', 'A5', 'C1', 'D4', 'D5', 'D7', 'E2', 'F1'].includes(p.step)) await exchange.screenshot({ path: path.join(OUT, `${p.step}-exchange.png`) });
+    if (['A1', 'A5', 'C1', 'C6', 'D4', 'D5', 'D7', 'E2', 'F1', 'F2'].includes(p.step)) await exchange.screenshot({ path: path.join(OUT, `${p.step}-exchange.png`) });
   }
 
   // Exchange drill-down: signed headers + stripped fields on a minimised read.

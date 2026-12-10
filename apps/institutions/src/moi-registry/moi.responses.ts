@@ -128,6 +128,9 @@ export class CorrectionResultDto {
   @ApiProperty() version!: number;
   @ApiProperty() correctionType!: string;
   @ApiProperty({ type: [String] }) changedFields!: string[];
+  @ApiProperty({ enum: ['ADMINISTRATIVE', 'COURT_DECISION'], description: 'COURT_DECISION: a change only a court may order, applied with its decision number' })
+  legalBasis!: 'ADMINISTRATIVE' | 'COURT_DECISION';
+  @ApiProperty({ type: String, nullable: true, example: '១២៣/២០២៦' }) courtDecisionNo!: string | null;
   @ApiProperty(OBJ) before!: Record<string, unknown>;
   @ApiProperty(OBJ) after!: Record<string, unknown>;
   @ApiProperty({ ...OBJ, description: 'field → [before, after] including internal (non-released) fields' }) internalChanges!: Record<string, unknown>;
@@ -144,6 +147,7 @@ export class RevisionDto {
   @ApiProperty(OBJ) after!: Record<string, unknown>;
   @ApiProperty() reason!: string;
   @ApiProperty() requestedBy!: string;
+  @ApiProperty({ type: String, nullable: true, description: 'The court decision that ordered this change, if any' }) courtDecisionNo!: string | null;
   @ApiProperty({ type: String, nullable: true }) eventId!: string | null;
   @ApiProperty() createdAt!: string;
 }

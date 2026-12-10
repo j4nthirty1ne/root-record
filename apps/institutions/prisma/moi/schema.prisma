@@ -176,6 +176,8 @@ model RecordRevision {
   after          Json
   reason         String
   requestedBy    String     @map("requested_by")
+  /// The court decision that ordered this change (a change beyond the 9 administrative corrections); null otherwise.
+  courtDecisionNo String?   @map("court_decision_no")
   eventId        String?    @map("event_id")
   createdAt      DateTime   @default(now()) @map("created_at")
   record         RootRecord @relation(fields: [rootRecordId], references: [rootRecordId])

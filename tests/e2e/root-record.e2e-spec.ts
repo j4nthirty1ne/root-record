@@ -78,8 +78,16 @@ async function consent(member: string, purpose: string, fields: string[], subjec
   const res = await request(INST).post(`/camdigikey/consent-requests/${cr.body.id}/approve`).set('authorization', `Bearer ${login.body.sessionToken}`);
   if (res.status !== 200) return { status: res.status, body: res.body };
   const tok = await request(GW).get(route('CAMDIGIKEY', 'CONSENT', 'getConsentToken', cr.body.id)).set(as(member, SUBSYS[member]!)).expect(200);
-  return { status: res.status, body: { ...res.body, consentToken: tok.body.consentToken as string } };
+  return { status: res.status, body: { ...res.body, consentToken: tok.body.consentToken as string, consentRequestId: cr.body.id as string } };
 }
+
+/** A CamDigiKey session for a citizen (by national ID number). */
+async function phone(nid: string) {
+  const login = await request(INST).post('/camdigikey/login').send({ nid }).expect(200);
+  return { authorization: `Bearer ${login.body.sessionToken}` };
+}
+
+type AuditRow = { client: string; service: string; status: string; providerMember: string | null; fieldsReturned: string[]; fieldsSent: string[] };
 
 describe('isolation', () => {
   it('school cannot call MOI records directly (no gateway signature)', async () => {
@@ -132,6 +140,49 @@ describe('consent', () => {
     const res = await request(GW).get(RECORD(S.C.kidc)).set(MOEYS);
     expect(res.status).toBe(403);
     expect(res.body.error).toBe('CONSENT_REQUIRED');
+  });
+
+  it('a token is bound to its purpose: one given for another purpose is refused', async () => {
+    const t = (await consent('MOEYS', 'MARKETING', ['lastNameKh'], S.C.kidc, { nid: NID.C_MOTHER })).body.consentToken;
+    const res = await request(GW).get(RECORD(S.C.kidc)).set({ ...MOEYS, [H.consent]: t });
+    expect([res.status, res.body.error]).toEqual([403, 'CONSENT_INVALID']);
+    expect(res.body.message).toContain('WRONG_PURPOSE');
+    const acl = (await request(GW).get('/registry').expect(200)).body.acl as { client: string; service: string; purposes: string[] }[];
+    expect(acl.find((a) => a.client.includes('/MOEYS/') && a.service.endsWith('/getRecord'))?.purposes).toEqual(['SCHOOL_ENROLLMENT']);
+  });
+
+  it('the family can withdraw a consent: CamDX refuses its token from then on (before it expires), and the requester is told', async () => {
+    const c = await consent('MOEYS', 'SCHOOL_ENROLLMENT', ['lastNameKh'], S.C.kidc, { nid: NID.C_MOTHER });
+    const token = c.body.consentToken;
+    await request(GW).get(RECORD(S.C.kidc)).set({ ...MOEYS, [H.consent]: token }).expect(200);
+
+    // A stranger cannot withdraw it; the other parent can (they decide for a 6-year-old too).
+    const stranger = await request(INST).post(`/camdigikey/consent-requests/${c.body.consentRequestId}/revoke`).set(await phone(NID.STRANGER));
+    expect([stranger.status, stranger.body.error]).toEqual([403, 'NOT_A_GUARDIAN']);
+    const revoked = await request(INST).post(`/camdigikey/consent-requests/${c.body.consentRequestId}/revoke`).set(await phone(NID.C_FATHER)).expect(200);
+    expect(revoked.body.status).toBe('REVOKED');
+
+    // The same, unexpired token is now refused; withdrawing twice is not possible.
+    const after = await request(GW).get(RECORD(S.C.kidc)).set({ ...MOEYS, [H.consent]: token });
+    expect([after.status, after.body.error]).toEqual([403, 'CONSENT_REVOKED']);
+    expect(c.body.expiresAt > new Date().toISOString()).toBe(true);
+    await request(INST).post(`/camdigikey/consent-requests/${c.body.consentRequestId}/revoke`).set(await phone(NID.C_MOTHER)).expect(409);
+
+    // Through the school's own flow: approved → data received → the mother withdraws → the school is told and cannot enrol.
+    const ar = (await request(INST).post('/moeys/access-requests').send({ schoolId: 'S-SR-001', rootRecordId: S.C.kidc }).expect(201)).body;
+    const mother = await phone(NID.C_MOTHER);
+    await request(INST).post(`/camdigikey/consent-requests/${ar.consentRequestId}/approve`).set(mother).expect(200);
+    expect(await waitFor(async () => (await request(INST).get(`/moeys/access-requests/${ar.id}`)).body.status === 'READY')).toBe(true);
+    const inbox = (await request(INST).get('/camdigikey/me/inbox').set(mother).expect(200)).body;
+    expect(inbox.recentDecisions.find((r: { id: string }) => r.id === ar.consentRequestId)).toMatchObject({ status: 'APPROVED', canRevoke: true });
+    await request(INST).post(`/camdigikey/consent-requests/${ar.consentRequestId}/revoke`).set(mother).expect(200);
+    const told = await waitFor(async () => {
+      const x = (await request(INST).get(`/moeys/access-requests/${ar.id}`)).body;
+      return x.status === 'REVOKED' ? x : null;
+    });
+    expect(told).toMatchObject({ status: 'REVOKED', errorCode: 'CONSENT_REVOKED', preview: null });
+    const enrol = await request(INST).post('/moeys/enrollments').send({ accessRequestId: ar.id, grade: 1, className: '1A' });
+    expect([enrol.status, enrol.body.error]).toEqual([409, 'ACCESS_NOT_READY']);
   });
 
   it('non-parent cannot approve for a child under 15', async () => {
@@ -241,6 +292,25 @@ describe('corrections', () => {
     expect(synced).not.toBeNull();
     expect(synced!.s.changes).toEqual([expect.objectContaining({ field: 'firstNameEn', oldValue: 'CHANMONEY', newValue: 'CHANMONY' })]);
 
+    // The notice named the changed field only (no values), and only past holders got it; each holder then pulled
+    // the value through CamDX (getRecordUpdate), receiving only what it holds.
+    const audit = (await request(GW).get('/audit').query({ subject: S.E.kidc, limit: 1000 }).expect(200)).body as AuditRow[];
+    const notices = audit.filter((a) => a.service === 'EVENT record.corrected (delivery)' && a.status === 'DELIVERED');
+    expect(notices.map((a) => a.providerMember).sort()).toEqual(['GDI', 'MOEYS']);
+    for (const n of notices) {
+      expect(n.fieldsReturned).toEqual([]);
+      expect(n.fieldsSent).toEqual(expect.arrayContaining(['data.changedFields', 'data.version', 'data.legalBasis']));
+      expect(n.fieldsSent.filter((f) => f.startsWith('data.') && !['data.version', 'data.correctionType', 'data.legalBasis'].includes(f) && !f.startsWith('data.changedFields'))).toEqual([]);
+    }
+    const pulls = audit.filter((a) => a.service === 'MOI/CIVIL_REGISTRY/getRecordUpdate');
+    expect(pulls.map((a) => [a.client.split('/')[2], a.status, [...a.fieldsReturned].sort()]).sort()).toEqual([
+      ['GDI', 'OK', ['firstNameEn', 'kidc']],
+      ['MOEYS', 'OK', ['firstNameEn', 'kidc']],
+    ]);
+    // A member that never received the record cannot pull it.
+    const outsider = await request(GW).get(`${route('MOI', 'CIVIL_REGISTRY', 'getRecordUpdate', S.E.kidc)}?since=0`).set(as('PASSPORT', 'PASSPORT_REGISTRY'));
+    expect([outsider.status, outsider.body.error]).toEqual([403, 'NOT_A_HOLDER']);
+
     const hist = await request(INST).get(`/moi/records/${S.E.kidc}/corrections`).expect(200);
     expect(hist.body.revisions[0]).toMatchObject({ version: 2, correctionType: 'NAME_LATIN_SPELLING' });
 
@@ -252,15 +322,33 @@ describe('corrections', () => {
     expect((await request(INST).get(`/moi/verify/${certV2.body.qrToken}`).expect(200)).body.status).toBe('valid');
   });
 
-  it('a completely different name requires a court order', async () => {
+  it('a completely different name is refused until a court decision number is entered; then it applies and reaches the holders', async () => {
+    const NEW_NAME = { lastNameKh: 'សៅ', firstNameKh: 'វិច្ឆិកា', lastNameEn: 'SAO', firstNameEn: 'VICHEKA' };
+    const send = (body: object) => request(INST).post(`/moi/records/${S.E.kidc}/corrections`).send({ ...body, reason: 'Court decision', requestedBy: 'clerk' });
     for (const body of [
       { type: 'NAME_LATIN_SPELLING', changes: { lastNameEn: 'SAO', firstNameEn: 'VICHEKA' } },
-      { type: 'NAME_CHANGE', changes: { lastNameEn: 'SAO', firstNameEn: 'VICHEKA' } },
+      { type: 'NAME_CHANGE', changes: NEW_NAME },
+      { type: 'NAME_CHANGE', changes: NEW_NAME, courtDecisionNo: '   ' },
     ]) {
-      const res = await request(INST).post(`/moi/records/${S.C.kidc}/corrections`).send({ ...body, reason: 'x', requestedBy: 'clerk' });
-      expect(res.status).toBe(422);
-      expect(res.body.error).toBe('COURT_ORDER_REQUIRED');
+      const res = await send(body);
+      expect([res.status, res.body.error]).toEqual([422, 'COURT_ORDER_REQUIRED']);
     }
+    const notANumber = await send({ type: 'NAME_CHANGE', changes: NEW_NAME, courtDecisionNo: 'see the court' });
+    expect([notANumber.status, notANumber.body.error]).toEqual([422, 'VALIDATION_FAILED']);
+    expect((await request(INST).get(`/moi/records/${S.E.kidc}/corrections`).expect(200)).body.currentVersion).toBe(2); // nothing applied
+
+    const ordered = await send({ type: 'NAME_CHANGE', changes: NEW_NAME, courtDecisionNo: '១២៣/២០២៦' }).expect(201);
+    expect(ordered.body).toMatchObject({ version: 3, correctionType: 'NAME_CHANGE', legalBasis: 'COURT_DECISION', courtDecisionNo: '១២៣/២០២៦' });
+    expect([...ordered.body.changedFields].sort()).toEqual(['firstNameEn', 'firstNameKh', 'lastNameEn', 'lastNameKh']);
+    const hist = (await request(INST).get(`/moi/records/${S.E.kidc}/corrections`).expect(200)).body;
+    expect(hist.revisions.at(-1)).toMatchObject({ version: 3, correctionType: 'NAME_CHANGE', courtDecisionNo: '១២៣/២០២៦' });
+    expect(hist.revisions[0].courtDecisionNo).toBeNull();
+    // The holders pull the new name like any correction.
+    const student = await waitFor(async () => {
+      const s = (await request(INST).get(`/moeys/students?rootRecordId=${S.E.kidc}`)).body[0];
+      return s?.lastNameEn === 'SAO' && s.firstNameKh === 'វិច្ឆិកា' ? s : null;
+    });
+    expect(student).not.toBeNull();
   });
 });
 

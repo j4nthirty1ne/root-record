@@ -4,6 +4,7 @@ import {
   CONSENT_TTL_SECONDS,
   ConsentApproverRole,
   ConsentClaims,
+  ConsentRevokedData,
   ErrorCode,
   EventType,
   GuardiansView,
@@ -305,6 +306,46 @@ export class CamdigikeyService {
     }
   }
 
+  /** Who may withdraw an approved consent: whoever approved it, or whoever decides for the person now. */
+  private mayWithdraw(user: User, req: ConsentRequest, subjectHasAccount: boolean): boolean {
+    if (req.status !== 'APPROVED') return false;
+    if (req.approverUserId === user.id) return true;
+    const age = req.subjectDateOfBirth ? ageInYears(req.subjectDateOfBirth) : 0;
+    return approverRuleFor(age, subjectHasAccount) === 'SUBJECT'
+      ? req.subjectRootRecordId === user.rootRecordId
+      : req.guardianNids.includes(user.nid ?? '-');
+  }
+
+  /**
+   * Withdraw an approved consent. CamDX is told first (consent.revoked): it records the withdrawal before answering,
+   * so once this returns the gateway refuses the token, even before it expires. The outbox then tells the requester.
+   * If CamDX cannot be reached nothing changes here, and the family can try again.
+   */
+  async revoke(id: string, authorization: string | undefined) {
+    const user = await this.userFromSession(authorization);
+    const req = await this.db.consentRequest.findUnique({ where: { id }, include: { consent: true } });
+    if (!req) throw apiError(404, ErrorCode.NOT_FOUND, `Consent request ${id} not found`);
+    if (req.status !== 'APPROVED' || !req.consent) {
+      throw apiError(409, ErrorCode.CONSENT_REQUEST_CLOSED, `Only an approved consent can be withdrawn (this one is ${req.status})`);
+    }
+    if (!this.mayWithdraw(user, req, await this.subjectHasAccount(req.subjectRootRecordId))) {
+      throw apiError(403, ErrorCode.NOT_A_GUARDIAN, 'Only the person who approved, or who decides for this person now, can withdraw the consent');
+    }
+    const revokedAt = new Date();
+    const data: ConsentRevokedData = {
+      consentId: req.consent.id,
+      consentRequestId: req.id,
+      requesterMember: req.requesterMember,
+      revokedAt: revokedAt.toISOString(),
+    };
+    await this.gateway.publish(EventType.ConsentRevoked, req.subjectRootRecordId, data);
+    const [updated] = await this.db.$transaction([
+      this.db.consentRequest.update({ where: { id }, data: { status: 'REVOKED' } }),
+      this.db.consent.update({ where: { id: req.consent.id }, data: { revokedAt, token: null } }),
+    ]);
+    return this.presentRequest(updated);
+  }
+
   /** Family view: every consent request about a subject (tokens are never returned). */
   async list(subject: string) {
     const rows = await this.db.consentRequest.findMany({
@@ -332,8 +373,8 @@ export class CamdigikeyService {
         ? this.db.pendingConfirmation.findMany({ where: { parentNids: { has: user.nid }, updatedAt: { gte: since } }, orderBy: { createdAt: 'desc' } })
         : [],
     ]);
-    // Who decides a pending request now (the young person may have opened an account since it was made).
-    const subjects = [...new Set(pending.map((r) => r.subjectRootRecordId))];
+    // Who decides a request now (the young person may have opened an account since it was made).
+    const subjects = [...new Set([...pending, ...recent].map((r) => r.subjectRootRecordId))];
     const withAccount = new Set(
       subjects.length ? (await this.db.user.findMany({ where: { rootRecordId: { in: subjects } }, select: { rootRecordId: true } })).map((u) => u.rootRecordId) : [],
     );
@@ -353,6 +394,7 @@ export class CamdigikeyService {
           isMe: isSubject,
         },
         canApprove,
+        canRevoke: this.mayWithdraw(user, r, withAccount.has(r.subjectRootRecordId)),
         blockedReason: r.status === 'PENDING' && !canApprove ? (rule === 'SUBJECT' ? 'ONLY_SUBJECT' : 'NOT_A_GUARDIAN') : null,
         validForMinutes: CONSENT_TTL_SECONDS / 60,
       };

@@ -95,6 +95,11 @@ function PacketCard({ r, sideOf, onOpen, moving }: { r: FeedRow; sideOf: SideOf;
             {t('lane.consentMissing')}
           </Chip>
         )}
+        {consent === 'holder' && (
+          <Chip tone="ok" testid="chip-consent" state="holder" title={t('lane.holderTip')}>
+            {t('lane.holder')}
+          </Chip>
+        )}
         {consent === 'notNeeded' && (
           <Chip tone="muted" testid="chip-consent" state="notNeeded" title={t('lane.consentNotNeededTip')}>
             {t('lane.consentNotNeeded')}
