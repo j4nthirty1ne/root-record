@@ -407,6 +407,7 @@ export class CamdigikeyService {
         status: c.status,
         child: { nameKh: c.childNameKh, nameEn: c.childNameLatin, gender: c.childSex, dob: c.childDob },
         placeOfBirth: c.placeOfBirth,
+        confirmerRole: c.confirmerRole,
         kidc: c.rootRecordId,
         createdAt: c.createdAt.toISOString(),
       })),
@@ -428,7 +429,7 @@ export class CamdigikeyService {
     const user = await this.userFromSession(authorization);
     const pending = await this.db.pendingConfirmation.findUnique({ where: { registrationId } });
     if (!pending || !user.nid || !pending.parentNids.includes(user.nid)) {
-      throw apiError(403, ErrorCode.NOT_A_PARENT, 'Only a parent named on this birth registration can confirm it');
+      throw apiError(403, ErrorCode.NOT_A_PARENT, 'Only the person asked to confirm this birth registration can confirm it: a parent named on it, or the person themself from 15');
     }
     if (pending.status !== 'PENDING') throw apiError(409, ErrorCode.CONSENT_REQUEST_CLOSED, 'Already confirmed');
     const res = await this.gateway.call<{ kidc: string; qrToken: string; registeredAt: string; familyBook: unknown }>({
@@ -493,6 +494,7 @@ export class CamdigikeyService {
       create: {
         registrationId: d.registrationId,
         parentNids: d.parentIdNumbers,
+        confirmerRole: d.confirmerRole ?? 'PARENT',
         childNameKh: fullNameKh(d.child),
         childNameLatin: fullNameEn(d.child),
         childSex: d.child.gender,

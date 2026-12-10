@@ -149,7 +149,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** [clerk] Digitise an existing paper birth certificate (a child born before the system) as a draft. Same path as a hospital draft from here on; on confirmation the record keeps the certificate’s book, number and date. Any ERROR → 422, nothing saved; the same certificate twice → 409 */
+        /** [clerk] Digitise an existing paper birth certificate or birth confirmation certificate (a child born before the system). Without a matching register-book check by the issuing commune it is NEEDS_VERIFICATION and cannot be sent. On confirmation the record keeps the certificate’s book, number and date. Any ERROR → 422, nothing saved; the same issuing commune + book + number twice → 409 */
         post: operations["Registrations_createPaperDraft"];
         delete?: never;
         options?: never;
@@ -166,7 +166,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** [clerk] Declare a birth with no hospital notice (born at home, or never registered). Evidence by lateness: ≤ 30 days 2 witnesses or a village chief statement; ≤ 1 year both; later both + a court decision number. Same path as a hospital draft from here on. Any ERROR → 422, nothing saved */
+        /** [clerk] Declare a birth with no hospital notice (born at home, or never registered). Evidence: within 30 days a village chief statement or 2 witnesses; later 2 witnesses, a village chief statement and the reason for the late registration (no court decision). The place of birth on the record is the parents’ residence. Any ERROR → 422, nothing saved */
         post: operations["Registrations_createDeclaration"];
         delete?: never;
         options?: never;
@@ -209,6 +209,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/moi/registrations/{id}/register-book-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** [clerk] Paper certificate: the issuing commune checks its register book. Another commune → 403 NOT_ISSUING_COMMUNE. A matching entry → DRAFT (can be sent); otherwise NEEDS_VERIFICATION */
+        post: operations["Registrations_verifyRegisterBook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/moi/registrations/{id}/send-to-parents": {
         parameters: {
             query?: never;
@@ -218,7 +235,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** [clerk] Validate, set AWAITING_PARENT and ask the parents via CamDigiKey (event) */
+        /** [clerk] Validate, set AWAITING_PARENT and ask for confirmation via CamDigiKey (event): a parent, or the person themself from 15 with an ID card. NEEDS_VERIFICATION → 409 */
         post: operations["Registrations_sendToParents"];
         delete?: never;
         options?: never;
@@ -1327,6 +1344,8 @@ export interface components {
             data: Record<string, never>;
         };
         PaperEntryViewDto: {
+            /** @enum {string} */
+            legacyType: "BIRTH_CERTIFICATE" | "BIRTH_CONFIRMATION";
             /** @example 03/2019 */
             registerBookNo: string;
             /** @example 0157 */
@@ -1336,9 +1355,28 @@ export interface components {
             /** @example ហេង សុខា */
             registrarName: string;
         };
+        RegisterBookCheckViewDto: {
+            checked: boolean;
+            entryNo: string | null;
+            note: string | null;
+            /** @example 120101 */
+            byCommuneCode: string;
+            at: string;
+        };
+        VerificationViewDto: {
+            /** @enum {string} */
+            status: "VERIFIED" | "NEEDS_VERIFICATION";
+            /** @enum {string|null} */
+            reason: "NOT_CHECKED" | "OTHER_COMMUNE" | "NO_MATCH" | null;
+            issuingCommune: components["schemas"]["ReceivingCommuneDto"];
+            createdByCommune: components["schemas"]["ReceivingCommuneDto"] | null;
+            check: components["schemas"]["RegisterBookCheckViewDto"] | null;
+        };
         WitnessViewDto: {
             /** @example 100000005 */
             nid: string;
+            /** @enum {string} */
+            confirmedBy: "THUMBPRINT" | "CAMDIGIKEY";
             /** @description From the national ID register; null when not found */
             nameKh: string | null;
             nameEn: string | null;
@@ -1348,14 +1386,18 @@ export interface components {
             /** @example 2026-12-08 */
             statementDate: string;
         };
+        ActualBirthPlaceViewDto: {
+            villageCode: string | null;
+            detail: string | null;
+        };
         DeclarationViewDto: {
             /** @example 2026-12-11 */
             declaredAt: string;
             /**
-             * @description ≤ 30 days, ≤ 1 year, more (assumed thresholds)
+             * @description Declared within 30 days, or later (late registration)
              * @enum {string|null}
              */
-            tier: "ON_TIME" | "LATE" | "VERY_LATE" | null;
+            tier: "ON_TIME" | "LATE" | null;
             /**
              * @description Shown to the clerk only, never on the record
              * @enum {string}
@@ -1363,7 +1405,10 @@ export interface components {
             birthSetting: "HOME" | "HEALTH_FACILITY" | "OTHER";
             witnesses: components["schemas"]["WitnessViewDto"][];
             villageChief: components["schemas"]["VillageChiefViewDto"] | null;
-            courtDecisionNo: string | null;
+            /** @description Reason for a late registration */
+            lateReason: string | null;
+            /** @description Where the child was actually born (evidence only, never on the record) */
+            birthPlace: components["schemas"]["ActualBirthPlaceViewDto"] | null;
         };
         PlaceDto: {
             /** @description Village code (Ministry of Planning 2023); null for a place abroad */
@@ -1452,7 +1497,7 @@ export interface components {
         RegistrationDto: {
             registrationId: string;
             /** @enum {string} */
-            status: "DRAFT" | "AWAITING_PARENT" | "CONFIRMED";
+            status: "DRAFT" | "NEEDS_VERIFICATION" | "AWAITING_PARENT" | "CONFIRMED";
             notificationRef: string | null;
             /**
              * @description A hospital birth notice, a paper certificate the clerk digitised, or a birth declared at the commune
@@ -1461,8 +1506,17 @@ export interface components {
             source: "HOSPITAL_NOTICE" | "PAPER_CERTIFICATE" | "BIRTH_DECLARATION";
             /** @description Only for a digitised paper certificate */
             paper: components["schemas"]["PaperEntryViewDto"] | null;
+            /** @description Only for a digitised paper certificate */
+            verification: components["schemas"]["VerificationViewDto"] | null;
             /** @description Only for a birth declared at the commune */
             declaration: components["schemas"]["DeclarationViewDto"] | null;
+            /** @description The person’s own ID card number (clerk-started drafts) */
+            subjectIdNumber: string | null;
+            /**
+             * @description Who confirms in CamDigiKey: a parent, or the person themself (15+, with an ID card)
+             * @enum {string}
+             */
+            confirmerRole: "PARENT" | "SUBJECT";
             /** @description Commune/sangkat of the parents’ residence: receives the notice and issues the record */
             commune: components["schemas"]["ReceivingCommuneDto"];
             fields: components["schemas"]["DraftFieldsDto"];
@@ -1533,12 +1587,17 @@ export interface components {
         };
         PaperEntryDto: {
             /**
+             * @description Birth certificate, or (records before 2025) a birth confirmation certificate
+             * @enum {string}
+             */
+            legacyType: "BIRTH_CERTIFICATE" | "BIRTH_CONFIRMATION";
+            /**
              * @description Register book number, as printed
              * @example 03/2019
              */
             registerBookNo: string;
             /**
-             * @description Certificate number, as printed
+             * @description Certificate / entry number, as printed
              * @example 0157
              */
             certificateNo: string;
@@ -1553,6 +1612,17 @@ export interface components {
              */
             registrarName: string;
         };
+        RegisterBookCheckDto: {
+            /** @description The clerk found the entry in the commune’s register book */
+            checked: boolean;
+            /**
+             * @description Entry number found in the register book (must be the certificate number)
+             * @example 0157
+             */
+            entryNo?: string;
+            /** @example Entry found, page 42 */
+            note?: string;
+        };
         CreatePaperDraftDto: {
             /** @example កែវ */
             lastNameKh: string;
@@ -1566,17 +1636,41 @@ export interface components {
             gender: "M" | "F";
             /** @example 2019-05-12 */
             dob: string;
-            /** @description Residence at birth (the parents’ permanent residence). Its commune/sangkat keeps the record. */
+            /** @description Residence at birth (the parents’ permanent residence). It is the place of birth on the certificate, and its commune/sangkat keeps the record. */
             residenceAtBirth: components["schemas"]["AdminCodesDto"];
-            /**
-             * @description Village code of the place of birth; defaults to the residence at birth
-             * @example 12010103
-             */
-            placeOfBirthCode?: string;
             /** @description With an ID number the mother is filled from the national ID register */
             mother: components["schemas"]["ParentPatchDto"];
             father?: components["schemas"]["ParentPatchDto"];
+            /**
+             * @description The person’s own national ID card number. From 15, with it, only they confirm in CamDigiKey
+             * @example 100000010
+             */
+            subjectIdNumber?: string;
             paper: components["schemas"]["PaperEntryDto"];
+            /**
+             * @description Commune/sangkat of the clerk entering it (may differ from the issuing commune)
+             * @example 120101
+             */
+            actingCommuneCode: string;
+            /** @description Only counts when the clerk is at the issuing commune */
+            registerBookCheck?: components["schemas"]["RegisterBookCheckDto"];
+            /**
+             * @description Village code of the place of birth as printed; defaults to the residence at birth
+             * @example 12010103
+             */
+            placeOfBirthCode?: string;
+        };
+        WitnessDto: {
+            /**
+             * @description National ID number
+             * @example 100000004
+             */
+            nid: string;
+            /**
+             * @description How the witness confirmed: thumbprint on the form, or in CamDigiKey
+             * @enum {string}
+             */
+            confirmedBy: "THUMBPRINT" | "CAMDIGIKEY";
         };
         VillageChiefStatementDto: {
             /**
@@ -1590,21 +1684,24 @@ export interface components {
              */
             statementDate: string;
         };
-        DeclarationEvidenceDto: {
+        ActualBirthPlaceDto: {
             /**
-             * @description Up to 2 witnesses, by national ID number
-             * @example [
-             *       "100000005",
-             *       "100000006"
-             *     ]
+             * @description Village code, when in Cambodia
+             * @example 12010103
              */
-            witnesses?: string[];
+            villageCode?: string;
+            /** @example At home, house 12, street 308 */
+            detail?: string;
+        };
+        DeclarationEvidenceDto: {
+            witnesses?: components["schemas"]["WitnessDto"][];
             villageChief?: components["schemas"]["VillageChiefStatementDto"];
             /**
-             * @description Court decision number: required when declared more than a year after the birth
-             * @example ១២៣/២០២៦
+             * @description Required when declared more than 30 days after the birth
+             * @example Born at home during the rainy season; the family lived far from the commune office
              */
-            courtDecisionNo?: string;
+            lateReason?: string;
+            birthPlace?: components["schemas"]["ActualBirthPlaceDto"];
         };
         CreateDeclarationDto: {
             /** @example កែវ */
@@ -1619,18 +1716,18 @@ export interface components {
             gender: "M" | "F";
             /** @example 2019-05-12 */
             dob: string;
-            /** @description Residence at birth (the parents’ permanent residence). Its commune/sangkat keeps the record. */
+            /** @description Residence at birth (the parents’ permanent residence). It is the place of birth on the certificate, and its commune/sangkat keeps the record. */
             residenceAtBirth: components["schemas"]["AdminCodesDto"];
-            /**
-             * @description Village code of the place of birth; defaults to the residence at birth
-             * @example 12010103
-             */
-            placeOfBirthCode?: string;
             /** @description With an ID number the mother is filled from the national ID register */
             mother: components["schemas"]["ParentPatchDto"];
             father?: components["schemas"]["ParentPatchDto"];
             /**
-             * @description Where the child was born (shown to the clerk only, never on the record)
+             * @description The person’s own national ID card number. From 15, with it, only they confirm in CamDigiKey
+             * @example 100000010
+             */
+            subjectIdNumber?: string;
+            /**
+             * @description Where the child was born (evidence only, never on the record)
              * @enum {string}
              */
             birthSetting: "HOME" | "HEALTH_FACILITY" | "OTHER";
@@ -1670,6 +1767,22 @@ export interface components {
             valid: boolean;
             saved: boolean;
             issues: components["schemas"]["ValidationIssueDto"][];
+        };
+        VerifyRegisterBookDto: {
+            /** @description The clerk found the entry in the commune’s register book */
+            checked: boolean;
+            /**
+             * @description Entry number found in the register book (must be the certificate number)
+             * @example 0157
+             */
+            entryNo?: string;
+            /** @example Entry found, page 42 */
+            note?: string;
+            /**
+             * @description Commune/sangkat of the clerk doing the check: only the issuing commune can verify
+             * @example 120101
+             */
+            actingCommuneCode: string;
         };
         ParentConfirmDto: {
             /**
@@ -2124,6 +2237,11 @@ export interface components {
             child: components["schemas"]["ChildSummaryDto"];
             /** @description Place of birth (the hospital name stays with MoH) */
             placeOfBirth: string | null;
+            /**
+             * @description SUBJECT: the signed-in person confirms their own birth registration (15+)
+             * @enum {string}
+             */
+            confirmerRole: "PARENT" | "SUBJECT";
             /** @description KIDC once confirmed */
             kidc: string | null;
             createdAt: string;
@@ -2965,6 +3083,31 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ValidateResultDto"];
+                };
+            };
+        };
+    };
+    Registrations_verifyRegisterBook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VerifyRegisterBookDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegistrationDto"];
                 };
             };
         };

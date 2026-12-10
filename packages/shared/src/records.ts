@@ -283,8 +283,13 @@ export interface ConsentRevokedData {
 
 export interface RegistrationAwaitingParentData {
   registrationId: string;
-  /** ID numbers of the parents who may confirm (in CamDigiKey). */
+  /**
+   * ID numbers of who may confirm in CamDigiKey: the parents on the record, or, for a person aged 15 or over who
+   * holds a national ID card, that person only (see `confirmerRole`).
+   */
   parentIdNumbers: string[];
+  /** PARENT: a parent confirms for a child. SUBJECT: the person (15+, with an ID card) confirms their own registration. */
+  confirmerRole: 'PARENT' | 'SUBJECT';
   child: PersonNames & { gender: string; dob: string };
   /** Place of birth as on the certificate (no hospital name: that stays with MoH). */
   placeOfBirth: Place;

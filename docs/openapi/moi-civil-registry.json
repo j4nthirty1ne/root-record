@@ -110,7 +110,7 @@
             }
           }
         },
-        "summary": "[clerk] Digitise an existing paper birth certificate (a child born before the system) as a draft. Same path as a hospital draft from here on; on confirmation the record keeps the certificate’s book, number and date. Any ERROR → 422, nothing saved; the same certificate twice → 409",
+        "summary": "[clerk] Digitise an existing paper birth certificate or birth confirmation certificate (a child born before the system). Without a matching register-book check by the issuing commune it is NEEDS_VERIFICATION and cannot be sent. On confirmation the record keeps the certificate’s book, number and date. Any ERROR → 422, nothing saved; the same issuing commune + book + number twice → 409",
         "tags": [
           "moi-registry"
         ]
@@ -142,7 +142,7 @@
             }
           }
         },
-        "summary": "[clerk] Declare a birth with no hospital notice (born at home, or never registered). Evidence by lateness: ≤ 30 days 2 witnesses or a village chief statement; ≤ 1 year both; later both + a court decision number. Same path as a hospital draft from here on. Any ERROR → 422, nothing saved",
+        "summary": "[clerk] Declare a birth with no hospital notice (born at home, or never registered). Evidence: within 30 days a village chief statement or 2 witnesses; later 2 witnesses, a village chief statement and the reason for the late registration (no court decision). The place of birth on the record is the parents’ residence. Any ERROR → 422, nothing saved",
         "tags": [
           "moi-registry"
         ]
@@ -259,6 +259,47 @@
         ]
       }
     },
+    "/moi/registrations/{id}/register-book-check": {
+      "post": {
+        "operationId": "Registrations_verifyRegisterBook",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifyRegisterBookDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistrationDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "[clerk] Paper certificate: the issuing commune checks its register book. Another commune → 403 NOT_ISSUING_COMMUNE. A matching entry → DRAFT (can be sent); otherwise NEEDS_VERIFICATION",
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
     "/moi/registrations/{id}/send-to-parents": {
       "post": {
         "operationId": "Registrations_sendToParents",
@@ -284,7 +325,7 @@
             }
           }
         },
-        "summary": "[clerk] Validate, set AWAITING_PARENT and ask the parents via CamDigiKey (event)",
+        "summary": "[clerk] Validate, set AWAITING_PARENT and ask for confirmation via CamDigiKey (event): a parent, or the person themself from 15 with an ID card. NEEDS_VERIFICATION → 409",
         "tags": [
           "moi-registry"
         ]
@@ -925,6 +966,37 @@
       }
     },
     "schemas": {
+      "ActualBirthPlaceDto": {
+        "type": "object",
+        "properties": {
+          "villageCode": {
+            "type": "string",
+            "example": "12010103",
+            "description": "Village code, when in Cambodia"
+          },
+          "detail": {
+            "type": "string",
+            "example": "At home, house 12, street 308"
+          }
+        }
+      },
+      "ActualBirthPlaceViewDto": {
+        "type": "object",
+        "properties": {
+          "villageCode": {
+            "type": "string",
+            "nullable": true
+          },
+          "detail": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "villageCode",
+          "detail"
+        ]
+      },
       "AdminAreaDto": {
         "type": "object",
         "properties": {
@@ -1476,17 +1548,12 @@
             "example": "2019-05-12"
           },
           "residenceAtBirth": {
-            "description": "Residence at birth (the parents’ permanent residence). Its commune/sangkat keeps the record.",
+            "description": "Residence at birth (the parents’ permanent residence). It is the place of birth on the certificate, and its commune/sangkat keeps the record.",
             "allOf": [
               {
                 "$ref": "#/components/schemas/AdminCodesDto"
               }
             ]
-          },
-          "placeOfBirthCode": {
-            "type": "string",
-            "example": "12010103",
-            "description": "Village code of the place of birth; defaults to the residence at birth"
           },
           "mother": {
             "description": "With an ID number the mother is filled from the national ID register",
@@ -1499,6 +1566,11 @@
           "father": {
             "$ref": "#/components/schemas/ParentPatchDto"
           },
+          "subjectIdNumber": {
+            "type": "string",
+            "example": "100000010",
+            "description": "The person’s own national ID card number. From 15, with it, only they confirm in CamDigiKey"
+          },
           "birthSetting": {
             "type": "string",
             "enum": [
@@ -1506,7 +1578,7 @@
               "HEALTH_FACILITY",
               "OTHER"
             ],
-            "description": "Where the child was born (shown to the clerk only, never on the record)"
+            "description": "Where the child was born (evidence only, never on the record)"
           },
           "declaration": {
             "$ref": "#/components/schemas/DeclarationEvidenceDto"
@@ -1623,17 +1695,12 @@
             "example": "2019-05-12"
           },
           "residenceAtBirth": {
-            "description": "Residence at birth (the parents’ permanent residence). Its commune/sangkat keeps the record.",
+            "description": "Residence at birth (the parents’ permanent residence). It is the place of birth on the certificate, and its commune/sangkat keeps the record.",
             "allOf": [
               {
                 "$ref": "#/components/schemas/AdminCodesDto"
               }
             ]
-          },
-          "placeOfBirthCode": {
-            "type": "string",
-            "example": "12010103",
-            "description": "Village code of the place of birth; defaults to the residence at birth"
           },
           "mother": {
             "description": "With an ID number the mother is filled from the national ID register",
@@ -1646,8 +1713,31 @@
           "father": {
             "$ref": "#/components/schemas/ParentPatchDto"
           },
+          "subjectIdNumber": {
+            "type": "string",
+            "example": "100000010",
+            "description": "The person’s own national ID card number. From 15, with it, only they confirm in CamDigiKey"
+          },
           "paper": {
             "$ref": "#/components/schemas/PaperEntryDto"
+          },
+          "actingCommuneCode": {
+            "type": "string",
+            "example": "120101",
+            "description": "Commune/sangkat of the clerk entering it (may differ from the issuing commune)"
+          },
+          "registerBookCheck": {
+            "description": "Only counts when the clerk is at the issuing commune",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RegisterBookCheckDto"
+              }
+            ]
+          },
+          "placeOfBirthCode": {
+            "type": "string",
+            "example": "12010103",
+            "description": "Village code of the place of birth as printed; defaults to the residence at birth"
           }
         },
         "required": [
@@ -1659,30 +1749,29 @@
           "dob",
           "residenceAtBirth",
           "mother",
-          "paper"
+          "paper",
+          "actingCommuneCode"
         ]
       },
       "DeclarationEvidenceDto": {
         "type": "object",
         "properties": {
           "witnesses": {
-            "example": [
-              "100000005",
-              "100000006"
-            ],
-            "description": "Up to 2 witnesses, by national ID number",
             "type": "array",
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/WitnessDto"
             }
           },
           "villageChief": {
             "$ref": "#/components/schemas/VillageChiefStatementDto"
           },
-          "courtDecisionNo": {
+          "lateReason": {
             "type": "string",
-            "example": "១២៣/២០២៦",
-            "description": "Court decision number: required when declared more than a year after the birth"
+            "example": "Born at home during the rainy season; the family lived far from the commune office",
+            "description": "Required when declared more than 30 days after the birth"
+          },
+          "birthPlace": {
+            "$ref": "#/components/schemas/ActualBirthPlaceDto"
           }
         }
       },
@@ -1697,11 +1786,10 @@
             "type": "string",
             "enum": [
               "ON_TIME",
-              "LATE",
-              "VERY_LATE"
+              "LATE"
             ],
             "nullable": true,
-            "description": "≤ 30 days, ≤ 1 year, more (assumed thresholds)"
+            "description": "Declared within 30 days, or later (late registration)"
           },
           "birthSetting": {
             "type": "string",
@@ -1727,9 +1815,20 @@
               }
             ]
           },
-          "courtDecisionNo": {
+          "lateReason": {
             "type": "string",
-            "nullable": true
+            "nullable": true,
+            "description": "Reason for a late registration"
+          },
+          "birthPlace": {
+            "nullable": true,
+            "description": "Where the child was actually born (evidence only, never on the record)",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ActualBirthPlaceViewDto"
+              }
+            ]
           }
         },
         "required": [
@@ -1738,7 +1837,8 @@
           "birthSetting",
           "witnesses",
           "villageChief",
-          "courtDecisionNo"
+          "lateReason",
+          "birthPlace"
         ]
       },
       "DraftFieldsDto": {
@@ -2090,6 +2190,14 @@
       "PaperEntryDto": {
         "type": "object",
         "properties": {
+          "legacyType": {
+            "type": "string",
+            "enum": [
+              "BIRTH_CERTIFICATE",
+              "BIRTH_CONFIRMATION"
+            ],
+            "description": "Birth certificate, or (records before 2025) a birth confirmation certificate"
+          },
           "registerBookNo": {
             "type": "string",
             "example": "03/2019",
@@ -2098,7 +2206,7 @@
           "certificateNo": {
             "type": "string",
             "example": "0157",
-            "description": "Certificate number, as printed"
+            "description": "Certificate / entry number, as printed"
           },
           "registeredAt": {
             "type": "string",
@@ -2112,6 +2220,7 @@
           }
         },
         "required": [
+          "legacyType",
           "registerBookNo",
           "certificateNo",
           "registeredAt",
@@ -2121,6 +2230,13 @@
       "PaperEntryViewDto": {
         "type": "object",
         "properties": {
+          "legacyType": {
+            "type": "string",
+            "enum": [
+              "BIRTH_CERTIFICATE",
+              "BIRTH_CONFIRMATION"
+            ]
+          },
           "registerBookNo": {
             "type": "string",
             "example": "03/2019"
@@ -2139,6 +2255,7 @@
           }
         },
         "required": [
+          "legacyType",
           "registerBookNo",
           "certificateNo",
           "registeredAt",
@@ -2387,6 +2504,57 @@
           "updatedAt"
         ]
       },
+      "RegisterBookCheckDto": {
+        "type": "object",
+        "properties": {
+          "checked": {
+            "type": "boolean",
+            "description": "The clerk found the entry in the commune’s register book"
+          },
+          "entryNo": {
+            "type": "string",
+            "example": "0157",
+            "description": "Entry number found in the register book (must be the certificate number)"
+          },
+          "note": {
+            "type": "string",
+            "example": "Entry found, page 42"
+          }
+        },
+        "required": [
+          "checked"
+        ]
+      },
+      "RegisterBookCheckViewDto": {
+        "type": "object",
+        "properties": {
+          "checked": {
+            "type": "boolean"
+          },
+          "entryNo": {
+            "type": "string",
+            "nullable": true
+          },
+          "note": {
+            "type": "string",
+            "nullable": true
+          },
+          "byCommuneCode": {
+            "type": "string",
+            "example": "120101"
+          },
+          "at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "checked",
+          "entryNo",
+          "note",
+          "byCommuneCode",
+          "at"
+        ]
+      },
       "RegisterNationalIdDto": {
         "type": "object",
         "properties": {
@@ -2418,6 +2586,7 @@
             "type": "string",
             "enum": [
               "DRAFT",
+              "NEEDS_VERIFICATION",
               "AWAITING_PARENT",
               "CONFIRMED"
             ]
@@ -2445,6 +2614,16 @@
               }
             ]
           },
+          "verification": {
+            "nullable": true,
+            "description": "Only for a digitised paper certificate",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/VerificationViewDto"
+              }
+            ]
+          },
           "declaration": {
             "nullable": true,
             "description": "Only for a birth declared at the commune",
@@ -2454,6 +2633,19 @@
                 "$ref": "#/components/schemas/DeclarationViewDto"
               }
             ]
+          },
+          "subjectIdNumber": {
+            "type": "string",
+            "nullable": true,
+            "description": "The person’s own ID card number (clerk-started drafts)"
+          },
+          "confirmerRole": {
+            "type": "string",
+            "enum": [
+              "PARENT",
+              "SUBJECT"
+            ],
+            "description": "Who confirms in CamDigiKey: a parent, or the person themself (15+, with an ID card)"
           },
           "commune": {
             "description": "Commune/sangkat of the parents’ residence: receives the notice and issues the record",
@@ -2515,7 +2707,10 @@
           "notificationRef",
           "source",
           "paper",
+          "verification",
           "declaration",
+          "subjectIdNumber",
+          "confirmerRole",
           "commune",
           "fields",
           "placeOfBirth",
@@ -2849,6 +3044,82 @@
           "message"
         ]
       },
+      "VerificationViewDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "VERIFIED",
+              "NEEDS_VERIFICATION"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "NOT_CHECKED",
+              "OTHER_COMMUNE",
+              "NO_MATCH"
+            ],
+            "nullable": true
+          },
+          "issuingCommune": {
+            "$ref": "#/components/schemas/ReceivingCommuneDto"
+          },
+          "createdByCommune": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ReceivingCommuneDto"
+              }
+            ]
+          },
+          "check": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RegisterBookCheckViewDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "status",
+          "reason",
+          "issuingCommune",
+          "createdByCommune",
+          "check"
+        ]
+      },
+      "VerifyRegisterBookDto": {
+        "type": "object",
+        "properties": {
+          "checked": {
+            "type": "boolean",
+            "description": "The clerk found the entry in the commune’s register book"
+          },
+          "entryNo": {
+            "type": "string",
+            "example": "0157",
+            "description": "Entry number found in the register book (must be the certificate number)"
+          },
+          "note": {
+            "type": "string",
+            "example": "Entry found, page 42"
+          },
+          "actingCommuneCode": {
+            "type": "string",
+            "example": "120101",
+            "description": "Commune/sangkat of the clerk doing the check: only the issuing commune can verify"
+          }
+        },
+        "required": [
+          "checked",
+          "actingCommuneCode"
+        ]
+      },
       "VillageChiefStatementDto": {
         "type": "object",
         "properties": {
@@ -2884,12 +3155,41 @@
           "statementDate"
         ]
       },
+      "WitnessDto": {
+        "type": "object",
+        "properties": {
+          "nid": {
+            "type": "string",
+            "example": "100000004",
+            "description": "National ID number"
+          },
+          "confirmedBy": {
+            "type": "string",
+            "enum": [
+              "THUMBPRINT",
+              "CAMDIGIKEY"
+            ],
+            "description": "How the witness confirmed: thumbprint on the form, or in CamDigiKey"
+          }
+        },
+        "required": [
+          "nid",
+          "confirmedBy"
+        ]
+      },
       "WitnessViewDto": {
         "type": "object",
         "properties": {
           "nid": {
             "type": "string",
             "example": "100000005"
+          },
+          "confirmedBy": {
+            "type": "string",
+            "enum": [
+              "THUMBPRINT",
+              "CAMDIGIKEY"
+            ]
           },
           "nameKh": {
             "type": "string",
@@ -2903,6 +3203,7 @@
         },
         "required": [
           "nid",
+          "confirmedBy",
           "nameKh",
           "nameEn"
         ]

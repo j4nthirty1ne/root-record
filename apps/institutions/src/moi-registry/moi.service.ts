@@ -52,14 +52,37 @@ import { apiError } from '../common/api-error';
 import { instConfig } from '../common/config';
 import { GatewayClient } from '../common/gateway-client';
 import { assessCorrection } from './corrections';
-import { ClerkDraftDto, CorrectionDto, CreateDeclarationDto, CreateDraftDto, CreatePaperDraftDto, ParentPatchDto, RegisterNationalIdDto, UpdateDraftDto } from './dto';
+import {
+  ClerkDraftDto,
+  CorrectionDto,
+  CreateDeclarationDto,
+  CreateDraftDto,
+  CreatePaperDraftDto,
+  ParentPatchDto,
+  RegisterNationalIdDto,
+  UpdateDraftDto,
+  VerifyRegisterBookDto,
+} from './dto';
 import { Prisma, type AdminArea, type NationalIdCitizen, type Registration, type RootRecord } from './generated/prisma/client';
 import { computeLunarDate } from './lunar';
 import { MoiPrisma } from './moi-prisma.service';
 import { certificateStatus, signQr, verifyQr } from './qr';
 import { placesFromNotification } from './places';
 import { allocateCertificateNo, allocateRootRecordId } from './root-record-id';
-import { CitizenRef, DeclarationEvidence, DraftFields, ValidationIssue, declarationTier, hasErrors, validateDraft } from './validation';
+import {
+  CitizenRef,
+  DeclarationEvidence,
+  DraftFields,
+  LegacyType,
+  RegisterBookCheck,
+  ValidationIssue,
+  WitnessMethod,
+  confirmersFor,
+  declarationTier,
+  hasErrors,
+  registerBookStatus,
+  validateDraft,
+} from './validation';
 
 const json = (v: unknown) => v as Prisma.InputJsonValue;
 
@@ -71,10 +94,15 @@ export const REGISTRATION_SOURCE = { HOSPITAL: 'HOSPITAL_NOTICE', PAPER: 'PAPER_
 
 /** Evidence of a declared birth as stored on the registration (witnesses by ID number only). */
 interface StoredDeclaration {
-  witnesses: Array<{ nid: string }>;
+  witnesses: Array<{ nid: string; confirmedBy: WitnessMethod }>;
   villageChief: { name: string; statementDate: string } | null;
-  courtDecisionNo: string | null;
+  lateReason: string | null;
+  /** Where the child was actually born: evidence only (the place of birth on the record is the residence). */
+  birthPlace: { villageCode: string | null; detail: string | null } | null;
 }
+
+/** A paper draft the issuing commune has not (or not successfully) checked against its register book. */
+const NEEDS_VERIFICATION = 'NEEDS_VERIFICATION';
 
 /** What the commune police did with the new child (FAILED: not reached; the registration stands). */
 export type FamilyBookOutcome =
@@ -236,7 +264,9 @@ export class MoiService {
       notification: { gender: string; birthDate: string } | null;
       excludeRegistrationId?: string;
       paperRegisteredAt?: string | null;
+      paperLegacyType?: LegacyType | null;
       declaration?: DeclarationEvidence | null;
+      subject?: { nid: string; ref: CitizenRef | null } | null;
     },
   ): Promise<ValidationIssue[]> {
     const motherId = f.mother?.idNumber ?? null;
@@ -263,7 +293,9 @@ export class MoiService {
       sameMotherSameDob: same.map((r) => ({ ref: r.rootRecordId ?? `draft ${r.id}`, nameKh: fullNameKh(r), nameEn: fullNameEn(r) })),
       expectedLunar: isIsoDate(f.dob) ? computeLunarDate(f.dob) : null,
       paperRegisteredAt: opts.paperRegisteredAt ?? null,
+      paperLegacyType: opts.paperLegacyType ?? null,
       declaration: opts.declaration ?? null,
+      subject: opts.subject ?? null,
     });
   }
 
@@ -320,8 +352,46 @@ export class MoiService {
   /** The entry of the paper certificate a draft digitises (null for a hospital draft). */
   private paperOf(r: Registration) {
     return r.source === REGISTRATION_SOURCE.PAPER && r.paperRegisterBookNo && r.paperCertificateNo && r.paperRegisteredAt
-      ? { registerBookNo: r.paperRegisterBookNo, certificateNo: r.paperCertificateNo, registeredAt: dateOnly(r.paperRegisteredAt), registrarName: r.paperRegistrarName ?? '' }
+      ? {
+          legacyType: (r.paperLegacyType ?? 'BIRTH_CERTIFICATE') as LegacyType,
+          registerBookNo: r.paperRegisterBookNo,
+          certificateNo: r.paperCertificateNo,
+          registeredAt: dateOnly(r.paperRegisteredAt),
+          registrarName: r.paperRegistrarName ?? '',
+        }
       : null;
+  }
+
+  /** Paper certificate: has the issuing commune found the entry in its register book? */
+  private async verificationOf(r: Registration) {
+    const paper = this.paperOf(r);
+    if (!paper) return null;
+    const check = (r.registerBookCheck as unknown as (RegisterBookCheck & { at: string }) | null) ?? null;
+    const result = registerBookStatus(check, { communeCode: r.communeCode, certificateNo: paper.certificateNo });
+    return {
+      ...result,
+      issuingCommune: await this.communeOf(r.communeCode),
+      createdByCommune: r.createdByCommuneCode ? await this.communeOf(r.createdByCommuneCode) : null,
+      check,
+    };
+  }
+
+  /** The person's own ID card on a clerk-started draft, looked up in the register. */
+  private async subjectOf(r: { subjectIdNumber?: string | null }) {
+    if (!r.subjectIdNumber) return null;
+    const c = await this.db.nationalIdCitizen.findUnique({ where: { nid: r.subjectIdNumber } });
+    return { nid: r.subjectIdNumber, ref: this.citizenRef(c) };
+  }
+
+  /** Who confirms in CamDigiKey: a parent, or from 15 the person themself (with an ID card). */
+  private confirmersOf(r: Registration) {
+    return confirmersFor({
+      dob: dateOnly(r.dob),
+      today: todayIct(),
+      subjectIdNumber: r.subjectIdNumber,
+      motherIdNumber: r.motherIdNumber,
+      fatherIdNumber: r.fatherIdNumber,
+    });
   }
 
   /** The evidence of a declared birth, with each witness looked up in the national ID register (null otherwise). */
@@ -336,15 +406,22 @@ export class MoiService {
     const byNid = new Map(rows.map((c) => [c.nid, c]));
     return {
       declaredAt,
-      witnesses: nids.map((nid) => ({ nid, ref: this.citizenRef(byNid.get(nid) ?? null) })),
+      witnesses: stored.witnesses.map((w) => ({ nid: w.nid, confirmedBy: w.confirmedBy, ref: this.citizenRef(byNid.get(w.nid) ?? null) })),
       villageChief: stored.villageChief,
-      courtDecisionNo: stored.courtDecisionNo,
+      lateReason: stored.lateReason,
     };
   }
 
   /** What a draft is checked against besides its own fields: the hospital notice, the paper certificate, or the evidence. */
   private async sourceChecks(r: Registration) {
-    return { notification: this.notificationOf(r), paperRegisteredAt: this.paperOf(r)?.registeredAt ?? null, declaration: await this.declarationOf(r) };
+    const paper = this.paperOf(r);
+    return {
+      notification: this.notificationOf(r),
+      paperRegisteredAt: paper?.registeredAt ?? null,
+      paperLegacyType: paper?.legacyType ?? null,
+      declaration: await this.declarationOf(r),
+      subject: await this.subjectOf(r),
+    };
   }
 
   /** The commune/sangkat a registration is addressed to (the parents' residence), which issues the record. */
@@ -363,11 +440,13 @@ export class MoiService {
       birthSetting: r.birthSetting ?? 'OTHER',
       witnesses: ev.witnesses.map((w) => ({
         nid: w.nid,
+        confirmedBy: w.confirmedBy,
         nameKh: w.ref ? `${w.ref.lastNameKh} ${w.ref.firstNameKh}` : null,
         nameEn: w.ref ? `${w.ref.lastNameEn} ${w.ref.firstNameEn}` : null,
       })),
       villageChief: ev.villageChief,
-      courtDecisionNo: ev.courtDecisionNo,
+      lateReason: ev.lateReason,
+      birthPlace: (r.declaration as unknown as StoredDeclaration).birthPlace ?? null,
     };
   }
 
@@ -379,7 +458,10 @@ export class MoiService {
       notificationRef: r.notificationRef,
       source: r.source,
       paper: this.paperOf(r),
+      verification: await this.verificationOf(r),
       declaration: await this.declarationView(r, fields.dob),
+      subjectIdNumber: r.subjectIdNumber,
+      confirmerRole: this.confirmersOf(r).role,
       commune: await this.communeOf(r.communeCode),
       fields,
       placeOfBirth: await this.place(fields.placeOfBirthCode),
@@ -407,14 +489,21 @@ export class MoiService {
   async sendToParents(id: string) {
     const reg = await this.db.registration.findUnique({ where: { id } });
     if (!reg) throw apiError(404, ErrorCode.NOT_FOUND, `Registration ${id} not found`);
+    if (reg.status === NEEDS_VERIFICATION) {
+      throw apiError(409, NEEDS_VERIFICATION, 'The issuing commune has not verified this certificate in its register book', {
+        verification: await this.verificationOf(reg),
+      });
+    }
     if (reg.status !== 'DRAFT') throw apiError(409, 'NOT_A_DRAFT', `Registration is already ${reg.status}`);
     const fields = this.regFields(reg);
     const issues = await this.validate(fields, { ...(await this.sourceChecks(reg)), excludeRegistrationId: id });
-    if (hasErrors(issues)) throw apiError(422, ErrorCode.VALIDATION_FAILED, 'Fix the errors before sending to the parents', { issues });
+    if (hasErrors(issues)) throw apiError(422, ErrorCode.VALIDATION_FAILED, 'Fix the errors before sending it for confirmation', { issues });
+    const confirmers = this.confirmersOf(reg);
     const saved = await this.db.registration.update({ where: { id }, data: { status: 'AWAITING_PARENT', issues: json(issues) } });
     const data: RegistrationAwaitingParentData = {
       registrationId: id,
-      parentIdNumbers: [reg.motherIdNumber, reg.fatherIdNumber].filter((x): x is string => !!x),
+      parentIdNumbers: confirmers.nids,
+      confirmerRole: confirmers.role,
       child: {
         lastNameKh: fields.lastNameKh,
         firstNameKh: fields.firstNameKh,
@@ -701,7 +790,7 @@ export class MoiService {
   }
 
   /** The child, residence and parents of a draft the clerk starts (paper certificate or declaration). */
-  private async clerkDraftFields(dto: ClerkDraftDto): Promise<DraftFields> {
+  private async clerkDraftFields(dto: ClerkDraftDto, placeOfBirthCode?: string): Promise<DraftFields> {
     const places = placesFromNotification(dto.residenceAtBirth);
     return {
       lastNameKh: normaliseKhmerName(dto.lastNameKh),
@@ -713,7 +802,8 @@ export class MoiService {
       lunarDob: isIsoDate(dto.dob) ? computeLunarDate(dto.dob) : null,
       nationality: 'KHM',
       ...places,
-      placeOfBirthCode: dto.placeOfBirthCode ?? places.placeOfBirthCode,
+      // The place of birth on the certificate is the parents' permanent residence, as for a hospital birth.
+      placeOfBirthCode: placeOfBirthCode ?? places.placeOfBirthCode,
       mother: (await this.patchParent(null, dto.mother)) ?? this.unknownParent(null),
       father: await this.patchParent(null, dto.father),
     };
@@ -726,16 +816,17 @@ export class MoiService {
    */
   async createDeclaration(dto: CreateDeclarationDto) {
     const fields = await this.clerkDraftFields(dto);
+    const ev = dto.declaration;
     const stored: StoredDeclaration = {
-      witnesses: (dto.declaration.witnesses ?? []).map((nid) => ({ nid })),
-      villageChief: dto.declaration.villageChief
-        ? { name: dto.declaration.villageChief.name.trim(), statementDate: dto.declaration.villageChief.statementDate }
-        : null,
-      courtDecisionNo: normaliseCourtDecisionNo(dto.declaration.courtDecisionNo) ?? (dto.declaration.courtDecisionNo?.trim() || null),
+      witnesses: (ev.witnesses ?? []).map((w) => ({ nid: w.nid, confirmedBy: w.confirmedBy })),
+      villageChief: ev.villageChief ? { name: ev.villageChief.name.trim(), statementDate: ev.villageChief.statementDate } : null,
+      lateReason: ev.lateReason?.trim() || null,
+      birthPlace: ev.birthPlace ? { villageCode: ev.birthPlace.villageCode ?? null, detail: ev.birthPlace.detail?.trim() || null } : null,
     };
     const declaredAt = todayIct();
     const evidence = await this.resolveDeclaration(stored, declaredAt);
-    const issues = await this.validate(fields, { notification: null, declaration: evidence });
+    const subject = await this.subjectOf(dto);
+    const issues = await this.validate(fields, { notification: null, declaration: evidence, subject });
     if (hasErrors(issues)) {
       throw apiError(422, ErrorCode.VALIDATION_FAILED, 'Birth declaration NOT saved: fix the errors below', { issues, attempted: dto });
     }
@@ -743,6 +834,7 @@ export class MoiService {
       data: {
         ...this.toDb(fields),
         source: REGISTRATION_SOURCE.DECLARATION,
+        subjectIdNumber: dto.subjectIdNumber ?? null,
         declaredAt: parseDateOnly(declaredAt),
         birthSetting: dto.birthSetting,
         declaration: json(stored),
@@ -750,6 +842,38 @@ export class MoiService {
       },
     });
     return this.present(reg);
+  }
+
+  private registerBookCheckFrom(
+    dto: { checked: boolean; entryNo?: string; note?: string } | undefined,
+    byCommuneCode: string,
+  ): (RegisterBookCheck & { at: string }) | null {
+    if (!dto) return null;
+    return { checked: dto.checked, entryNo: dto.entryNo?.trim() || null, note: dto.note?.trim() || null, byCommuneCode, at: new Date().toISOString() };
+  }
+
+  /**
+   * [clerk] The issuing commune checks its register book for a paper certificate draft. Another commune is refused
+   * (403 NOT_ISSUING_COMMUNE). A matching entry makes it a DRAFT that can be sent; otherwise it stays NEEDS_VERIFICATION.
+   */
+  async verifyRegisterBook(id: string, dto: VerifyRegisterBookDto) {
+    const reg = await this.db.registration.findUnique({ where: { id } });
+    if (!reg) throw apiError(404, ErrorCode.NOT_FOUND, `Registration ${id} not found`);
+    const paper = this.paperOf(reg);
+    if (!paper) throw apiError(409, 'NOT_A_PAPER_CERTIFICATE', 'Only a digitised paper certificate is checked against a register book');
+    if (reg.status !== NEEDS_VERIFICATION && reg.status !== 'DRAFT') throw apiError(409, 'NOT_A_DRAFT', `Registration is already ${reg.status}`);
+    if (dto.actingCommuneCode !== reg.communeCode) {
+      throw apiError(403, 'NOT_ISSUING_COMMUNE', 'Only the commune/sangkat that issued the certificate can check its register book', {
+        issuingCommune: await this.communeOf(reg.communeCode),
+      });
+    }
+    const check = this.registerBookCheckFrom(dto, dto.actingCommuneCode)!;
+    const verification = registerBookStatus(check, { communeCode: reg.communeCode, certificateNo: paper.certificateNo });
+    const saved = await this.db.registration.update({
+      where: { id },
+      data: { registerBookCheck: json(check), status: verification.status === 'VERIFIED' ? 'DRAFT' : NEEDS_VERIFICATION },
+    });
+    return this.present(saved);
   }
 
   /**
@@ -780,15 +904,24 @@ export class MoiService {
       });
     }
 
-    const fields = await this.clerkDraftFields(dto);
-    const issues = await this.validate(fields, { notification: null, paperRegisteredAt: paper.registeredAt });
+    const fields = await this.clerkDraftFields(dto, dto.placeOfBirthCode);
+    const subject = await this.subjectOf(dto);
+    const issues = await this.validate(fields, { notification: null, paperRegisteredAt: paper.registeredAt, paperLegacyType: dto.paper.legacyType, subject });
     if (hasErrors(issues)) {
       throw apiError(422, ErrorCode.VALIDATION_FAILED, 'Paper certificate NOT saved: fix the errors below', { issues, attempted: dto });
     }
+    const check = this.registerBookCheckFrom(dto.registerBookCheck, dto.actingCommuneCode);
+    const verification = registerBookStatus(check, { communeCode, certificateNo: paper.certificateNo });
     const reg = await this.db.registration.create({
       data: {
         ...this.toDb(fields),
         source: REGISTRATION_SOURCE.PAPER,
+        // Only the issuing commune can verify the certificate in its register book; until then it cannot be sent.
+        status: verification.status === 'VERIFIED' ? 'DRAFT' : NEEDS_VERIFICATION,
+        registerBookCheck: check ? json(check) : Prisma.DbNull,
+        createdByCommuneCode: dto.actingCommuneCode,
+        subjectIdNumber: dto.subjectIdNumber ?? null,
+        paperLegacyType: dto.paper.legacyType,
         paperRegisterBookNo: paper.registerBookNo,
         paperCertificateNo: paper.certificateNo,
         paperRegisteredAt: parseDateOnly(paper.registeredAt),
@@ -809,7 +942,7 @@ export class MoiService {
   async updateDraft(id: string, dto: UpdateDraftDto, dryRun: boolean) {
     const reg = await this.db.registration.findUnique({ where: { id } });
     if (!reg) throw apiError(404, ErrorCode.NOT_FOUND, `Registration ${id} not found`);
-    if (reg.status !== 'DRAFT') throw apiError(409, 'NOT_A_DRAFT', `Registration is ${reg.status}`);
+    if (reg.status !== 'DRAFT' && reg.status !== NEEDS_VERIFICATION) throw apiError(409, 'NOT_A_DRAFT', `Registration is ${reg.status}`);
     const { mother, father, ...scalars } = dto;
     const patch = Object.fromEntries(Object.entries(scalars).filter(([, v]) => v !== undefined)) as Partial<DraftFields>;
     const current = this.regFields(reg);
@@ -837,7 +970,11 @@ export class MoiService {
     const reg = await this.db.registration.findUnique({ where: { id } });
     if (!reg) throw apiError(404, ErrorCode.NOT_FOUND, `Registration ${id} not found`);
     if (reg.status !== 'DRAFT' && reg.status !== 'AWAITING_PARENT') throw apiError(409, 'NOT_A_DRAFT', `Registration is already ${reg.status}`);
-    if (confirmedByNid !== reg.motherIdNumber && confirmedByNid !== reg.fatherIdNumber) {
+    const confirmers = this.confirmersOf(reg);
+    if (!confirmers.nids.includes(confirmedByNid)) {
+      if (confirmers.role === 'SUBJECT' && (confirmedByNid === reg.motherIdNumber || confirmedByNid === reg.fatherIdNumber)) {
+        throw apiError(403, 'SUBJECT_MUST_CONFIRM', 'This person is 15 or over and holds an ID card: only they can confirm their own registration');
+      }
       throw apiError(403, ErrorCode.NOT_A_PARENT, 'Only the mother or father named on the draft can confirm it');
     }
     const fields = this.regFields(reg);

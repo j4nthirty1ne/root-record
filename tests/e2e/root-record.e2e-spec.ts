@@ -412,11 +412,14 @@ describe('birth registration + QR', () => {
   });
 
   it('paper certificate: a child born before the system is digitised, confirmed by a parent, keeps the paper entry and reaches the school', async () => {
-    const paper = { registerBookNo: '03/2019', certificateNo: '0157', registeredAt: '2019-05-20', registrarName: 'ហេង សុខា' };
+    const paper = { legacyType: 'BIRTH_CERTIFICATE', registerBookNo: '03/2019', certificateNo: '0157', registeredAt: '2019-05-20', registrarName: 'ហេង សុខា' };
     const d = await request(INST)
       .post('/moi/registrations/paper')
       .send({
         paper,
+        // Entered at the issuing commune, which found the entry in its register book.
+        actingCommuneCode: TONLE_BASAK,
+        registerBookCheck: { checked: true, entryNo: '0157' },
         lastNameKh: 'កែវ',
         firstNameKh: 'ចន្ទា',
         lastNameEn: 'KEO',
@@ -428,7 +431,8 @@ describe('birth registration + QR', () => {
         father: { idNumber: NID.A_FATHER },
       })
       .expect(201);
-    expect(d.body).toMatchObject({ source: 'PAPER_CERTIFICATE', status: 'DRAFT', notificationRef: null, notified: null, paper, kidc: null });
+    expect(d.body).toMatchObject({ source: 'PAPER_CERTIFICATE', status: 'DRAFT', notificationRef: null, notified: null, paper, kidc: null, confirmerRole: 'PARENT' });
+    expect(d.body.verification).toMatchObject({ status: 'VERIFIED', reason: null, issuingCommune: { code: TONLE_BASAK } });
     expect(d.body.issues.filter((i: { severity: string }) => i.severity === 'ERROR')).toEqual([]);
     expect(d.body.fields.mother).toMatchObject({ idNumber: NID.A_MOTHER, lastNameEn: expect.any(String) }); // filled from the ID register
     const regId = d.body.registrationId;
@@ -465,8 +469,10 @@ describe('birth registration + QR', () => {
       dob: '2018-02-03',
       residenceAtBirth: { provinceCode: '12', districtCode: '1201', communeCode: TONLE_BASAK, villageCode: VILLAGES[TONLE_BASAK] },
       mother: { idNumber: NID.A_MOTHER },
+      actingCommuneCode: TONLE_BASAK,
+      registerBookCheck: { checked: true, entryNo: '0042' },
     };
-    const paper = { registerBookNo: '01/2018', certificateNo: '0042', registeredAt: '2018-02-10', registrarName: 'ហេង សុខា' };
+    const paper = { legacyType: 'BIRTH_CERTIFICATE', registerBookNo: '01/2018', certificateNo: '0042', registeredAt: '2018-02-10', registrarName: 'ហេង សុខា' };
     const before = await request(INST)
       .post('/moi/registrations/paper')
       .send({ ...child, paper: { ...paper, registeredAt: '2018-01-30' } })
@@ -475,6 +481,82 @@ describe('birth registration + QR', () => {
     await request(INST).post('/moi/registrations/paper').send({ ...child, paper }).expect(201); // nothing was saved before
     const again = await request(INST).post('/moi/registrations/paper').send({ ...child, paper }).expect(409);
     expect(again.body.error).toBe('PAPER_CERTIFICATE_ALREADY_DIGITISED');
+  });
+
+  it('paper certificate: entered at another commune → NEEDS_VERIFICATION until the issuing commune finds the entry', async () => {
+    const body = {
+      paper: { legacyType: 'BIRTH_CONFIRMATION', registerBookNo: '02/2020', certificateNo: '0088', registeredAt: '2020-03-02', registrarName: 'ហេង សុខា' },
+      // The family now lives in Wat Phnom; the certificate was issued by Tonle Basak.
+      actingCommuneCode: WAT_PHNOM,
+      registerBookCheck: { checked: true, entryNo: '0088' }, // does not count: Wat Phnom cannot check Tonle Basak's book
+      lastNameKh: 'កែវ',
+      firstNameKh: 'វណ្ណា',
+      lastNameEn: 'KEO',
+      firstNameEn: 'VANNA',
+      gender: 'M',
+      dob: '2020-02-20',
+      residenceAtBirth: { provinceCode: '12', districtCode: '1201', communeCode: TONLE_BASAK, villageCode: VILLAGES[TONLE_BASAK] },
+      mother: { idNumber: NID.A_MOTHER },
+      father: { idNumber: NID.A_FATHER },
+    };
+    const d = await request(INST).post('/moi/registrations/paper').send(body).expect(201);
+    expect(d.body).toMatchObject({ status: 'NEEDS_VERIFICATION', paper: { legacyType: 'BIRTH_CONFIRMATION' } });
+    expect(d.body.verification).toMatchObject({ status: 'NEEDS_VERIFICATION', reason: 'OTHER_COMMUNE', issuingCommune: { code: TONLE_BASAK }, createdByCommune: { code: WAT_PHNOM } });
+    const id = d.body.registrationId;
+    const send = await request(INST).post(`/moi/registrations/${id}/send-to-parents`).expect(409);
+    expect(send.body.error).toBe('NEEDS_VERIFICATION');
+    const other = await request(INST).post(`/moi/registrations/${id}/register-book-check`).send({ actingCommuneCode: WAT_PHNOM, checked: true, entryNo: '0088' }).expect(403);
+    expect(other.body.error).toBe('NOT_ISSUING_COMMUNE');
+    const wrong = await request(INST).post(`/moi/registrations/${id}/register-book-check`).send({ actingCommuneCode: TONLE_BASAK, checked: true, entryNo: '0089', note: 'Entry 0088 is another child' }).expect(200);
+    expect(wrong.body).toMatchObject({ status: 'NEEDS_VERIFICATION', verification: { reason: 'NO_MATCH' } });
+    const ok = await request(INST).post(`/moi/registrations/${id}/register-book-check`).send({ actingCommuneCode: TONLE_BASAK, checked: true, entryNo: '0088' }).expect(200);
+    expect(ok.body).toMatchObject({ status: 'DRAFT', verification: { status: 'VERIFIED', check: { byCommuneCode: TONLE_BASAK } } });
+    await request(INST).post(`/moi/registrations/${id}/send-to-parents`).expect(200);
+  });
+
+  it('paper certificate of an adult: the person confirms their own registration in CamDigiKey (15+, with an ID card)', async () => {
+    const me = CITIZENS.find((c) => c.nid === NID.STRANGER)!;
+    const d = await request(INST)
+      .post('/moi/registrations/paper')
+      .send({
+        paper: { legacyType: 'BIRTH_CONFIRMATION', registerBookNo: '01/1980', certificateNo: '0012', registeredAt: '1980-01-05', registrarName: 'ហេង សុខា' },
+        actingCommuneCode: TONLE_BASAK,
+        registerBookCheck: { checked: true, entryNo: '0012' },
+        lastNameKh: me.lastNameKh,
+        firstNameKh: me.firstNameKh,
+        lastNameEn: me.lastNameEn,
+        firstNameEn: me.firstNameEn,
+        gender: me.gender,
+        dob: me.dob,
+        residenceAtBirth: { provinceCode: '12', districtCode: '1201', communeCode: TONLE_BASAK, villageCode: VILLAGES[TONLE_BASAK] },
+        // The parents are not in the ID register: their details are copied from the certificate.
+        mother: {
+          lastNameKh: 'សុខ',
+          firstNameKh: 'ណារី',
+          lastNameEn: 'SOK',
+          firstNameEn: 'NARY',
+          nationality: 'KHM',
+          dob: '1955-03-01',
+          placeOfBirth: { code: VILLAGES[TONLE_BASAK] },
+        },
+        subjectIdNumber: NID.STRANGER,
+      })
+      .expect(201);
+    expect(d.body).toMatchObject({ status: 'DRAFT', subjectIdNumber: NID.STRANGER, confirmerRole: 'SUBJECT' });
+    const regId = d.body.registrationId;
+    await request(INST).post(`/moi/registrations/${regId}/send-to-parents`).expect(200);
+    const auth = await phone(NID.STRANGER);
+    const arrived = await waitFor(async () =>
+      (await request(INST).get('/camdigikey/me/inbox').set(auth)).body.registrations?.some(
+        (r: { registrationId: string; confirmerRole: string }) => r.registrationId === regId && r.confirmerRole === 'SUBJECT',
+      ),
+    );
+    expect(arrived).toBe(true);
+    const c = await request(INST).post(`/camdigikey/me/registrations/${regId}/confirm`).set(auth).expect(200);
+    expect(isValidKidc(c.body.kidc)).toBe(true);
+    // Somebody else cannot confirm it (only the person themself was asked).
+    const other = await request(INST).post(`/moi/registrations/${regId}/parent-confirm`).send({ confirmedByNid: NID.A_MOTHER });
+    expect(other.status).toBe(403);
   });
 
   /** A family-A child declared at the commune (no hospital notice). */
@@ -496,7 +578,11 @@ describe('birth registration + QR', () => {
       });
   const daysAgo = (n: number) => new Date(Date.parse(`${todayIct()}T00:00:00Z`) - n * 86_400_000).toISOString().slice(0, 10);
   const CHIEF = { name: 'សុខ ពិសិដ្ឋ', statementDate: daysAgo(1) };
-  const WITNESSES = [NID.C_MOTHER, NID.STRANGER];
+  const WITNESSES = [
+    { nid: NID.C_MOTHER, confirmedBy: 'THUMBPRINT' },
+    { nid: NID.STRANGER, confirmedBy: 'CAMDIGIKEY' },
+  ];
+  const REASON = 'Born at home; the family lived far from the commune office';
 
   /** Send to parents, the mother confirms in CamDigiKey; returns the confirm answer. */
   async function confirmByMother(regId: string) {
@@ -507,39 +593,45 @@ describe('birth registration + QR', () => {
   }
 
   it('declared birth: born at home 5 days ago, a village chief statement is enough → record with a new register entry', async () => {
-    const d = await declare(daysAgo(5), 'សុខា', 'SOKHA', { villageChief: CHIEF }).expect(201);
-    expect(d.body).toMatchObject({ source: 'BIRTH_DECLARATION', notificationRef: null, notified: null, paper: null });
-    expect(d.body.declaration).toMatchObject({ declaredAt: todayIct(), tier: 'ON_TIME', birthSetting: 'HOME', villageChief: CHIEF, witnesses: [] });
+    // Actually born in another village: kept as evidence only; the place of birth on the record is the residence.
+    const birthPlace = { villageCode: VILLAGES[WAT_PHNOM], detail: 'At the grandmother’s house' };
+    const d = await declare(daysAgo(5), 'សុខា', 'SOKHA', { villageChief: CHIEF, birthPlace }).expect(201);
+    expect(d.body).toMatchObject({ source: 'BIRTH_DECLARATION', notificationRef: null, notified: null, paper: null, verification: null });
+    expect(d.body.declaration).toMatchObject({ declaredAt: todayIct(), tier: 'ON_TIME', birthSetting: 'HOME', villageChief: CHIEF, witnesses: [], birthPlace });
+    expect(d.body.fields.placeOfBirthCode).toBe(VILLAGES[TONLE_BASAK]);
     const inbox = await request(INST).get(`/moi/registrations?commune=${TONLE_BASAK}`).expect(200);
     expect(inbox.body.map((r: { registrationId: string }) => r.registrationId)).toContain(d.body.registrationId);
     const c = await confirmByMother(d.body.registrationId);
     const cert = await request(INST).get(`/moi/clerk/records/${c.kidc}/certificate`).expect(200);
     expect(cert.body.record.registerBookNo).toBe(`01/${todayIct().slice(0, 4)}`);
+    expect(cert.body.record.placeOfBirth.code).toBe(VILLAGES[TONLE_BASAK]);
     const v = await request(INST).get(`/moi/verify/${c.qrToken}`).expect(200);
     expect(v.body).toMatchObject({ status: 'valid', childNameEn: 'KEO SOKHA' });
   });
 
-  it('declared birth: a 2-year-old never registered needs witnesses, the chief and a court decision number', async () => {
+  it('declared birth: a 2-year-old never registered needs witnesses, the chief and a reason, and no court decision', async () => {
     const dob = daysAgo(730);
-    const noCourt = await declare(dob, 'ដារា', 'DARA', { witnesses: WITNESSES, villageChief: CHIEF }).expect(422);
-    expect(noCourt.body.details.issues.map((i: { code: string }) => i.code)).toContain('COURT_DECISION_REQUIRED');
+    const noReason = await declare(dob, 'ដារា', 'DARA', { witnesses: WITNESSES, villageChief: CHIEF }).expect(422);
+    expect(noReason.body.details.issues.map((i: { code: string }) => i.code)).toContain('LATE_REASON_MISSING');
     const inbox = await request(INST).get('/moi/registrations').expect(200);
     expect(inbox.body.some((r: { fields: { dob: string } }) => r.fields.dob === dob)).toBe(false); // nothing saved
-    const d = await declare(dob, 'ដារា', 'DARA', { witnesses: WITNESSES, villageChief: CHIEF, courtDecisionNo: '១២៣/២០២៦' }).expect(201);
-    expect(d.body.declaration).toMatchObject({ tier: 'VERY_LATE', courtDecisionNo: '១២៣/២០២៦' });
+    const d = await declare(dob, 'ដារា', 'DARA', { witnesses: WITNESSES, villageChief: CHIEF, lateReason: REASON }).expect(201);
+    expect(d.body.declaration).toMatchObject({ tier: 'LATE', lateReason: REASON });
     expect(d.body.declaration.witnesses).toEqual([
-      expect.objectContaining({ nid: NID.C_MOTHER, nameEn: expect.any(String) }),
-      expect.objectContaining({ nid: NID.STRANGER, nameEn: expect.any(String) }),
+      expect.objectContaining({ nid: NID.C_MOTHER, confirmedBy: 'THUMBPRINT', nameEn: expect.any(String) }),
+      expect.objectContaining({ nid: NID.STRANGER, confirmedBy: 'CAMDIGIKEY', nameEn: expect.any(String) }),
     ]);
-    expect(d.body.issues.map((i: { code: string }) => i.code)).toContain('DECLARATION_LATE'); // a warning, not a block
+    const codes = d.body.issues.map((i: { code: string }) => i.code);
+    expect(codes).toContain('DECLARATION_LATE'); // a warning, not a block
+    expect(codes).not.toContain('COURT_DECISION_REQUIRED');
     const c = await confirmByMother(d.body.registrationId);
     expect(isValidKidc(c.kidc)).toBe(true);
   });
 
   it('declared birth: a parent cannot witness; 3 months late with witnesses only is not enough', async () => {
-    const parent = await declare(daysAgo(10), 'ស្រីមុំ', 'SREYMOM', { witnesses: [NID.A_FATHER, NID.STRANGER] }).expect(422);
+    const parent = await declare(daysAgo(10), 'ស្រីមុំ', 'SREYMOM', { witnesses: [{ nid: NID.A_FATHER, confirmedBy: 'THUMBPRINT' }, WITNESSES[1]] }).expect(422);
     expect(parent.body.details.issues.map((i: { code: string }) => i.code)).toContain('WITNESS_IS_PARENT');
-    const late = await declare(daysAgo(90), 'ស្រីមុំ', 'SREYMOM', { witnesses: WITNESSES }).expect(422);
+    const late = await declare(daysAgo(90), 'ស្រីមុំ', 'SREYMOM', { witnesses: WITNESSES, lateReason: REASON }).expect(422);
     expect(late.body.details.issues.map((i: { code: string }) => i.code)).toContain('DECLARATION_EVIDENCE_MISSING');
   });
 

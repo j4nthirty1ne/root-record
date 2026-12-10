@@ -11,7 +11,6 @@ import {
   isKhmerText,
   isLatinName,
   levenshtein,
-  normaliseCourtDecisionNo,
   normaliseKhmerName,
   normaliseLatinName,
   villageChain,
@@ -76,46 +75,58 @@ export interface ValidationContext {
   expectedLunar: string | null;
   /** Registration date on the paper certificate being digitised (YYYY-MM-DD); absent for every other draft. */
   paperRegisteredAt?: string | null;
+  /** Document type of that paper certificate. */
+  paperLegacyType?: LegacyType | null;
   /** Evidence of a birth declared at the commune (no hospital notice, no paper certificate); absent otherwise. */
   declaration?: DeclarationEvidence | null;
+  /**
+   * The person's own ID card, for a clerk-started draft: entered number + register entry (null when not found).
+   * With it a person aged 15+ confirms their own registration, so the parents need no ID number.
+   */
+  subject?: { nid: string; ref: CitizenRef | null } | null;
 }
 
-/**
- * How late a birth is declared. TODO(policy): the thresholds are assumptions, to confirm with MoI.
- * Within 30 days: 2 witnesses OR a village chief statement. Up to a year: both. Over a year: both + a court decision.
- */
+// ── Rules for registrations started at the commune ───────────────────────────
+// Based on the MoI civil registration handbook and 2024 GDI guidance — verify with GDI (TODO(policy)).
+
+/** A birth declared within this many days is on time; later it is a late registration. */
 export const DECLARATION_ON_TIME_DAYS = 30;
-export const DECLARATION_COURT_AFTER_DAYS = 365;
 export const MIN_WITNESS_AGE = 18;
 export const WITNESSES_REQUIRED = 2;
-export type DeclarationTier = 'ON_TIME' | 'LATE' | 'VERY_LATE';
+/** From this age the person confirms their own registration in CamDigiKey (when they hold an ID card). */
+export const SELF_CONFIRM_AGE = 15;
+/** Paper documents: a birth certificate, or (records before 2025) a birth confirmation certificate. */
+export type LegacyType = 'BIRTH_CERTIFICATE' | 'BIRTH_CONFIRMATION';
+export const BIRTH_CONFIRMATION_UNTIL = '2025-01-01';
+export type DeclarationTier = 'ON_TIME' | 'LATE';
+export type WitnessMethod = 'THUMBPRINT' | 'CAMDIGIKEY';
 
 export function declarationTier(dob: string, declaredAt: string): DeclarationTier {
-  const days = daysBetween(dob, declaredAt);
-  return days <= DECLARATION_ON_TIME_DAYS ? 'ON_TIME' : days <= DECLARATION_COURT_AFTER_DAYS ? 'LATE' : 'VERY_LATE';
+  return daysBetween(dob, declaredAt) <= DECLARATION_ON_TIME_DAYS ? 'ON_TIME' : 'LATE';
 }
 
 export interface DeclarationEvidence {
   /** YYYY-MM-DD, the day the clerk took the declaration. */
   declaredAt: string;
-  /** Witness ID numbers as entered, each with its register entry (null when not in the register). */
-  witnesses: Array<{ nid: string; ref: CitizenRef | null }>;
+  /** Each witness: ID number as entered, its register entry (null when not found), how they confirmed. */
+  witnesses: Array<{ nid: string; ref: CitizenRef | null; confirmedBy: WitnessMethod }>;
   villageChief: { name: string; statementDate: string } | null;
-  courtDecisionNo: string | null;
+  /** Required for a late registration (more than 30 days after the birth). */
+  lateReason: string | null;
 }
 
-/** The evidence rules for a declared birth (pure). */
+/**
+ * Evidence for a declared birth (pure). Within 30 days: a village chief statement or 2 witnesses. Later, at any age:
+ * 2 witnesses, a village chief statement and the reason for the late registration. A court is never needed to
+ * register late; it is only needed to change an existing record.
+ */
 export function checkDeclaration(d: DraftFields, ev: DeclarationEvidence): ValidationIssue[] {
   const T = CorrectionType.DATE_OF_BIRTH;
   const issues: ValidationIssue[] = [];
   if (!isIsoDate(d.dob) || !isIsoDate(ev.declaredAt)) return issues; // the date of birth rule reports it
   const tier = declarationTier(d.dob, ev.declaredAt);
   const days = daysBetween(d.dob, ev.declaredAt);
-  if (tier !== 'ON_TIME') {
-    issues.push(
-      E('DECLARATION_LATE', 'declaration', T, `Declared ${days} days after the birth (${tier === 'LATE' ? 'late' : 'over a year late'})`, { tier, days }, 'WARNING'),
-    );
-  }
+  if (tier === 'LATE') issues.push(E('DECLARATION_LATE', 'declaration', T, `Late registration: declared ${days} days after the birth`, { tier, days }, 'WARNING'));
 
   const parents = new Set([d.mother?.idNumber, d.father?.idNumber].filter(Boolean));
   const seen = new Set<string>();
@@ -125,34 +136,82 @@ export function checkDeclaration(d: DraftFields, ev: DeclarationEvidence): Valid
     seen.add(w.nid);
     if (parents.has(w.nid)) issues.push(E('WITNESS_IS_PARENT', field, T, 'A parent cannot be a witness of their own child’s birth'));
     else if (!w.ref) issues.push(E('WITNESS_NOT_IN_REGISTER', field, T, `Witness ${w.nid} is not in the national ID register`));
-    else if (ageInYears(w.ref.dob, ev.declaredAt) < MIN_WITNESS_AGE) {
-      issues.push(E('WITNESS_UNDER_18', field, T, `Witness ${w.nid} is under ${MIN_WITNESS_AGE}`));
-    }
+    else if (ageInYears(w.ref.dob, ev.declaredAt) < MIN_WITNESS_AGE) issues.push(E('WITNESS_UNDER_18', field, T, `Witness ${w.nid} is under ${MIN_WITNESS_AGE}`));
   });
 
-  const chief = !!ev.villageChief?.name.trim() && isIsoDate(ev.villageChief.statementDate);
+  const chief = !!ev.villageChief?.name.trim() && isIsoDate(ev.villageChief?.statementDate ?? '');
   if (ev.villageChief && !chief) {
     issues.push(E('VILLAGE_CHIEF_STATEMENT_INVALID', 'declaration.villageChief', T, 'The village chief statement needs the chief’s name and the date of the statement'));
   }
-  const witnessCount = ev.witnesses.length;
-  const enoughWitnesses = witnessCount >= WITNESSES_REQUIRED;
-  const needs = tier === 'ON_TIME' ? 'witnesses or a village chief statement' : 'witnesses and a village chief statement';
-  if (tier === 'ON_TIME' ? !(enoughWitnesses || chief) : !(enoughWitnesses && chief)) {
+  const enoughWitnesses = ev.witnesses.length >= WITNESSES_REQUIRED;
+  if (tier === 'ON_TIME' ? !(chief || enoughWitnesses) : !(chief && enoughWitnesses)) {
+    const needs = tier === 'ON_TIME' ? `a village chief statement or ${WITNESSES_REQUIRED} witnesses` : `${WITNESSES_REQUIRED} witnesses and a village chief statement`;
     issues.push(
-      E('DECLARATION_EVIDENCE_MISSING', 'declaration', T, `A birth declared ${days} days after it needs ${WITNESSES_REQUIRED} ${needs}`, {
+      E('DECLARATION_EVIDENCE_MISSING', 'declaration', T, `A birth declared ${days} days after it needs ${needs}`, {
         tier,
-        witnesses: witnessCount,
+        witnesses: ev.witnesses.length,
         witnessesRequired: WITNESSES_REQUIRED,
         villageChief: chief,
       }),
     );
   }
-  if (tier === 'VERY_LATE' && !normaliseCourtDecisionNo(ev.courtDecisionNo)) {
-    issues.push(
-      E('COURT_DECISION_REQUIRED', 'declaration.courtDecisionNo', T, `A birth declared more than ${DECLARATION_COURT_AFTER_DAYS} days after it needs a court decision number`, { tier, days }),
-    );
+  if (tier === 'LATE' && !ev.lateReason?.trim()) {
+    issues.push(E('LATE_REASON_MISSING', 'declaration.lateReason', T, 'A late registration needs the reason it was not declared within 30 days'));
   }
   return issues;
+}
+
+/** The person's own ID card (clerk-started drafts): in the register, and the same date of birth. */
+function checkSubject(d: DraftFields, subject: { nid: string; ref: CitizenRef | null }): ValidationIssue[] {
+  const T = CorrectionType.DATE_OF_BIRTH;
+  if (!subject.ref) return [E('SUBJECT_ID_NOT_FOUND', 'subjectIdNumber', T, `ID number ${subject.nid} is not in the national ID register`)];
+  if (isIsoDate(d.dob) && subject.ref.dob !== d.dob) {
+    return [E('SUBJECT_DOB_MISMATCH', 'subjectIdNumber', T, `The ID card of ${subject.nid} gives ${subject.ref.dob} as date of birth, not ${d.dob}`)];
+  }
+  return [];
+}
+
+/**
+ * Who confirms a registration in CamDigiKey (pure). Under 15: a parent on the record. From 15 the person themself,
+ * when they hold an ID card (a CamDigiKey account needs one); without a card a parent still confirms for them.
+ */
+export function confirmersFor(r: {
+  dob: string;
+  today: string;
+  subjectIdNumber: string | null;
+  motherIdNumber: string | null;
+  fatherIdNumber: string | null;
+}): { role: 'PARENT' | 'SUBJECT'; nids: string[] } {
+  if (r.subjectIdNumber && isIsoDate(r.dob) && ageInYears(r.dob, r.today) >= SELF_CONFIRM_AGE) return { role: 'SUBJECT', nids: [r.subjectIdNumber] };
+  return { role: 'PARENT', nids: [r.motherIdNumber, r.fatherIdNumber].filter((x): x is string => !!x) };
+}
+
+export interface RegisterBookCheck {
+  checked: boolean;
+  entryNo: string | null;
+  note: string | null;
+  /** Commune whose clerk did the check. */
+  byCommuneCode: string;
+}
+
+/** Certificate and entry numbers compare as numbers when they are numbers ("0157" = "157"). */
+const sameEntryNo = (a: string, b: string) => {
+  const n = (v: string) => (/^\d+$/.test(v.trim()) ? String(Number(v.trim())) : v.trim().toUpperCase());
+  return n(a) === n(b);
+};
+
+/**
+ * Whether a paper certificate is verified (pure): only the issuing commune can check its own register book, and the
+ * entry it finds must have the certificate's number. Anything else leaves the draft NEEDS_VERIFICATION.
+ */
+export function registerBookStatus(
+  check: RegisterBookCheck | null,
+  certificate: { communeCode: string; certificateNo: string },
+): { status: 'VERIFIED' | 'NEEDS_VERIFICATION'; reason: 'NOT_CHECKED' | 'OTHER_COMMUNE' | 'NO_MATCH' | null } {
+  if (!check?.checked) return { status: 'NEEDS_VERIFICATION', reason: 'NOT_CHECKED' };
+  if (check.byCommuneCode !== certificate.communeCode) return { status: 'NEEDS_VERIFICATION', reason: 'OTHER_COMMUNE' };
+  if (!check.entryNo || !sameEntryNo(check.entryNo, certificate.certificateNo)) return { status: 'NEEDS_VERIFICATION', reason: 'NO_MATCH' };
+  return { status: 'VERIFIED', reason: null };
 }
 
 /** Plausible parent age at the birth: outside → WARNING; below the hard minimum → ERROR. */
@@ -328,6 +387,18 @@ export function validateDraft(d: DraftFields, ctx: ValidationContext): Validatio
         E('PAPER_REGISTERED_BEFORE_BIRTH', 'dob', T.DATE_OF_BIRTH, `The paper certificate was registered on ${paperAt}, before the date of birth ${d.dob}`, { paperRegisteredAt: paperAt }),
       );
     }
+    if (ctx.paperLegacyType === 'BIRTH_CONFIRMATION' && isIsoDate(paperAt) && paperAt >= BIRTH_CONFIRMATION_UNTIL) {
+      issues.push(
+        E(
+          'LEGACY_TYPE_UNEXPECTED',
+          'paper.legacyType',
+          T.DATE_OF_BIRTH,
+          `A birth confirmation certificate dated ${paperAt}: these were issued for records before ${BIRTH_CONFIRMATION_UNTIL.slice(0, 4)}, check the document type`,
+          undefined,
+          'WARNING',
+        ),
+      );
+    }
   }
 
   // 5. Lunar date (optional; auto-computed — flags stale values)
@@ -381,8 +452,11 @@ export function validateDraft(d: DraftFields, ctx: ValidationContext): Validatio
   if (d.mother?.idNumber && d.father?.idNumber && d.mother.idNumber === d.father.idNumber) {
     issues.push(E('PARENT_ID_DUPLICATED', 'father.idNumber', T.PARENT_DETAILS, 'Mother and father cannot have the same ID number'));
   }
-  if (!d.mother?.idNumber && !d.father?.idNumber) {
-    issues.push(E('PARENT_ID_MISSING', 'mother.idNumber', T.PARENT_DETAILS, 'At least one parent needs a national ID number to confirm the registration in CamDigiKey'));
+  // A person who confirms their own registration (15+, with an ID card) does not need a parent's ID number.
+  const selfConfirms = !!ctx.subject?.ref && isIsoDate(d.dob) && ageInYears(d.dob, ctx.today) >= SELF_CONFIRM_AGE;
+  if (ctx.subject) issues.push(...checkSubject(d, ctx.subject));
+  if (!d.mother?.idNumber && !d.father?.idNumber && !selfConfirms) {
+    issues.push(E('PARENT_ID_MISSING', 'mother.idNumber', T.PARENT_DETAILS, 'At least one parent needs a national ID number to confirm the registration in CamDigiKey (or, from 15, the person’s own ID card)'));
   }
 
   // Birth declared at the commune: the evidence its lateness requires.

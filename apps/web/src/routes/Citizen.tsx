@@ -378,7 +378,7 @@ function InboxTab({ userId, token }: { userId: string; token: string }) {
       {pendingRegs.map((r) => (
         <article key={r.registrationId} className="overflow-hidden rounded-2xl border-2 border-accent shadow-sm">
           <div className="flex items-center gap-2 bg-accent p-3 text-white">
-            <Baby className="size-5" /> <b>{t('citizen.confirmBirth')}</b>
+            <Baby className="size-5" /> <b>{t(r.confirmerRole === 'SUBJECT' ? 'citizen.confirmOwnBirth' : 'citizen.confirmBirth')}</b>
           </div>
           <div className="space-y-1 p-3 text-sm">
             <div className="text-lg font-bold">{r.child.nameKh}</div>
