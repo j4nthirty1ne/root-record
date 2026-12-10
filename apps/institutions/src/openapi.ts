@@ -19,6 +19,7 @@ const TAGS: Array<{ name: string; description: string }> = [
   { name: 'moeys-school', description: `MoEYS school enrolment. ${ASSUMED}` },
   { name: 'gdi-id', description: 'GDI national ID applications (prototype).' },
   { name: 'passport', description: 'Passport applications (prototype).' },
+  { name: 'commune-police', description: `Commune administrative police post (ប៉ុស្តិ៍នគរបាលរដ្ឋបាល): family books and residence books. ${ASSUMED}` },
   { name: 'admin', description: 'Demo tooling.' },
   { name: 'health', description: 'Liveness.' },
 ];
@@ -27,7 +28,8 @@ export function buildOpenApi(app: INestApplication): OpenAPIObject {
   const builder = new DocumentBuilder()
     .setTitle('Root Record — institution mocks')
     .setDescription(
-      'MOH, MOI civil registry (birth record owner), CamDigiKey (KYC mirror + consent extension), MOEYS school, GDI national ID, Passport. ' +
+      'MOH, MOI civil registry (birth record owner), CamDigiKey (KYC mirror + consent extension), MOEYS school, GDI national ID, Passport, ' +
+        'commune police (family books). ' +
         'Endpoints marked [gateway only] reject calls that do not carry a CamDX gateway signature. ' +
         'Only the CamDigiKey KYC endpoints follow a published API; the other contracts are assumptions to confirm with each ministry.',
     )
@@ -43,6 +45,7 @@ export const SPLIT: Array<{ file: string; title: string; tags: string[]; status:
   { file: 'moi-civil-registry.json', title: 'MoI civil registry (mock)', tags: ['moi-registry'], status: 'assumed' },
   { file: 'moh.json', title: 'MoH birth notifications (mock)', tags: ['moh'], status: 'assumed' },
   { file: 'moeys.json', title: 'MoEYS school enrolment (mock)', tags: ['moeys-school'], status: 'assumed' },
+  { file: 'commune-police.json', title: 'Commune police family books (mock)', tags: ['commune-police'], status: 'assumed' },
   { file: 'verify.json', title: 'Certificate verification (mock)', tags: ['verify'], status: 'assumed' },
   { file: 'camdigikey-kyc.json', title: 'CamDigiKey KYC (mock of the published API)', tags: ['camdigikey-kyc'], status: 'mirrors-published-api' },
 ];

@@ -241,6 +241,30 @@ async function main(): Promise<void> {
   const vRe = await http<Any>('GET', `${INST}/moi/verify/${reencoded}`);
   check('non-canonical signature encoding → status=invalid', vRe.body.status === 'invalid');
 
+  step('Family book: MOI told the commune police over CamDX (family-book-member-add) right after issuing the record');
+  const fbA = cA.body.familyBook as Any;
+  info('family book', fbA);
+  check(
+    "child added to the parents' family book FB-120101-0035 as កូន (line 3)",
+    fbA?.status === 'ADDED' && fbA.familyBookNo === 'FB-120101-0035' && fbA.seq === 3 && fbA.relationship === 'កូន',
+    fbA,
+  );
+  const bookA = await http<Any>('GET', `${INST}/commune-police/office/family-books/FB-120101-0035`);
+  const lineA = (bookA.body.members as Any[] | undefined)?.find((m: Any) => m.kidc === ridA);
+  check(
+    'the line came from MOI, with the birth record (certificate no., version 1) as evidence',
+    lineA?.source === 'MOI' && lineA.evidence?.recordRef?.certificateNo === recA.certificateNo && lineA.evidence?.recordRef?.version === 1,
+    lineA,
+  );
+  const fbMsg = ((await http<Any[]>('GET', `${GW}/exchange/requests/${fbA?.gatewayRequestId}`)).body ?? []).find((r: Any) => r.service?.endsWith('/family-book-member-add'));
+  const fieldsA = [...new Set(((fbMsg?.fieldsSent ?? []) as string[]).map((x) => x.split('.')[0]))].sort();
+  info('fields MOI sent', fieldsA.join(', '));
+  check(
+    "minimal: KIDC, name, sex, date of birth, parents' IDs, record ref (no informant, no occupation, no place of birth)",
+    fieldsA.join() === 'dob,fatherNid,firstNameEn,firstNameKh,gender,kidc,lastNameEn,lastNameKh,motherNid,recordRef',
+    fieldsA,
+  );
+
   // ══ Scenario B ══════════════════════════════════════════════════════════
   section('B. Inconsistent data is caught by validation before saving');
   step('Hospital typed the Latin name inconsistently: Kh "ចាន់ សុភា" vs Latin "KHAN SOPHEA"');
@@ -267,6 +291,10 @@ async function main(): Promise<void> {
   const cB2 = await sendAndConfirm(draftB.registrationId, NID.B_MOTHER);
   expectStatus(cB2, 200, 'send to parents + mother confirms');
   info('KIDC', cB2.body.kidc);
+  const fbB = (cB2.body as Any).familyBook as Any;
+  check('the mother holds no family book → task “ត្រូវបង្កើតសៀវភៅគ្រួសារ” at the police post, the birth still registered', fbB?.status === 'PENDING_TASK' && fbB.task?.titleKh === 'ត្រូវបង្កើតសៀវភៅគ្រួសារ', fbB);
+  const tasksB = await http<Any[]>('GET', `${INST}/commune-police/office/tasks?status=OPEN`);
+  check('the task is open for this child', (tasksB.body ?? []).some((x: Any) => x.child?.kidc === cB2.body.kidc && x.status === 'OPEN'), tasksB.body);
 
   // ══ Scenario C ══════════════════════════════════════════════════════════
   section(`C. School enrolment (${nameEn(S.C)}, ${S.C.kidc}, born ${S.C.dob})`);

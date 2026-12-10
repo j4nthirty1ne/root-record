@@ -1199,6 +1199,14 @@
           },
           "record": {
             "$ref": "#/components/schemas/RootRecordDto"
+          },
+          "familyBook": {
+            "description": "family-book-member-add (commune police, via CamDX): the child added to the parents’ family book, or a pending task",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FamilyBookOutcomeDto"
+              }
+            ]
           }
         },
         "required": [
@@ -1208,7 +1216,8 @@
           "qrToken",
           "verifyUrl",
           "warnings",
-          "record"
+          "record",
+          "familyBook"
         ]
       },
       "CorrectionDto": {
@@ -1447,6 +1456,81 @@
           "residenceVillageCode",
           "mother",
           "father"
+        ]
+      },
+      "FamilyBookOutcomeDto": {
+        "type": "object",
+        "properties": {
+          "familyBookNo": {
+            "type": "string",
+            "nullable": true,
+            "example": "FB-120101-0035"
+          },
+          "seq": {
+            "type": "number",
+            "nullable": true,
+            "example": 3
+          },
+          "relationship": {
+            "type": "string",
+            "nullable": true,
+            "example": "កូន"
+          },
+          "task": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FamilyBookTaskRefDto"
+              }
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ADDED",
+              "ALREADY_MEMBER",
+              "PENDING_TASK",
+              "FAILED"
+            ]
+          },
+          "gatewayRequestId": {
+            "type": "string",
+            "nullable": true,
+            "description": "CamDX request id of the call"
+          }
+        },
+        "required": [
+          "familyBookNo",
+          "seq",
+          "relationship",
+          "task",
+          "status",
+          "gatewayRequestId"
+        ]
+      },
+      "FamilyBookTaskRefDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "CREATE_FAMILY_BOOK",
+              "CHOOSE_FAMILY_BOOK"
+            ]
+          },
+          "titleKh": {
+            "type": "string",
+            "example": "ត្រូវបង្កើតសៀវភៅគ្រួសារ"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "titleKh"
         ]
       },
       "HistoryDto": {

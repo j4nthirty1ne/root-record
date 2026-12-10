@@ -1,7 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { AREA_LEVELS, AREA_TYPES } from '@rr/shared';
 import { AdminCodesDto, ReceivingCommuneDto } from '../common/admin-codes.dto';
-import { OBJ, ParentRecordDto, PlaceDto, ResidenceDto, RootRecordDto } from '../common/api-docs';
+import { FamilyBookOutcomeDto, OBJ, ParentRecordDto, PlaceDto, ResidenceDto, RootRecordDto } from '../common/api-docs';
 
 export class ValidationIssueDto {
   @ApiProperty({ example: 'GENDER_MISMATCH_HOSPITAL' }) code!: string;
@@ -65,6 +65,8 @@ export class ConfirmResultDto {
   @ApiProperty() verifyUrl!: string;
   @ApiProperty({ type: [ValidationIssueDto] }) warnings!: ValidationIssueDto[];
   @ApiProperty({ type: RootRecordDto }) record!: RootRecordDto;
+  @ApiProperty({ type: FamilyBookOutcomeDto, description: 'family-book-member-add (commune police, via CamDX): the child added to the parents’ family book, or a pending task' })
+  familyBook!: FamilyBookOutcomeDto;
 }
 
 export class RecordSummaryDto {

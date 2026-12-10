@@ -31,6 +31,7 @@ const MEMBERS: Record<MemberCode, string> = {
   [MemberCode.MOEYS]: 'Ministry of Education, Youth and Sport',
   [MemberCode.GDI]: 'General Department of Identification — National ID cards',
   [MemberCode.PASSPORT]: 'Passport Office',
+  [MemberCode.COMMUNE_POLICE]: 'Commune Administrative Police (ប៉ុស្តិ៍នគរបាលរដ្ឋបាល) — family books and residence books',
 };
 
 const NAMES = [F.lastNameKh, F.firstNameKh, F.lastNameEn, F.firstNameEn];
@@ -152,6 +153,16 @@ async function main(): Promise<void> {
   const getIdCard = await svc(moi, ServiceCode.getIdCard, 'GET', '/moi/citizens/{path}/id-card', "The holder's own national ID card, for the digital card in CamDigiKey", { filter: true });
   const createConsentRequest = await svc(cdk, ServiceCode.createConsentRequest, 'POST', '/camdigikey/consent-requests', `${EXT}An institution asks for consent (requester = calling member)`);
   const getConsentToken = await svc(cdk, ServiceCode.getConsentToken, 'GET', '/camdigikey/consent-requests/{path}/token', `${EXT}The requester collects its approved consent token (once)`);
+  const police = subsystemId[MemberCode.COMMUNE_POLICE]!;
+  // Body = the record reference and version, KIDC, the child's name, sex and date of birth, the parents' IDs; nothing else.
+  const familyBookMemberAdd = await svc(
+    police,
+    ServiceCode.familyBookMemberAdd,
+    'POST',
+    '/commune-police/family-books/members',
+    "MOI adds a newly registered child to the parents' family book (birth record as evidence); no book → a pending task at the police post",
+  );
+  const familyBookGet = await svc(police, ServiceCode.familyBookGet, 'GET', '/commune-police/family-books/holder/{path}', 'The family book the signed-in holder keeps (CamDigiKey)');
   const kyc = await Promise.all(
     KYC_ENDPOINTS.map((endpoint) =>
       svc(kycSub.id, endpoint, 'POST', `/camdigikey/kyc/${endpoint}`, `CamDigiKey KYC ${endpoint}: check identity data against the ID card register (mirrors the published API)`),
@@ -167,6 +178,8 @@ async function main(): Promise<void> {
     { member: MemberCode.CAMDIGIKEY, serviceId: confirmRegistration.id, fields: [] as string[] },
     { member: MemberCode.GDI, serviceId: registerNationalId.id, fields: [...NATIONAL_ID_CARD_FIELDS] as string[] },
     { member: MemberCode.CAMDIGIKEY, serviceId: getIdCard.id, fields: [...NATIONAL_ID_CARD_FIELDS] as string[] },
+    { member: MemberCode.MOI, serviceId: familyBookMemberAdd.id, fields: [] as string[] },
+    { member: MemberCode.CAMDIGIKEY, serviceId: familyBookGet.id, fields: [] as string[] },
     ...requesters.map((member) => ({ member, serviceId: createConsentRequest.id, fields: [] as string[] })),
     ...requesters.map((member) => ({ member, serviceId: getConsentToken.id, fields: [] as string[] })),
     ...(Object.entries(RECORD_ACL) as [MemberCode, string[]][]).map(([member, fields]) => ({ member, serviceId: getRecord.id, fields })),

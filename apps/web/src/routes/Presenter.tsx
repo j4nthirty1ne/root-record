@@ -63,7 +63,7 @@ function useMediaQuery(query: string) {
 const withPane = (url: string, pane: 'L' | 'R') => `${url}${url.includes('?') ? '&' : '?'}pane=${pane}`;
 const pathOf = (url: string) => url.split('?')[0] ?? url;
 
-type Inst = 'hospital' | 'commune' | 'citizen' | 'school' | 'idOffice' | 'verify' | 'exchange';
+type Inst = 'hospital' | 'commune' | 'citizen' | 'school' | 'idOffice' | 'police' | 'verify' | 'exchange';
 function instOf(url: string): Inst | null {
   const p = pathOf(url);
   if (p.startsWith('/hospital')) return 'hospital';
@@ -71,6 +71,7 @@ function instOf(url: string): Inst | null {
   if (p.startsWith('/citizen')) return 'citizen';
   if (p.startsWith('/school')) return 'school';
   if (p.startsWith('/id-office')) return 'idOffice';
+  if (p.startsWith('/police')) return 'police';
   if (p.startsWith('/verify')) return 'verify';
   if (p.startsWith('/exchange')) return 'exchange';
   return null;
@@ -108,6 +109,7 @@ function PaneHeader({ pane, url, onChange, onReload }: { pane: 'L' | 'R'; url: s
     ...(users.data ?? []).map((u) => ({ url: `/citizen?as=${u.id}`, inst: 'citizen' as const, label: `CamDigiKey — ${u.nameLatin}` })),
     { url: '/school', inst: 'school', label: t('screens.school') },
     { url: '/id-office', inst: 'idOffice', label: t('screens.idOffice') },
+    { url: '/police', inst: 'police', label: t('screens.police') },
     { url: '/verify', inst: 'verify', label: t('screens.verify') },
     { url: '/exchange', inst: 'exchange', label: t('screens.exchange') },
   ];

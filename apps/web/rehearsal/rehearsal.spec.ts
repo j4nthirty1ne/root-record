@@ -25,12 +25,13 @@ interface Plan {
 const PLAN: Plan[] = [
   { scenario: 'A', step: 'A1', expect: [{ pane: 'L', text: 'Sent to Tonle Basak via CamDX' }, { pane: 'R', text: 'All checks passed' }, { exchange: /createDraft/ }] },
   { scenario: 'A', step: 'A2', expect: [{ pane: 'L', text: 'Waiting for the parents' }, { pane: 'R', text: 'Confirm your baby’s birth registration' }, { exchange: /registration\.awaiting_parent/ }] },
-  { scenario: 'A', step: 'A3', expect: [{ pane: 'L', text: 'Registered — birth record issued' }, { pane: 'L', text: /\b1\d{9}\b/ }, { exchange: /confirmRegistration/ }] },
+  { scenario: 'A', step: 'A3', expect: [{ pane: 'L', text: 'Registered — birth record issued' }, { pane: 'L', text: /\b1\d{9}\b/ }, { exchange: /confirmRegistration/ }, { exchange: /family-book-member-add/ }] },
   { scenario: 'A', step: 'A4', expect: [{ pane: 'L', text: 'សេចក្តីចម្លងសំបុត្រកំណើត' }, { pane: 'L', text: 'Copy of birth certificate — prototype' }, { pane: 'R', text: 'Valid certificate' }] },
+  { scenario: 'A', step: 'A5', expect: [{ pane: 'L', text: 'From MOI ✓ — no need to bring the birth certificate' }, { pane: 'L', text: 'KEO SOVANN' }, { exchange: /family-book-member-add/ }] },
   { scenario: 'B', step: 'B1', expect: [{ pane: 'R', text: 'NAME_ROMANISATION_MISMATCH' }] },
   { scenario: 'B', step: 'B2', expect: [{ pane: 'L', text: 'GENDER_MISMATCH_HOSPITAL' }, { pane: 'L', text: 'Not saved' }] },
   { scenario: 'B', step: 'B3', expect: [{ pane: 'L', text: 'All checks passed' }] },
-  { scenario: 'B', step: 'B4', expect: [{ pane: 'L', text: 'Registered — birth record issued' }, { pane: 'R', text: /\b1\d{9}\b/ }] },
+  { scenario: 'B', step: 'B4', expect: [{ pane: 'L', text: 'ត្រូវបង្កើតសៀវភៅគ្រួសារ' }, { pane: 'R', text: /\b1\d{9}\b/ }] },
   { scenario: 'C', step: 'C1', expect: [{ exchange: /CONSENT_REQUIRED/ }] },
   { scenario: 'C', step: 'C2', expect: [{ pane: 'L', text: 'Waiting for a parent to approve' }, { pane: 'R', text: 'School system (MoEYS)' }, { exchange: /createConsentRequest/ }] },
   { scenario: 'C', step: 'C3', expect: [] },
@@ -108,6 +109,14 @@ test('rehearse the full demo through /presenter', async ({ page, context, reques
       }
     }
     // The CamDX lane between the panes is the main view: the step's messages must land there too.
+    if (p.step === 'A5') {
+      try {
+        await expect(page.getByTestId('lane-packet').filter({ hasText: 'family-book-member-add' }).first()).toBeVisible({ timeout: 8_000 });
+        checks.push('lane ✓ MOI → commune police family-book-member-add');
+      } catch {
+        findings.push('BROKEN A5: lane never showed family-book-member-add');
+      }
+    }
     if (p.step === 'F1') {
       const refused = page.getByTestId('lane-packet').filter({ hasText: 'COURT_ORDER_REQUIRED' }).first();
       try {
@@ -122,7 +131,7 @@ test('rehearse the full demo through /presenter', async ({ page, context, reques
     if (stepMs > 6000) findings.push(`SLOW ${p.step}: step took ${stepMs}ms`);
     note(`${p.step} [${status}] ${stepMs}ms · exchange +${newRows} rows · "${message.trim()}"\n    ${checks.join('\n    ')}`);
     await page.screenshot({ path: path.join(OUT, `${p.step}-presenter.png`) });
-    if (['A1', 'C1', 'D4', 'D5', 'D7', 'E2', 'F1'].includes(p.step)) await exchange.screenshot({ path: path.join(OUT, `${p.step}-exchange.png`) });
+    if (['A1', 'A5', 'C1', 'D4', 'D5', 'D7', 'E2', 'F1'].includes(p.step)) await exchange.screenshot({ path: path.join(OUT, `${p.step}-exchange.png`) });
   }
 
   // Exchange drill-down: signed headers + stripped fields on a minimised read.
@@ -144,6 +153,7 @@ test('rehearse the full demo through /presenter', async ({ page, context, reques
     ['km-citizen', '/citizen?as=U-100000004&tab=family'],
     ['km-school', '/school?school=S-PP-002'],
     ['km-exchange', '/exchange'],
+    ['km-police', '/police?q=FB-120101-0035'],
   ] as const) {
     const p2 = await context.newPage();
     await p2.goto(url);
@@ -240,7 +250,7 @@ test('3-minute path: clicker only (ArrowRight), short mode, from reset to court 
   });
   await page.goto('/presenter');
   await page.waitForTimeout(1000); // a human never presses within the first second
-  const core = ['A1', 'A2', 'A3', 'A4', 'B1', 'B2', 'C1', 'C2', 'C4', 'D1', 'D2', 'D3', 'D4', 'D5', 'E1', 'E2', 'F1'];
+  const core = ['A1', 'A2', 'A3', 'A4', 'A5', 'B1', 'B2', 'C1', 'C2', 'C4', 'D1', 'D2', 'D3', 'D4', 'D5', 'E1', 'E2', 'F1'];
   const t0 = Date.now();
   for (const id of core) {
     await expect(page.getByTestId('next')).toBeEnabled({ timeout: 60_000 });

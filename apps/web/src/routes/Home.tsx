@@ -10,6 +10,7 @@ const SCREENS: { path: string; key: Institution }[] = [
   { path: '/citizen', key: 'citizen' },
   { path: '/school', key: 'school' },
   { path: '/id-office', key: 'idOffice' },
+  { path: '/police', key: 'police' },
   { path: '/verify', key: 'verify' },
 ];
 

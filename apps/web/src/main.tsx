@@ -18,6 +18,7 @@ const Certificate = lazy(() => import('./routes/Certificate'));
 const Citizen = lazy(() => import('./routes/Citizen'));
 const School = lazy(() => import('./routes/School'));
 const IdOffice = lazy(() => import('./routes/IdOffice'));
+const Police = lazy(() => import('./routes/Police'));
 const Verify = lazy(() => import('./routes/Verify'));
 const Exchange = lazy(() => import('./routes/Exchange'));
 
@@ -39,6 +40,7 @@ const router = createBrowserRouter([
   { path: '/citizen', element: page(<Citizen />) },
   { path: '/school', element: page(<School />) },
   { path: '/id-office', element: page(<IdOffice />) },
+  { path: '/police', element: page(<Police />) },
   { path: '/verify', element: page(<Verify />) },
   { path: '/exchange', element: page(<Exchange />) },
   { path: '*', element: <Home /> },

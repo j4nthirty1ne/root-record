@@ -1,5 +1,5 @@
 /**
- * pnpm db:reset          drop all 7 schemas → migrate → seed
+ * pnpm db:reset          drop all 8 schemas → migrate → seed
  * pnpm db:migrate        migrate deploy only (each schema's own Prisma project)
  * pnpm db:seed           seed only
  */

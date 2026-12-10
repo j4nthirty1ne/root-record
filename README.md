@@ -6,8 +6,9 @@ A child's birth is registered once at the commune as a verified digital **root r
 National ID, passport) **read** it through a CamDX-style exchange gateway instead of asking for paper copies. Parents
 approve access via a CamDigiKey-style consent flow (the birth record itself proves who the parents are); from 15 the
 young person approves for themself once they have their own CamDigiKey account, which is opened with a national ID
-card. Corrections are made once and pushed to every service that holds a copy. Every
-access is written to an audit log.
+card. Right after a birth is registered, MOI adds the child to the parents' family book at the commune police post,
+so nobody brings the paper certificate there. Corrections are made once and pushed to every service that holds a copy.
+Every access is written to an audit log.
 
 **Root record ID = KIDC (prototype).** Each root record is identified by a Khmer Identification Code, following the
 National Strategic Plan on Identification (NSPI) 2017–2026. The format here is our prototype reading of that plan:
@@ -76,6 +77,24 @@ login by birth record number. So for a consent request about someone:
 The rule is checked when the request is made and again at approval. In scenario D, Makara's father approves the
 first-ID application; with his new card Makara opens his own account (linked to his root record) and decides from then on.
 
+### Family book after birth (សៀវភៅគ្រួសារ)
+
+The commune administrative police post (ប៉ុស្តិ៍នគរបាលរដ្ឋបាល, member `COMMUNE_POLICE`, subsystem `HOUSEHOLD_REGISTRY`,
+schema `police`: `household`, `family_book`, `family_book_member`, `residence_book`, `residence_book_member`,
+`pending_task`) keeps each household's family book and residence book. It publishes two services:
+
+| Service | Caller (ACL) | What it does |
+|---|---|---|
+| `family-book-member-add` | MOI only | Body: `recordRef {communeCode, registerBookNo, certificateNo, version}`, `kidc`, the child's four name parts, `gender`, `dob`, `motherNid`, `fatherNid`; **nothing else** (no informant, no occupation, no place of birth: any other field → `400`). Finds the book in which a parent is the head (មេគ្រួសារ) or spouse (ប្រពន្ធ / ប្តី), adds the child as កូន and keeps the evidence (service, calling member, CamDX request id, record reference and version). Sent again → `ALREADY_MEMBER`. **No book → `PENDING_TASK`**: a task “ត្រូវបង្កើតសៀវភៅគ្រួសារ” for the police post, never an error (parents holding different books → “ត្រូវជ្រើសរើសសៀវភៅគ្រួសារ”). A parent listed only as a child in their own parents' book holds no book. |
+| `family-book-get` | CamDigiKey only | The book the signed-in holder keeps (head of family or spouse): `GET /camdigikey/me/family-book` |
+
+MOI calls `family-book-member-add` through CamDX right after the parent confirms and the record is issued. It is best
+effort: the registration stands whatever the police post answers, and the outcome comes back on the confirm response
+(`familyBook.status`: `ADDED` / `ALREADY_MEMBER` / `PENDING_TASK` / `FAILED`). The seed gives families A, C, D and E a
+family book and a residence book (family A in Tonle Basak: KEO RITHY, head; SOK CHANNARY, wife); scenario B's mother
+has none, so registering her baby opens the task. Run `pnpm db:reset` after pulling (new `police` schema and member key:
+run `pnpm keys:gen` first to add `MEMBER_KEY_COMMUNE_POLICE` to `.env`).
+
 Migrations `moi/0003_birth_certificate_shape`, `moi/0006_national_id_card`, `moh/0002_name_parts`, `moeys/0002_name_parts`
 and `camdigikey/0002_kyc_and_place_of_birth` reshape tables and **truncate demo data** — run `pnpm db:reset` after pulling
 (also after `camdigikey/0003_register_with_id_card`, so the old seeded teen accounts without an ID card are dropped).
@@ -89,10 +108,10 @@ and `camdigikey/0002_kyc_and_place_of_birth` reshape tables and **truncate demo 
   CAMDIGIKEY┘       └───────────────────────────────────────────────┬──────────────────────────────────────────────────┘
                                                                     │ X-Gateway-Signature (providers reject anything else)
                     ┌──────────────────────── apps/institutions :4100 ──▼──────────────────────────────────────────────┐
-                    │ moh │ moi-registry (ROOT RECORD owner) │ camdigikey │ moeys-school │ gdi-id │ passport             │
+                    │ moh │ moi-registry (ROOT RECORD owner) │ camdigikey │ moeys-school │ gdi-id │ passport │ commune-police │
                     │ each: own Prisma client + own Postgres schema; may import only src/common + @rr/shared       │
                     └──────────────────────────────────────────────────────────────────────────────────────────────┘
-                    Postgres: schemas gateway · moh · moi · camdigikey · moeys · gdi · passport (each with its own _prisma_migrations)
+                    Postgres: schemas gateway · moh · moi · camdigikey · moeys · gdi · passport · police (each with its own _prisma_migrations)
 ```
 
 ## Quick start (local)
@@ -104,7 +123,7 @@ pnpm install
 pnpm keys:gen            # creates .env from .env.example and fills Ed25519 keys + member API keys
 pnpm db:up               # Postgres 16 on 127.0.0.1:54329 (docker compose)
 pnpm db:generate         # 7 Prisma clients (gateway + one per institution)
-pnpm db:reset            # drop all 7 schemas → migrate each → seed
+pnpm db:reset            # drop all 8 schemas → migrate each → seed
 pnpm build
 pnpm start               # gateway :4000 + institutions :4100   (Swagger: /docs on both)
 
@@ -151,6 +170,7 @@ writes `apps/web/src/api/{gateway,institutions}.d.ts` — no hand-written fetch 
 | `/citizen` | CamDigiKey phone (390 px frame): demo login picker (`?as=U-…`), register with an ID card (`?register=1`: card details + simulated selfie), birth confirmations, consent requests (who / purpose / exact fields / validity; why a parent decides for a 15+ teen without an ID card, or “Only X can approve now” once the teen has an account), family QR, digital ID card, “who used my data” | dark blue |
 | `/school` | MoEYS: scan/paste ID → request access → live wait → read-only pre-filled form, grade/class only; student list with “Updated from root record” change log | green |
 | `/id-office` | GDI: request consent (goes to the parents: a first-time applicant has no ID card, so no CamDigiKey) → pre-filled application, *Awaiting photo & fingerprints* → counter: photo, fingerprints, height, identifying marks → *Issue card*: the register assigns the number and the card preview appears (Khmer + Latin, MRZ); clear under-15 refusal | amber |
+| `/police` | Commune police post: pending tasks (“ត្រូវបង្កើតសៀវភៅគ្រួសារ”), family books (search by KIDC, ID number, book no. or name), the book with every line; a line added from MOI is highlighted with “ពី MOI ✓ — មិនបាច់យកសំបុត្រកំណើតមក” and its evidence (certificate no., register book, record version). `?q=` opens the matching book | brown |
 | `/verify` | Public QR check: valid / revoked / superseded / invalid, certificate no., child name (Khmer + Latin), issue date, issuing commune — no parents' data, no KIDC | slate |
 | `/exchange` | CamDX live dashboard: nodes around the gateway with animated messages (green allowed / red refused), counters, masked live feed, drill-down with signed headers and stripped fields | dark |
 
@@ -181,7 +201,7 @@ currently points at 8.0 RC, deliberately not used), class-validator on all DTOs,
 ```
 apps/gateway/          prisma/schema.prisma (schema "gateway"), src/{proxy,registry,audit,events,consent}
 apps/institutions/     prisma/<schema>/{schema.prisma,prisma.config.ts,migrations}, prisma/{seed,fixtures}.ts
-                       src/{common,moh,moi-registry,camdigikey,moeys-school,gdi-id,passport}
+                       src/{common,moh,moi-registry,camdigikey,moeys-school,gdi-id,passport,commune-police}
 packages/shared/       constants, RecordField enum, record/consent/event types, Ed25519 + JWT, dates, text utils
 scripts/               gen-keys, db-reset, start-all, demo
 tests/e2e/             cross-app HTTP tests
@@ -260,7 +280,7 @@ extension, not part of the real CamDigiKey API**, and is labelled so in Swagger 
 
 ### OpenAPI files
 
-`pnpm openapi:split` writes `docs/openapi/`: `moi-civil-registry.json`, `moh.json`, `moeys.json`, `verify.json` — each
+`pnpm openapi:split` writes `docs/openapi/`: `moi-civil-registry.json`, `moh.json`, `moeys.json`, `commune-police.json`, `verify.json` — each
 marked **"Assumed contract — to confirm with the ministry"** (`info.x-contract-status: assumed`), because no public
 specification exists for these services — and `camdigikey-kyc.json` (`x-contract-status: mirrors-published-api`) with
 the three published CamDX paths. The full specs stay at `/docs` on both apps.
@@ -272,8 +292,8 @@ and only for changed fields they actually hold.
 
 | # | Scenario | What you see |
 |---|---|---|
-| A | Clean birth today | MOH notification → MOI draft with both parents filled from the ID register (residence at birth from the mother), lunar date auto-computed, **0 issues**; stranger can't confirm (`NOT_A_PARENT`); mother confirms → a new KIDC (prototype, e.g. `1xxxxxxxxx`), register book `01/<year>`, certificate `0001`, signed QR; delivered at Calmette (សង្កាត់វត្តភ្នំ) but the family lives in សង្កាត់ទន្លេបាសាក់ → the notice goes to Tonle Basak, which issues the record, and place of birth = residence at birth = the parents’ residence (the hospital is never on the certificate); the certificate copy has both parents and the residence, the date of birth as `ថ្ងៃ… ទី… ខែ… ឆ្នាំ…` in Khmer numerals (no lunar date) and the chief's title from the commune type (ឃុំ → មេឃុំ, សង្កាត់ → ចៅសង្កាត់, + ស្តីទី when acting); `record.created` links the MOH notification; QR verify returns only `status / certificateNo / childNameKh / childNameEn / issueDate / issuingCommune`; forged or re-encoded QR → `status: invalid` |
-| B | Inconsistent data | Hospital typed family name `KHAN` for `ចាន់` → `NAME_ROMANISATION_MISMATCH`; confirm blocked; clerk gender typo → `422` (`GENDER_MISMATCH_HOSPITAL`) and **nothing saved**; fix `lastNameEn` → clean → confirmed |
+| A | Clean birth today | MOH notification → MOI draft with both parents filled from the ID register (residence at birth from the mother), lunar date auto-computed, **0 issues**; stranger can't confirm (`NOT_A_PARENT`); mother confirms → a new KIDC (prototype, e.g. `1xxxxxxxxx`), register book `01/<year>`, certificate `0001`, signed QR; delivered at Calmette (សង្កាត់វត្តភ្នំ) but the family lives in សង្កាត់ទន្លេបាសាក់ → the notice goes to Tonle Basak, which issues the record, and place of birth = residence at birth = the parents’ residence (the hospital is never on the certificate); the certificate copy has both parents and the residence, the date of birth as `ថ្ងៃ… ទី… ខែ… ឆ្នាំ…` in Khmer numerals (no lunar date) and the chief's title from the commune type (ឃុំ → មេឃុំ, សង្កាត់ → ចៅសង្កាត់, + ស្តីទី when acting); `record.created` links the MOH notification; QR verify returns only `status / certificateNo / childNameKh / childNameEn / issueDate / issuingCommune`; forged or re-encoded QR → `status: invalid`; MOI → commune police `family-book-member-add`: the baby is line 3 (កូន) of family book `FB-120101-0035`, evidence = certificate no. + record version 1, and the gateway logged only the minimal body fields |
+| B | Inconsistent data | Hospital typed family name `KHAN` for `ចាន់` → `NAME_ROMANISATION_MISMATCH`; confirm blocked; clerk gender typo → `422` (`GENDER_MISMATCH_HOSPITAL`) and **nothing saved**; fix `lastNameEn` → clean → confirmed; the mother holds no family book → task “ត្រូវបង្កើតសៀវភៅគ្រួសារ” at the police post, the birth still registered |
 | C | School enrolment (6-year-old) | MOEYS direct call to MOI → `403 GATEWAY_SIGNATURE_REQUIRED`; gateway call without consent → `403 CONSENT_REQUIRED`; stranger approval → `NOT_A_GUARDIAN`; mother approves; school over-asked for whole parents + `placeOfBirth` → gets the parents' **names only** (ID numbers, DOB, place of birth stripped); token replayed by GDI → `CONSENT_INVALID (WRONG_REQUESTER)` |
 | D | First ID at 15 (born exactly 15 years ago) | no ID card → no CamDigiKey account (login by record ID → `400`), so the rule is `GUARDIAN`: a stranger → `NOT_A_GUARDIAN`, the father approves; GDI application pre-filled with the whole birth record incl. both parents, `AWAITING_BIOMETRICS`; photo, fingerprints and height → card issued: MOI assigns a 9-digit ID number, card + MRZ; a second card → `409`; `national_id.issued` → KYC knows the card (score 100); the teen registers in CamDigiKey with the card (wrong DOB → `422 IDENTITY_NOT_VERIFIED`; account linked to his record; digital card; same card again → `409`); now only he decides: passport (18+) asks, father → `SUBJECT_MUST_APPROVE`, teen approves, gateway → `403 SUBJECT_TOO_YOUNG`, nothing released |
 | E | Correction propagates | 16-year-old has no ID card, so her mother consents to school + GDI; clerk fixes `firstNameEn` `CHANMONEY → CHANMONY` once → v2 → outbox pushes to MOEYS and GDI only (both keep change logs); the QR of the v1 copy now verifies as `superseded`, the reprint as `valid` |
@@ -283,7 +303,8 @@ and only for changed fields they actually hold.
 
 Seed (Khmer + Latin): 3 provinces / 4 districts / 7 communes (each with a registrar name), 2 hospitals, 3 schools,
 10 adult citizens with ID numbers, place of birth, height, identifying marks and ID-card dates (also the KYC identity table), existing birth records
-C, D, E with both parents and register-book entries (dates relative to today). See `apps/institutions/prisma/fixtures.ts`.
+C, D, E with both parents and register-book entries (dates relative to today), family books and residence books for
+families A, C, D, E (A and C in Tonle Basak). See `apps/institutions/prisma/fixtures.ts`.
 
 ## TODOs, stubs and simplifications
 
@@ -308,5 +329,6 @@ C, D, E with both parents and register-book entries (dates relative to today). S
 | National ID card | Number = 9 random digits (the real numbering rule isn’t public); validity 10 years; MRZ follows ICAO 9303 TD1 with `ID` + `KHM` (layout checked against the ICAO specimen; Cambodian specifics assumed); card address = residence at birth; photo, fingerprints and the card’s security printing are not modelled (the preview is marked SPECIMEN). |
 | Reference data | Admin-area codes are real-style (2/4/6 digits) but illustrative; registrar names and villages are invented; the ID register is a mock table inside the `moi` schema. |
 | Passport | Minimal: adult (18+) applications only. |
-| Deployment | Six institutions run in one Nest process for convenience; isolation is enforced by schema/client separation, lint and gateway signatures — production would deploy them separately with a Postgres role per schema. |
+| Family book | Contract assumed (`docs/openapi/commune-police.json`); book numbers, house numbers and the household model are invented. Only the newborn is added automatically: a record correction does **not** update the family book yet (it would need the police post to subscribe to `record.corrected`), the residence book is not updated, and tasks are listed but cannot be worked from the screen. The book layout follows no official form yet. Marriage registration, which creates a book in reality, is not modelled. |
+| Deployment | Seven institutions run in one Nest process for convenience; isolation is enforced by schema/client separation, lint and gateway signatures — production would deploy them separately with a Postgres role per schema. |
 | Demo probes | `GET /moeys/_probe/direct-moi/:id` and `/moeys/_probe/no-consent/:id` exist only to prove isolation; disabled unless `DEMO_PROBES=true`. |

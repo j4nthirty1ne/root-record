@@ -9,6 +9,8 @@ import {
   adminCodesOf,
   ErrorCode,
   EventType,
+  FamilyBookMemberAddRequest,
+  FamilyBookMemberAddResult,
   Gender,
   GuardianRef,
   GuardiansView,
@@ -21,6 +23,7 @@ import {
   RegistrationAwaitingParentData,
   Residence,
   RootRecordView,
+  ServiceCode,
   ageInYears,
   areaLevel,
   areaPath,
@@ -55,6 +58,11 @@ import { allocateCertificateNo, allocateRootRecordId } from './root-record-id';
 import { CitizenRef, DraftFields, ValidationIssue, hasErrors, validateDraft } from './validation';
 
 const json = (v: unknown) => v as Prisma.InputJsonValue;
+
+/** What the commune police did with the new child (FAILED: not reached; the registration stands). */
+export type FamilyBookOutcome =
+  | (FamilyBookMemberAddResult & { gatewayRequestId: string })
+  | (Omit<FamilyBookMemberAddResult, 'status'> & { status: 'FAILED'; gatewayRequestId: null });
 
 @Injectable()
 export class MoiService {
@@ -689,6 +697,7 @@ export class MoiService {
 
     const qrToken = this.qrFor(rec);
     await this.publishSafe(EventType.RecordCreated, rec.rootRecordId, { kidc: rec.rootRecordId, notificationRef: reg.notificationRef });
+    const familyBook = await this.addToFamilyBook(rec);
     return {
       kidc: rec.rootRecordId,
       status: 'CONFIRMED',
@@ -697,7 +706,41 @@ export class MoiService {
       verifyUrl: `${instConfig.institutionsUrl()}/moi/verify/${qrToken}`,
       warnings: issues,
       record: await this.view(rec),
+      familyBook,
     };
+  }
+
+  /**
+   * The family book follows the birth record: MOI sends the commune police (family-book-member-add via CamDX) only
+   * what the book needs: the record reference and version, the KIDC, the child's name, sex and date of birth, and
+   * the parents' ID numbers. No informant, no occupation, no place of birth. Best effort: the birth is registered
+   * whatever the police post answers.
+   */
+  private async addToFamilyBook(rec: RootRecord): Promise<FamilyBookOutcome> {
+    const body: FamilyBookMemberAddRequest = {
+      recordRef: { communeCode: rec.communeCode, registerBookNo: rec.registerBookNo, certificateNo: rec.certificateNo, version: rec.version },
+      kidc: rec.rootRecordId,
+      lastNameKh: rec.lastNameKh,
+      firstNameKh: rec.firstNameKh,
+      lastNameEn: rec.lastNameEn,
+      firstNameEn: rec.firstNameEn,
+      gender: rec.gender as Gender,
+      dob: dateOnly(rec.dob),
+      motherNid: rec.motherIdNumber,
+      fatherNid: rec.fatherIdNumber,
+    };
+    try {
+      const res = await this.gateway.call<FamilyBookMemberAddResult>({
+        method: 'POST',
+        member: MemberCode.COMMUNE_POLICE,
+        service: ServiceCode.familyBookMemberAdd,
+        body,
+      });
+      return { ...res.body, gatewayRequestId: res.requestId };
+    } catch (err) {
+      this.log.warn(`family-book-member-add for ${rec.rootRecordId} failed: ${String(err)}`);
+      return { status: 'FAILED', familyBookNo: null, seq: null, relationship: null, task: null, gatewayRequestId: null };
+    }
   }
 
   // ── root records ────────────────────────────────────────────────────────

@@ -9,3 +9,4 @@ export * from './text';
 export * from './env';
 export * from './errors';
 export * from './id-card';
+export * from './family-book';

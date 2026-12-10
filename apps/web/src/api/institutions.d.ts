@@ -571,6 +571,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/camdigikey/me/family-book": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** [Root Record extension, not part of the real CamDigiKey API] The family book I hold (head of family or spouse), from the commune police (family-book-get via CamDX); null if none */
+        get: operations["Camdigikey_familyBook"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/camdigikey/me/registrations/{id}/confirm": {
         parameters: {
             query?: never;
@@ -1009,6 +1026,94 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/commune-police/family-books/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * [gateway only, MOI] family-book-member-add: add a newly registered child to the family book the parents hold
+         * @description No family book for the parents → a pending task "ត្រូវបង្កើតសៀវភៅគ្រួសារ" for the police post (status PENDING_TASK), not an error.
+         */
+        post: operations["FamilyBookGateway_addMember"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/commune-police/family-books/holder/{nid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** [gateway only, CamDigiKey] family-book-get: the family book the signed-in holder keeps (head of family or spouse) */
+        get: operations["FamilyBookGateway_holderBook"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/commune-police/office/family-books": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Family books at the police post, most recently changed first; q = book no., ID number, KIDC or name */
+        get: operations["CommunePoliceOffice_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/commune-police/office/family-books/{bookNo}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One family book with every line and where it came from */
+        get: operations["CommunePoliceOffice_book"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/commune-police/office/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Pending work, e.g. "ត្រូវបង្កើតសៀវភៅគ្រួសារ" when a newborn’s parents have no family book */
+        get: operations["CommunePoliceOffice_tasks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/reset": {
         parameters: {
             query?: never;
@@ -1385,6 +1490,26 @@ export interface components {
             /** @example ជា សុខា */
             registrarName: string;
         };
+        FamilyBookTaskRefDto: {
+            id: string;
+            /** @enum {string} */
+            type: "CREATE_FAMILY_BOOK" | "CHOOSE_FAMILY_BOOK";
+            /** @example ត្រូវបង្កើតសៀវភៅគ្រួសារ */
+            titleKh: string;
+        };
+        FamilyBookOutcomeDto: {
+            /** @example FB-120101-0035 */
+            familyBookNo: string | null;
+            /** @example 3 */
+            seq: number | null;
+            /** @example កូន */
+            relationship: string | null;
+            task: components["schemas"]["FamilyBookTaskRefDto"] | null;
+            /** @enum {string} */
+            status: "ADDED" | "ALREADY_MEMBER" | "PENDING_TASK" | "FAILED";
+            /** @description CamDX request id of the call */
+            gatewayRequestId: string | null;
+        };
         ConfirmResultDto: {
             /** @description KIDC (prototype) */
             kidc: string;
@@ -1394,6 +1519,8 @@ export interface components {
             verifyUrl: string;
             warnings: components["schemas"]["ValidationIssueDto"][];
             record: components["schemas"]["RootRecordDto"];
+            /** @description family-book-member-add (commune police, via CamDX): the child added to the parents’ family book, or a pending task */
+            familyBook: components["schemas"]["FamilyBookOutcomeDto"];
         };
         RegisterNationalIdDto: {
             /**
@@ -1789,12 +1916,97 @@ export interface components {
         MyIdCardDto: {
             card: components["schemas"]["NationalIdCardDto"] | null;
         };
+        HouseholdDto: {
+            /** @example HH-120101-0035 */
+            id: string;
+            /** @example 120101 */
+            communeCode: string;
+            /** @example 12010103 */
+            villageCode: string;
+            /** @example ផ្ទះលេខ ១២ ផ្លូវ ៣០៨ ភូមិ៣ សង្កាត់ទន្លេបាសាក់ ខណ្ឌចំការមន រាជធានីភ្នំពេញ */
+            addressKh: string;
+        };
+        BirthRecordRefDto: {
+            /** @example 120101 */
+            communeCode: string;
+            /** @example 01/2026 */
+            registerBookNo: string;
+            /** @example 0001 */
+            certificateNo: string;
+            /**
+             * @description Birth record version the line was copied from
+             * @example 1
+             */
+            version: number;
+        };
+        FamilyBookEvidenceDto: {
+            /** @example family-book-member-add */
+            service: string;
+            /** @example CAMBODIA/GOV/MOI/CIVIL_REGISTRY */
+            client: string;
+            gatewayRequestId: string;
+            recordRef: components["schemas"]["BirthRecordRefDto"];
+            receivedAt: string;
+        };
+        FamilyBookMemberDto: {
+            /** @example 3 */
+            seq: number;
+            /**
+             * @description មេគ្រួសារ, ប្រពន្ធ, ប្តី or កូន
+             * @example កូន
+             */
+            relationship: string;
+            /** @example 100000002 */
+            nid: string | null;
+            /** @description KIDC (prototype) */
+            kidc: string | null;
+            /** @example កែវ */
+            lastNameKh: string;
+            /** @example សុវណ្ណ */
+            firstNameKh: string;
+            /** @example KEO */
+            lastNameEn: string;
+            /** @example SOVANN */
+            firstNameEn: string;
+            /** @enum {string} */
+            gender: "M" | "F";
+            /** @example 2026-12-10 */
+            dob: string;
+            /**
+             * @description COUNTER: written at the police post; MOI: added from a birth record over CamDX
+             * @enum {string}
+             */
+            source: "COUNTER" | "MOI";
+            evidence: components["schemas"]["FamilyBookEvidenceDto"] | null;
+            addedAt: string;
+        };
+        FamilyBookDto: {
+            /** @example FB-120101-0035 */
+            bookNo: string;
+            /** @example 2021-11-15 */
+            issuedAt: string;
+            /** @example ប៉ុស្តិ៍នគរបាលរដ្ឋបាលសង្កាត់ទន្លេបាសាក់ */
+            issuedBy: string;
+            updatedAt: string;
+            household: components["schemas"]["HouseholdDto"];
+            /**
+             * @description Residence book (សៀវភៅស្នាក់នៅ) of the same household
+             * @example RB-120101-0035
+             */
+            residenceBookNo: string | null;
+            members: components["schemas"]["FamilyBookMemberDto"][];
+        };
+        MyFamilyBookDto: {
+            book: components["schemas"]["FamilyBookDto"] | null;
+        };
         ConfirmedDto: {
             registrationId: string;
             /** @description KIDC (prototype) */
             kidc: string;
             qrToken: string;
             registeredAt: string;
+            /** @description The commune police added the child to the family book (or opened a task) */
+            familyBook: components["schemas"]["FamilyBookOutcomeDto"];
         };
         CreateConsentRequestDto: {
             /** @example SCHOOL_ENROLLMENT */
@@ -2098,6 +2310,96 @@ export interface components {
              */
             rootRecordId: string;
             consentToken: string;
+        };
+        BirthRecordRefInDto: {
+            /** @example 120101 */
+            communeCode: string;
+            /** @example 01/2026 */
+            registerBookNo: string;
+            /** @example 0001 */
+            certificateNo: string;
+            /**
+             * @description Birth record version (kept as evidence)
+             * @example 1
+             */
+            version: number;
+        };
+        FamilyBookMemberAddDto: {
+            recordRef: components["schemas"]["BirthRecordRefInDto"];
+            /**
+             * @description KIDC (prototype, NSPI 2017–2026): 10 digits, reserved digit 1 or 9, 8 random digits, Mod 11 check digit
+             * @example 1760895687
+             */
+            kidc: string;
+            /** @example កែវ */
+            lastNameKh: string;
+            /** @example សុវណ្ណ */
+            firstNameKh: string;
+            /** @example KEO */
+            lastNameEn: string;
+            /** @example SOVANN */
+            firstNameEn: string;
+            /** @enum {string} */
+            gender: "M" | "F";
+            /** @example 2026-12-10 */
+            dob: string;
+            /** @example 100000001 */
+            motherNid?: string | null;
+            /** @example 100000002 */
+            fatherNid?: string | null;
+        };
+        FamilyBookAddResultDto: {
+            /** @enum {string} */
+            status: "ADDED" | "ALREADY_MEMBER" | "PENDING_TASK";
+            /** @example FB-120101-0035 */
+            familyBookNo: string | null;
+            /** @example 3 */
+            seq: number | null;
+            /** @example កូន */
+            relationship: string | null;
+            task: components["schemas"]["FamilyBookTaskRefDto"] | null;
+        };
+        FamilyBookSummaryDto: {
+            /** @example FB-120101-0035 */
+            bookNo: string;
+            /** @example កែវ រិទ្ធី */
+            headNameKh: string;
+            /** @example KEO RITHY */
+            headNameEn: string;
+            addressKh: string;
+            /** @example 120101 */
+            communeCode: string;
+            memberCount: number;
+            /** @description When a line was last added from MOI over CamDX */
+            lastMoiAddAt: string | null;
+        };
+        TaskChildDto: {
+            kidc: string;
+            lastNameKh: string;
+            firstNameKh: string;
+            lastNameEn: string;
+            firstNameEn: string;
+            /** @enum {string} */
+            gender: "M" | "F";
+            dob: string;
+        };
+        PendingTaskDto: {
+            id: string;
+            /** @enum {string} */
+            type: "CREATE_FAMILY_BOOK" | "CHOOSE_FAMILY_BOOK";
+            /** @example ត្រូវបង្កើតសៀវភៅគ្រួសារ */
+            titleKh: string;
+            child: components["schemas"]["TaskChildDto"];
+            /**
+             * @example [
+             *       "100000003"
+             *     ]
+             */
+            parentNids: string[];
+            evidence: components["schemas"]["FamilyBookEvidenceDto"];
+            /** @enum {string} */
+            status: "OPEN" | "DONE";
+            createdAt: string;
         };
         ResetResultDto: {
             ok: boolean;
@@ -2894,6 +3196,27 @@ export interface operations {
             };
         };
     };
+    Camdigikey_familyBook: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyFamilyBookDto"];
+                };
+            };
+        };
+    };
     Camdigikey_confirm: {
         parameters: {
             query?: never;
@@ -3537,6 +3860,114 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    FamilyBookGateway_addMember: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FamilyBookMemberAddDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FamilyBookAddResultDto"];
+                };
+            };
+        };
+    };
+    FamilyBookGateway_holderBook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                nid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FamilyBookDto"];
+                };
+            };
+        };
+    };
+    CommunePoliceOffice_list: {
+        parameters: {
+            query?: {
+                /** @description Book number, ID number, KIDC or a name (Khmer or Latin) */
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FamilyBookSummaryDto"][];
+                };
+            };
+        };
+    };
+    CommunePoliceOffice_book: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                bookNo: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FamilyBookDto"];
+                };
+            };
+        };
+    };
+    CommunePoliceOffice_tasks: {
+        parameters: {
+            query?: {
+                status?: "OPEN" | "DONE";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PendingTaskDto"][];
+                };
             };
         };
     };

@@ -1,11 +1,12 @@
 /**
- * Seeds every institution schema with reference data, the CamDigiKey KYC identities and demo scenarios C, D, E
- * (A, B and F are created live by scripts/demo.ts). Idempotent: wipes first.
+ * Seeds every institution schema with reference data, the CamDigiKey KYC identities, the commune police family books and
+ * residence books, and demo scenarios C, D, E (A, B and F are created live by scripts/demo.ts). Idempotent: wipes first.
  * Seeding is admin tooling, so it writes each schema with that schema's own client.
  */
 import { PrismaPg } from '@prisma/adapter-pg';
-import { isValidKidc, ParentRecord, parseDateOnly, randomToken, requireEnv, villageChain } from '@rr/shared';
+import { FAMILY_RELATIONSHIP, isValidKidc, ParentRecord, parseDateOnly, randomToken, requireEnv, villageChain } from '@rr/shared';
 import { PrismaClient as CamdigikeyClient } from '../src/camdigikey/generated/prisma/client';
+import { PrismaClient as PoliceClient } from '../src/commune-police/generated/prisma/client';
 import { PrismaClient as GdiClient } from '../src/gdi-id/generated/prisma/client';
 import { PrismaClient as MoeysClient } from '../src/moeys-school/generated/prisma/client';
 import { PrismaClient as MohClient } from '../src/moh/generated/prisma/client';
@@ -14,7 +15,7 @@ import { computeLunarDate } from '../src/moi-registry/lunar';
 import { allocateCertificateNo, reserveKidcs } from '../src/moi-registry/root-record-id';
 import { PrismaClient as PassportClient } from '../src/passport/generated/prisma/client';
 import { loadAdminAreas } from './admin-areas';
-import { CITIZENS, CitizenFixture, HOSPITALS, REGISTRARS, SCHOOLS, scenarios, VILLAGES } from './fixtures';
+import { CITIZENS, CitizenFixture, HOSPITALS, HOUSEHOLDS, REGISTRARS, SCHOOLS, scenarios, VILLAGES } from './fixtures';
 
 const adapter = () => new PrismaPg({ connectionString: requireEnv('DATABASE_URL'), max: 2 });
 const moh = new MohClient({ adapter: adapter() });
@@ -23,6 +24,7 @@ const cdk = new CamdigikeyClient({ adapter: adapter() });
 const moeys = new MoeysClient({ adapter: adapter() });
 const gdi = new GdiClient({ adapter: adapter() });
 const passport = new PassportClient({ adapter: adapter() });
+const police = new PoliceClient({ adapter: adapter() });
 
 async function wipe(): Promise<void> {
   await moh.birthNotification.deleteMany();
@@ -47,6 +49,12 @@ async function wipe(): Promise<void> {
   await gdi.accessRequest.deleteMany();
   await gdi.idApplication.deleteMany();
   await passport.passportApplication.deleteMany();
+  await police.pendingTask.deleteMany();
+  await police.familyBookMember.deleteMany();
+  await police.familyBook.deleteMany();
+  await police.residenceBookMember.deleteMany();
+  await police.residenceBook.deleteMany();
+  await police.household.deleteMany();
 }
 
 const byNid = new Map<string, CitizenFixture>(CITIZENS.map((c) => [c.nid, c]));
@@ -190,9 +198,52 @@ async function main(): Promise<void> {
   // MOEYS schools
   await moeys.school.createMany({ data: SCHOOLS });
 
+  // Commune police: households with their family book and residence book, written at the counter
+  for (const h of HOUSEHOLDS) {
+    const villageCode = VILLAGES[h.communeCode] ?? '';
+    const home = chainOf(villageCode, `household ${h.id}`);
+    const issuedBy = `ប៉ុស្តិ៍នគរបាលរដ្ឋបាល${home.commune.nameKh}`;
+    const addressKh = [`ផ្ទះលេខ ${h.houseNo}`, h.street, home.village.nameKh, home.commune.nameKh, home.district.nameKh, home.province.nameKh]
+      .filter(Boolean)
+      .join(' ');
+    const head = byNid.get(h.head)!;
+    const spouse = byNid.get(h.spouse)!;
+    const people = [
+      { ...head, relationship: FAMILY_RELATIONSHIP.HEAD, nid: head.nid as string | null, kidc: null as string | null },
+      { ...spouse, relationship: spouse.gender === 'F' ? FAMILY_RELATIONSHIP.WIFE : FAMILY_RELATIONSHIP.HUSBAND, nid: spouse.nid as string | null, kidc: null as string | null },
+      ...h.children.map((k) => ({ ...s[k], relationship: FAMILY_RELATIONSHIP.CHILD, nid: null as string | null, kidc: s[k].kidc as string | null })),
+    ];
+    const lines = people.map((p, i) => ({
+      seq: i + 1,
+      relationship: p.relationship,
+      nid: p.nid,
+      kidc: p.kidc,
+      lastNameKh: p.lastNameKh,
+      firstNameKh: p.firstNameKh,
+      gender: p.gender,
+      dob: parseDateOnly(p.dob),
+    }));
+    await police.household.create({ data: { id: h.id, communeCode: h.communeCode, villageCode, houseNo: h.houseNo, street: h.street, addressKh } });
+    const book = { householdId: h.id, issuedAt: parseDateOnly(h.issuedAt), issuedBy };
+    await police.familyBook.create({
+      data: {
+        ...book,
+        bookNo: h.bookNo,
+        members: { create: lines.map((l, i) => ({ ...l, lastNameEn: people[i]!.lastNameEn, firstNameEn: people[i]!.firstNameEn, source: 'COUNTER' })) },
+      },
+    });
+    await police.residenceBook.create({
+      data: {
+        ...book,
+        bookNo: h.residenceBookNo,
+        members: { create: lines.map((l, i) => ({ ...l, movedInAt: parseDateOnly(people[i]!.dob > h.issuedAt ? people[i]!.dob : h.issuedAt) })) },
+      },
+    });
+  }
+
   console.log(
     `institutions seeded: ${areaRows.length} admin areas (${source}), ${HOSPITALS.length} hospitals, ${SCHOOLS.length} schools, ${CITIZENS.length} citizens ` +
-      `(also KYC identities), birth records ${s.records.map((r) => `${r.key}=${r.kidc}`).join(' ')}`,
+      `(also KYC identities), ${HOUSEHOLDS.length} family books, birth records ${s.records.map((r) => `${r.key}=${r.kidc}`).join(' ')}`,
   );
 }
 
@@ -202,5 +253,5 @@ main()
     process.exit(1);
   })
   .finally(async () => {
-    await Promise.all([moh, moi, cdk, moeys, gdi, passport].map((c) => c.$disconnect()));
+    await Promise.all([moh, moi, cdk, moeys, gdi, passport, police].map((c) => c.$disconnect()));
   });

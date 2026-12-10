@@ -1,4 +1,4 @@
-import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
+import { HttpException, Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import {
   AGE_OF_SELF_CONSENT,
   CONSENT_TTL_SECONDS,
@@ -388,7 +388,7 @@ export class CamdigikeyService {
       throw apiError(403, ErrorCode.NOT_A_PARENT, 'Only a parent named on this birth registration can confirm it');
     }
     if (pending.status !== 'PENDING') throw apiError(409, ErrorCode.CONSENT_REQUEST_CLOSED, 'Already confirmed');
-    const res = await this.gateway.call<{ kidc: string; qrToken: string; registeredAt: string }>({
+    const res = await this.gateway.call<{ kidc: string; qrToken: string; registeredAt: string; familyBook: unknown }>({
       method: 'POST',
       member: MemberCode.MOI,
       service: ServiceCode.confirmRegistration,
@@ -399,7 +399,7 @@ export class CamdigikeyService {
       where: { registrationId },
       data: { status: 'CONFIRMED', rootRecordId: res.body.kidc, confirmedBy: user.id },
     });
-    return { registrationId, kidc: res.body.kidc, qrToken: res.body.qrToken, registeredAt: res.body.registeredAt };
+    return { registrationId, kidc: res.body.kidc, qrToken: res.body.qrToken, registeredAt: res.body.registeredAt, familyBook: res.body.familyBook };
   }
 
   /** The digital ID card: the signed-in holder's own card, read from the national ID register (getIdCard via CamDX). */
@@ -408,6 +408,16 @@ export class CamdigikeyService {
     if (!user.nid) return { card: null };
     const res = await this.gateway.call<NationalIdCard>({ method: 'GET', member: MemberCode.MOI, service: ServiceCode.getIdCard, path: user.nid });
     return { card: res.body };
+  }
+
+  /** The family book the signed-in holder keeps, from the commune police (family-book-get via CamDX). */
+  async familyBook(authorization: string | undefined): Promise<{ book: unknown }> {
+    const user = await this.userFromSession(authorization);
+    if (!user.nid) return { book: null };
+    const res = await this.gateway.raw({ method: 'GET', member: MemberCode.COMMUNE_POLICE, service: ServiceCode.familyBookGet, path: user.nid });
+    if (res.status === 404) return { book: null };
+    if (res.status >= 400) throw new HttpException(res.body as object, res.status);
+    return { book: res.body };
   }
 
   /**

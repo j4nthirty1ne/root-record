@@ -9,6 +9,8 @@ export enum MemberCode {
   MOEYS = 'MOEYS',
   GDI = 'GDI',
   PASSPORT = 'PASSPORT',
+  /** Commune administrative police post (ប៉ុស្តិ៍នគរបាលរដ្ឋបាល): family books and residence books. */
+  COMMUNE_POLICE = 'COMMUNE_POLICE',
 }
 
 export const ALL_MEMBER_CODES = Object.values(MemberCode);
@@ -21,6 +23,7 @@ export const MEMBER_SUBSYSTEM: Record<MemberCode, string> = {
   [MemberCode.MOEYS]: 'SIS',
   [MemberCode.GDI]: 'ID_REGISTRY',
   [MemberCode.PASSPORT]: 'PASSPORT_REGISTRY',
+  [MemberCode.COMMUNE_POLICE]: 'HOUSEHOLD_REGISTRY',
 };
 
 /** Client identity the gateway uses when it pushes events to subscribers. */
@@ -39,6 +42,10 @@ export const ServiceCode = {
   registerNationalId: 'registerNationalId',
   /** CamDigiKey → MOI: the signed-in holder's own card, for the digital ID card in the app. */
   getIdCard: 'getIdCard',
+  /** MOI → commune police: add a newly registered child to the parents' family book (the birth record is the evidence). */
+  familyBookMemberAdd: 'family-book-member-add',
+  /** CamDigiKey → commune police: the signed-in holder's own family book. */
+  familyBookGet: 'family-book-get',
 } as const;
 
 /**
@@ -81,6 +88,7 @@ export const MEMBER_NAMES: Record<string, string> = {
   MOEYS: 'Ministry of Education, Youth and Sport',
   GDI: 'General Department of Identification',
   PASSPORT: 'Passport Office',
+  COMMUNE_POLICE: 'Commune Administrative Police',
   'CAMDX-20201222': 'CamDigiKey KYC',
   GATEWAY: 'CamDX Gateway',
 };

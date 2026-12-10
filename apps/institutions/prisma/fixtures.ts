@@ -256,3 +256,31 @@ export function scenarios(today: string = todayIct()) {
     },
   };
 }
+
+/**
+ * Households at the commune police post, each with a family book (សៀវភៅគ្រួសារ) and a residence book
+ * (សៀវភៅស្នាក់នៅ). Scenario A's parents already hold a book in Tonle Basak, so their newborn is added to it from
+ * MOI. Scenario B's mother has no book of her own: registering her baby opens a task "ត្រូវបង្កើតសៀវភៅគ្រួសារ".
+ * House numbers, streets, book numbers and dates are fictional.
+ */
+export interface HouseholdFixture {
+  id: string;
+  communeCode: string;
+  houseNo: string;
+  street: string | null;
+  bookNo: string;
+  residenceBookNo: string;
+  issuedAt: string;
+  /** Head of family first, then the spouse. */
+  head: string;
+  spouse: string;
+  /** Children already in the book (seeded birth records). */
+  children: Array<'C' | 'D' | 'E'>;
+}
+
+export const HOUSEHOLDS: HouseholdFixture[] = [
+  { id: 'HH-120101-0035', communeCode: '120101', houseNo: '១២', street: 'ផ្លូវ ៣០៨', bookNo: 'FB-120101-0035', residenceBookNo: 'RB-120101-0035', issuedAt: '2021-11-15', head: NID.A_FATHER, spouse: NID.A_MOTHER, children: [] },
+  { id: 'HH-120101-0021', communeCode: '120101', houseNo: '៤៥', street: 'ផ្លូវ ៣១០', bookNo: 'FB-120101-0021', residenceBookNo: 'RB-120101-0021', issuedAt: '2016-03-08', head: NID.C_FATHER, spouse: NID.C_MOTHER, children: ['C'] },
+  { id: 'HH-171002-0108', communeCode: '171002', houseNo: '០៧', street: null, bookNo: 'FB-171002-0108', residenceBookNo: 'RB-171002-0108', issuedAt: '2008-05-20', head: NID.D_FATHER, spouse: NID.D_MOTHER, children: ['D'] },
+  { id: 'HH-120202-0064', communeCode: '120202', houseNo: '៣៣', street: 'ផ្លូវ ១៣', bookNo: 'FB-120202-0064', residenceBookNo: 'RB-120202-0064', issuedAt: '2009-01-12', head: NID.E_FATHER, spouse: NID.E_MOTHER, children: ['E'] },
+];

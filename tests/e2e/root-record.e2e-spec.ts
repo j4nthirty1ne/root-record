@@ -386,6 +386,125 @@ describe('birth registration + QR', () => {
   });
 });
 
+describe('family book after birth (commune police)', () => {
+  const POLICE = (service: string, p = '') => route('COMMUNE_POLICE', 'HOUSEHOLD_REGISTRY', service, p);
+  const MINIMAL_FIELDS = ['dob', 'fatherNid', 'firstNameEn', 'firstNameKh', 'gender', 'kidc', 'lastNameEn', 'lastNameKh', 'motherNid', 'recordRef'];
+
+  /** Hospital notice → send to parents → a parent confirms in CamDigiKey; returns CamDigiKey's confirm answer. */
+  async function registerBirth(notice: Record<string, unknown>, parentNid: string) {
+    const n = await request(INST)
+      .post('/moh/notifications')
+      .send({ ...notice, birthDatetime: new Date(Date.now() - 60_000).toISOString() })
+      .expect(201);
+    const regId = n.body.moiDraft.registrationId;
+    await request(INST).post(`/moi/registrations/${regId}/send-to-parents`).expect(200);
+    const login = await request(INST).post('/camdigikey/login').send({ nid: parentNid }).expect(200);
+    const auth = { authorization: `Bearer ${login.body.sessionToken}` };
+    await waitFor(async () => (await request(INST).get('/camdigikey/me/inbox').set(auth)).body.registrations?.some((r: { registrationId: string }) => r.registrationId === regId));
+    return (await request(INST).post(`/camdigikey/me/registrations/${regId}/confirm`).set(auth).expect(200)).body;
+  }
+
+  it("MOI adds the newborn to the parents' family book over CamDX, with the birth record version as evidence", async () => {
+    const c = await registerBirth(
+      {
+        hospitalId: CALMETTE.id,
+        motherNid: NID.E_MOTHER,
+        fatherNid: NID.E_FATHER,
+        childGender: 'F',
+        parentsResidence: { provinceCode: '12', districtCode: '1202', communeCode: WAT_PHNOM, villageCode: VILLAGES[WAT_PHNOM] },
+        birthWeightGrams: 3050,
+        proposedLastNameKh: 'ទេព',
+        proposedFirstNameKh: 'វិច្ឆិកា',
+        proposedLastNameEn: 'TEP',
+        proposedFirstNameEn: 'VICHHEKA',
+      },
+      NID.E_MOTHER,
+    );
+    // Family E's book (seeded): 1 head, 2 wife, 3 TEP CHANMONEY → the baby is line 4.
+    expect(c.familyBook).toMatchObject({ status: 'ADDED', familyBookNo: 'FB-120202-0064', seq: 4, relationship: 'កូន', task: null, gatewayRequestId: expect.any(String) });
+
+    const book = (await request(INST).get('/commune-police/office/family-books/FB-120202-0064').expect(200)).body;
+    const cert = (await request(INST).get(`/moi/clerk/records/${c.kidc}/certificate`).expect(200)).body;
+    const line = book.members.find((m: { kidc: string | null }) => m.kidc === c.kidc);
+    expect(line).toMatchObject({ seq: 4, relationship: 'កូន', lastNameKh: 'ទេព', firstNameEn: 'VICHHEKA', gender: 'F', source: 'MOI', nid: null });
+    expect(line.evidence).toMatchObject({
+      service: 'family-book-member-add',
+      client: 'CAMBODIA/GOV/MOI/CIVIL_REGISTRY',
+      gatewayRequestId: c.familyBook.gatewayRequestId,
+      recordRef: { communeCode: WAT_PHNOM, registerBookNo: cert.record.registerBookNo, certificateNo: cert.record.certificateNo, version: 1 },
+    });
+
+    // Field minimisation: the gateway logged exactly these body fields (names only): no informant, no occupation,
+    // no place of birth, no parents' names.
+    const detail = (await request(GW).get(`/exchange/requests/${c.familyBook.gatewayRequestId}`).expect(200)).body;
+    const msg = detail.find((r: { service: string }) => r.service === 'COMMUNE_POLICE/HOUSEHOLD_REGISTRY/family-book-member-add');
+    expect(msg).toMatchObject({ client: 'CAMBODIA/GOV/MOI/CIVIL_REGISTRY', providerMember: 'COMMUNE_POLICE', status: 'OK' });
+    expect([...new Set((msg.fieldsSent as string[]).map((f) => f.split('.')[0]))].sort()).toEqual(MINIMAL_FIELDS);
+
+    // Sent again (e.g. a retry): still one line.
+    const again = await request(GW)
+      .post(POLICE('family-book-member-add'))
+      .set(as('MOI', 'CIVIL_REGISTRY'))
+      .send({ recordRef: line.evidence.recordRef, kidc: c.kidc, lastNameKh: 'ទេព', firstNameKh: 'វិច្ឆិកា', lastNameEn: 'TEP', firstNameEn: 'VICHHEKA', gender: 'F', dob: line.dob, motherNid: NID.E_MOTHER, fatherNid: NID.E_FATHER })
+      .expect(200);
+    expect(again.body).toMatchObject({ status: 'ALREADY_MEMBER', seq: 4 });
+  });
+
+  it('no family book: the birth is still registered and the police post gets "ត្រូវបង្កើតសៀវភៅគ្រួសារ"', async () => {
+    // Mother B (no family book of her own); a name not used by the drafts above, so not a suspected duplicate.
+    const c = await registerBirth({ ...S.births.B, proposedFirstNameKh: 'រតនា', proposedFirstNameEn: 'RATANA' }, NID.B_MOTHER);
+    expect(isValidKidc(c.kidc)).toBe(true);
+    expect(c.familyBook).toMatchObject({ status: 'PENDING_TASK', familyBookNo: null, seq: null, task: { type: 'CREATE_FAMILY_BOOK', titleKh: 'ត្រូវបង្កើតសៀវភៅគ្រួសារ' } });
+    await request(INST).get(`/moi/clerk/records/${c.kidc}/certificate`).expect(200);
+
+    const tasks = (await request(INST).get('/commune-police/office/tasks').query({ status: 'OPEN' }).expect(200)).body;
+    const task = tasks.find((x: { child: { kidc: string } }) => x.child.kidc === c.kidc);
+    expect(task).toMatchObject({
+      titleKh: 'ត្រូវបង្កើតសៀវភៅគ្រួសារ',
+      status: 'OPEN',
+      parentNids: [NID.B_MOTHER],
+      child: { lastNameKh: 'ចាន់', firstNameKh: 'រតនា', firstNameEn: 'RATANA', gender: 'F' },
+      evidence: { client: 'CAMBODIA/GOV/MOI/CIVIL_REGISTRY', recordRef: { version: 1 } },
+    });
+    const books = (await request(INST).get('/commune-police/office/family-books').query({ q: c.kidc }).expect(200)).body;
+    expect(books).toEqual([]);
+  });
+
+  it('only MOI may add a child, with nothing beyond the minimal fields; only CamDigiKey reads a book, for its holder', async () => {
+    const body = {
+      recordRef: { communeCode: TONLE_BASAK, registerBookNo: '01/2026', certificateNo: '0999', version: 1 },
+      kidc: S.C.kidc,
+      lastNameKh: 'ហេង',
+      firstNameKh: 'ដាលីន',
+      lastNameEn: 'HENG',
+      firstNameEn: 'DALIN',
+      gender: 'F',
+      dob: S.C.dob,
+      motherNid: NID.C_MOTHER,
+      fatherNid: NID.C_FATHER,
+    };
+    // A school is not on the ACL; a direct call skips CamDX and has no gateway signature.
+    expect((await request(GW).post(POLICE('family-book-member-add')).set(MOEYS).send(body)).body.error).toBe('ACCESS_DENIED');
+    expect((await request(INST).post('/commune-police/family-books/members').send(body)).body.error).toBe('GATEWAY_SIGNATURE_REQUIRED');
+    // MOI itself cannot slip in more than the book needs.
+    for (const extra of [{ informant: { name: 'X' } }, { occupation: 'farmer' }]) {
+      const res = await request(GW).post(POLICE('family-book-member-add')).set(as('MOI', 'CIVIL_REGISTRY')).send({ ...body, ...extra });
+      expect(res.status).toBe(400);
+    }
+    // family-book-get: CamDigiKey only, and it shows the signed-in holder their own book.
+    expect((await request(GW).get(POLICE('family-book-get', NID.A_FATHER)).set(as('MOI', 'CIVIL_REGISTRY'))).body.error).toBe('ACCESS_DENIED');
+    const holder = await request(INST).post('/camdigikey/login').send({ nid: NID.A_FATHER }).expect(200);
+    const mine = await request(INST).get('/camdigikey/me/family-book').set('authorization', `Bearer ${holder.body.sessionToken}`).expect(200);
+    expect(mine.body.book).toMatchObject({ bookNo: 'FB-120101-0035', household: { communeCode: TONLE_BASAK } });
+    expect(mine.body.book.members.slice(0, 2).map((m: { relationship: string; nid: string }) => [m.relationship, m.nid])).toEqual([
+      ['មេគ្រួសារ', NID.A_FATHER],
+      ['ប្រពន្ធ', NID.A_MOTHER],
+    ]);
+    const none = await request(INST).post('/camdigikey/login').send({ nid: NID.B_MOTHER }).expect(200);
+    expect((await request(INST).get('/camdigikey/me/family-book').set('authorization', `Bearer ${none.body.sessionToken}`).expect(200)).body).toEqual({ book: null });
+  });
+});
+
 describe('CamDigiKey KYC (mirrors the published API)', () => {
   const KYC = (endpoint: string) => route(CAMDIGIKEY_KYC.member, CAMDIGIKEY_KYC.subsystem, endpoint);
   const c = CITIZENS.find((x) => x.nid === NID.C_MOTHER)!;

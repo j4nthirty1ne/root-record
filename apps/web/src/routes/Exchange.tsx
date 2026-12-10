@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { Baby, Building2, GraduationCap, IdCard, KeyRound, Network, Plane } from 'lucide-react';
+import { Baby, BookUser, Building2, GraduationCap, IdCard, KeyRound, Network, Plane } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -12,18 +12,20 @@ import { MessageDrawer } from '../ui/MessageDrawer';
 import { Shell } from '../ui/Shell';
 import { cx } from '../ui/ui';
 
-type Node = 'MOH' | 'MOI' | 'CAMDIGIKEY' | 'MOEYS' | 'GDI' | 'PASSPORT' | 'GATEWAY';
+type Node = 'MOH' | 'MOI' | 'CAMDIGIKEY' | 'MOEYS' | 'GDI' | 'PASSPORT' | 'COMMUNE_POLICE' | 'GATEWAY';
+/** Seven members on a ring around CamDX, clockwise from MoI at the top. */
 const POS: Record<Node, [number, number]> = {
   GATEWAY: [50, 50],
-  MOH: [17, 30],
   MOI: [50, 11],
-  CAMDIGIKEY: [83, 30],
-  MOEYS: [83, 70],
-  GDI: [50, 89],
-  PASSPORT: [17, 70],
+  CAMDIGIKEY: [79, 25],
+  MOEYS: [86, 59],
+  GDI: [66, 87],
+  COMMUNE_POLICE: [34, 87],
+  PASSPORT: [14, 59],
+  MOH: [21, 25],
 };
-const ICON: Record<Node, typeof Baby> = { MOH: Baby, MOI: Building2, CAMDIGIKEY: KeyRound, MOEYS: GraduationCap, GDI: IdCard, PASSPORT: Plane, GATEWAY: Network };
-const COLOR: Record<Node, string> = { MOH: '#14b8a6', MOI: '#818cf8', CAMDIGIKEY: '#60a5fa', MOEYS: '#4ade80', GDI: '#fbbf24', PASSPORT: '#f472b6', GATEWAY: '#38bdf8' };
+const ICON: Record<Node, typeof Baby> = { MOH: Baby, MOI: Building2, CAMDIGIKEY: KeyRound, MOEYS: GraduationCap, GDI: IdCard, PASSPORT: Plane, COMMUNE_POLICE: BookUser, GATEWAY: Network };
+const COLOR: Record<Node, string> = { MOH: '#14b8a6', MOI: '#818cf8', CAMDIGIKEY: '#60a5fa', MOEYS: '#4ade80', GDI: '#fbbf24', PASSPORT: '#f472b6', COMMUNE_POLICE: '#fb923c', GATEWAY: '#38bdf8' };
 
 const asNode = (m: string): Node => (m in POS ? (m as Node) : 'GATEWAY');
 

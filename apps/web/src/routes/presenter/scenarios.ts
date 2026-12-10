@@ -218,6 +218,25 @@ export const SCENARIOS: Scenario[] = [
           return { message: 'QR valid', panes: [`/commune/certificate/${ctx.ridA}`, `/verify?code=${encodeURIComponent(c.qrToken)}`] };
         },
       },
+      {
+        id: 'A5',
+        label: { en: 'Family book updated automatically', km: 'សៀវភៅគ្រួសារធ្វើបច្ចុប្បន្នភាពដោយស្វ័យប្រវត្តិ' },
+        say: {
+          en: "When MOI issued the record it called the commune police over CamDX (family-book-member-add) with only the KIDC, the baby's name, sex and date of birth, and the parents' IDs. SOVANN is already a child (កូន) in his parents' family book. Nobody brings the birth certificate to the police post.",
+          km: 'ពេល MOI ចេញកំណត់ត្រា វាបានហៅប៉ុស្តិ៍នគរបាលរដ្ឋបាលតាម CamDX (family-book-member-add) ដោយផ្ញើតែ KIDC ឈ្មោះ ភេទ ថ្ងៃកំណើតទារក និងលេខអត្តសញ្ញាណប័ណ្ណឪពុកម្តាយ។ សុវណ្ណ មានឈ្មោះជា “កូន” ក្នុងសៀវភៅគ្រួសារឪពុកម្តាយរួចហើយ។ មិនបាច់យកសំបុត្រកំណើតទៅប៉ុស្តិ៍នគរបាលទេ។',
+        },
+        panes: (ctx) => [`/police?q=${ctx.ridA ?? ''}`, '/exchange'],
+        run: async (ctx) => {
+          if (!ctx.ridA) throw new ApiError(0, 'ORDER', 'Run A3 first');
+          const kidc = ctx.ridA;
+          // The call is made right after the record is issued; give it a moment if the presenter is quick.
+          const found = await waitFor(async () => (await call(inst.GET('/commune-police/office/family-books', { params: { query: { q: kidc } } })))[0], 8_000);
+          const book = await call(inst.GET('/commune-police/office/family-books/{bookNo}', { params: { path: { bookNo: found.bookNo } } }));
+          const line = book.members.find((m) => m.kidc === kidc);
+          if (!line || line.source !== 'MOI') throw new ApiError(409, 'NOT_FROM_MOI', 'The child is not in the family book from MOI');
+          return { message: `${book.bookNo} · ${line.seq}. ${line.relationship} · MOI v${line.evidence?.recordRef.version ?? '?'}`, panes: [`/police?q=${kidc}`, '/exchange'] };
+        },
+      },
     ],
   },
   {
@@ -268,14 +287,17 @@ export const SCENARIOS: Scenario[] = [
         id: 'B4',
         optional: true,
         label: { en: 'Send to parents → mother confirms', km: 'ផ្ញើទៅឪពុកម្តាយ → ម្តាយបញ្ជាក់' },
-        say: { en: 'Only now are the parents asked, and the record is issued.', km: 'ទើបតែពេលនេះ ទើបស្នើឪពុកម្តាយ ហើយកំណត់ត្រាត្រូវបានចេញ។' },
+        say: {
+          en: 'Only now are the parents asked, and the record is issued. The mother has no family book yet, so the police post gets a task instead.',
+          km: 'ទើបតែពេលនេះ ទើបស្នើឪពុកម្តាយ ហើយកំណត់ត្រាត្រូវបានចេញ។ ម្តាយមិនទាន់មានសៀវភៅគ្រួសារ ដូច្នេះប៉ុស្តិ៍នគរបាលទទួលបានការងារ “ត្រូវបង្កើតសៀវភៅគ្រួសារ”។',
+        },
         panes: (ctx) => [`/commune?reg=${ctx.regB ?? ''}`, cit(U.motherB)],
         run: async (ctx) => {
           if (!ctx.regB) throw new ApiError(0, 'ORDER', 'Run B1 first');
           await call(inst.POST('/moi/registrations/{id}/send-to-parents', { params: { path: { id: ctx.regB } } }));
           await new Promise((r) => setTimeout(r, 1800)); // let the audience see the request arrive
           const r = await confirmAs(U.motherB, ctx.regB);
-          return { message: r.kidc };
+          return { message: `${r.kidc} · ${r.familyBook.task?.titleKh ?? r.familyBook.status}`, panes: ['/police', cit(U.motherB)] };
         },
       },
     ],

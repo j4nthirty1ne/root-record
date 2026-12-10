@@ -2,7 +2,7 @@ import { Body, Controller, Get, Headers, HttpCode, Module, Param, Post, Query, R
 import { ApiBearerAuth, ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiProperty, ApiPropertyOptional, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { RECORD_PATHS } from '@rr/shared';
 import { ArrayNotEmpty, IsArray, IsIn, IsNotEmpty, IsOptional, IsString, Matches } from 'class-validator';
-import { NationalIdCardDto } from '../common/api-docs';
+import { FamilyBookDto, FamilyBookOutcomeDto, NationalIdCardDto } from '../common/api-docs';
 import { GatewayEventDto } from '../common/event.dto';
 import { GatewayRequest, GatewayRequestGuard } from '../common/gateway-request.guard';
 import { CamdigikeyPrisma, CamdigikeyService } from './camdigikey.service';
@@ -161,6 +161,12 @@ class ConfirmedDto {
   @ApiProperty({ description: 'KIDC (prototype)' }) kidc!: string;
   @ApiProperty() qrToken!: string;
   @ApiProperty() registeredAt!: string;
+  @ApiProperty({ type: FamilyBookOutcomeDto, description: 'The commune police added the child to the family book (or opened a task)' })
+  familyBook!: FamilyBookOutcomeDto;
+}
+
+class MyFamilyBookDto {
+  @ApiProperty({ type: FamilyBookDto, nullable: true }) book!: FamilyBookDto | null;
 }
 
 const memberOf = (req: GatewayRequest) => req.gateway?.client.split('/')[2] ?? 'UNKNOWN';
@@ -236,6 +242,15 @@ export class CamdigikeyController {
   @ApiOkResponse({ type: MyIdCardDto })
   idCard(@Headers('authorization') auth?: string) {
     return this.cdk.idCard(auth);
+  }
+
+  @Get('me/family-book')
+  @ApiTags(TAG_APP)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: EXT + 'The family book I hold (head of family or spouse), from the commune police (family-book-get via CamDX); null if none' })
+  @ApiOkResponse({ type: MyFamilyBookDto })
+  familyBook(@Headers('authorization') auth?: string) {
+    return this.cdk.familyBook(auth);
   }
 
   @Post('me/registrations/:id/confirm')

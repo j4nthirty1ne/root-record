@@ -6,6 +6,7 @@ how the prototype works. See the [README](../README.md) for the data model and A
 
 1. [System overview](#1-system-overview)
 2. [Birth registration](#2-birth-registration)
+   - [Family book after birth](#family-book-after-birth)
 3. [Reusing the record (school, ID office, passport)](#3-reusing-the-record-school-id-office-passport)
 4. [Corrections](#4-corrections)
 5. [CamDigiKey KYC](#5-camdigikey-kyc)
@@ -40,12 +41,14 @@ flowchart LR
     MOEYS[MoEYS school]
     GDI[GDI ID office]
     PASS[Passport office]
+    POL[Commune police<br/>family books]
   end
 
   MOH <--> GW
   MOEYS <--> GW
   GDI <--> GW
   PASS <--> GW
+  POL <--> GW
   CDK <--> GW
   GW <--> MOI
   MOEYS -. direct call refused 403 .-> MOI
@@ -91,6 +94,35 @@ sequenceDiagram
 
   V->>M: Scan certificate QR
   M-->>V: valid · commune · issue date (no personal data)
+```
+
+### Family book after birth
+
+Right after the record is issued, MoI adds the child to the parents' family book at the commune police post
+(ប៉ុស្តិ៍នគរបាលរដ្ឋបាល). It sends only what the book needs. If neither parent holds a book (as head of family or
+spouse), the police post gets a task instead; the registration stands either way.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant M as Commune (MoI)
+  participant G as CamDX gateway
+  participant PO as Police post
+  participant C as CamDigiKey
+
+  M->>G: family-book-member-add<br/>record ref + version, KIDC, names, sex, DOB, parents' IDs
+  Note over M,G: No informant, no occupation, no place of birth (any other field → 400)
+  G->>PO: signed request (MoI only, per access rules)
+  alt a parent holds a family book
+    PO->>PO: Add the child as កូន<br/>evidence: certificate no., record version, CamDX request id
+    PO-->>M: ADDED (book no., line)
+  else no family book
+    PO->>PO: Task "ត្រូវបង្កើតសៀវភៅគ្រួសារ"
+    PO-->>M: PENDING_TASK
+  end
+  C->>G: family-book-get (the signed-in holder)
+  G->>PO: signed request (CamDigiKey only)
+  PO-->>C: the holder's family book
 ```
 
 ## 3. Reusing the record (school, ID office, passport)
