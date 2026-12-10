@@ -2,15 +2,20 @@ import { Injectable, Logger } from '@nestjs/common';
 import {
   ErrorCode,
   H,
+  RecordField,
   MEMBER_CLASS,
   XROAD_INSTANCE,
   ageInYears,
   canonicalRequest,
   canonicalResponse,
+  describePick,
+  intersectPaths,
+  isValidKidc,
   signEd25519,
 } from '@rr/shared';
 import { randomUUID } from 'node:crypto';
 import { AuditEntry, AuditService } from '../audit/audit.service';
+import { bodyFieldPaths } from '../audit/hash-chain';
 import { effectiveFields, filterBody } from '../common/field-filter';
 import { GatewayError } from '../common/gateway-error';
 import { gatewayConfig } from '../config';
@@ -60,6 +65,8 @@ export class ProxyService {
       httpStatus: 500,
       kind: 'REQUEST',
       providerMember: input.member,
+      // Names of the fields the client sent (never their values).
+      fieldsSent: ['GET', 'HEAD'].includes(input.method.toUpperCase()) ? [] : bodyFieldPaths(input.body),
     };
     let result: SignedResponse | null = null;
 
@@ -100,6 +107,9 @@ export class ProxyService {
         if (!input.path || input.path.includes('/')) {
           throw new GatewayError(400, ErrorCode.INVALID_PATH, 'Expected exactly one path segment: the rootRecordId', 'BAD_REQUEST');
         }
+        if (!isValidKidc(input.path)) {
+          throw new GatewayError(400, ErrorCode.INVALID_SUBJECT, 'The subject in the path must be a valid KIDC (10 digits, Mod 11 check digit)', 'BAD_REQUEST');
+        }
         subject = input.path;
         entry.subjectRootRecordId = subject;
       } else if (input.body && typeof input.body === 'object' && typeof (input.body as Record<string, unknown>).subjectRootRecordId === 'string') {
@@ -113,9 +123,20 @@ export class ProxyService {
         throw new GatewayError(403, ErrorCode.ACCESS_DENIED, `${client.clientId} is not allowed to call ${entry.service}`);
       }
 
-      // 4. Consent for personal data.
+      // 4. Consent for personal data — or, for a holder-only service, proof that the client already holds the record.
       let allowed: string[] | null = svc.filterResponse ? effectiveFields(acl.allowedFields) : null;
-      if (svc.returnsPersonalData) {
+      if (svc.holderOnly) {
+        const holder = subject
+          ? await this.prisma.subjectHolder.findUnique({ where: { memberCode_subjectRootRecordId: { memberCode: client.member, subjectRootRecordId: subject } } })
+          : null;
+        if (!holder) {
+          throw new GatewayError(403, ErrorCode.NOT_A_HOLDER, `${client.member} never received this record, so it cannot pull its corrections`);
+        }
+        // Only what it already holds (∩ ACL): a correction never widens what a holder has.
+        allowed = intersectPaths(holder.fieldsHeld, effectiveFields(acl.allowedFields));
+        if (acl.allowedFields.includes(RecordField.kidc) && !allowed.includes(RecordField.kidc)) allowed.unshift(RecordField.kidc);
+        entry.fieldsRequested = allowed;
+      } else if (svc.returnsPersonalData) {
         const rawToken = input.headers[H.consent];
         const token = Array.isArray(rawToken) ? rawToken[0] : rawToken;
         if (!token) {
@@ -124,9 +145,16 @@ export class ProxyService {
         const check = verifyConsentToken(token, cfg.camdigikeyPublicKey, {
           requesterMember: client.member,
           subjectRootRecordId: subject,
+          purposes: acl.purposes,
         });
         if (!check.ok) {
           throw new GatewayError(403, ErrorCode.CONSENT_INVALID, `Consent token rejected: ${check.reason}`);
+        }
+        // Withdrawn by the family in CamDigiKey (consent.revoked): refused even though it has not expired.
+        const revoked = await this.prisma.revokedConsent.findUnique({ where: { consentId: check.claims.jti } });
+        if (revoked) {
+          entry.consentId = check.claims.jti;
+          throw new GatewayError(403, ErrorCode.CONSENT_REVOKED, `The family withdrew this consent on ${revoked.revokedAt.toISOString()}`);
         }
         entry.consentId = check.claims.jti;
         entry.purpose = check.claims.purpose;
@@ -145,6 +173,7 @@ export class ProxyService {
         cfg.gatewayPrivateKey,
         canonicalRequest({ method, path: upstreamPath, requestId, timestamp, client: client.clientId, body: bodyStr }),
       );
+      entry.requestSignature = signature;
 
       let upstream: Response;
       try {
@@ -181,7 +210,7 @@ export class ProxyService {
 
       // 6. Service-level age policy, checked on the provider's answer BEFORE anything is released.
       if (acl.minSubjectAge !== null) {
-        const dob = json && typeof json === 'object' ? (json as { dateOfBirth?: unknown }).dateOfBirth : undefined;
+        const dob = json && typeof json === 'object' ? (json as { dob?: unknown }).dob : undefined;
         const age = typeof dob === 'string' ? ageInYears(dob) : -1;
         if (age < acl.minSubjectAge) {
           throw new GatewayError(
@@ -195,11 +224,15 @@ export class ProxyService {
       // 7. Field-level minimisation.
       let out = json;
       if (allowed) {
-        out = filterBody(json, allowed);
-        entry.fieldsReturned = Object.keys(out as object);
-        entry.fieldsStripped = json && typeof json === 'object' ? Object.keys(json).filter((k) => !(k in (out as object))) : [];
+        const picked = filterBody(json, allowed);
+        out = picked;
+        // Audit at path level: a school that gets the parents' names shows `mother.lastNameKh`, … returned
+        // and `mother.idNumber`, `mother.dob`, … stripped.
+        const { returned, stripped } = describePick(json, picked);
+        entry.fieldsReturned = returned;
+        entry.fieldsStripped = stripped;
       }
-      if (svc.returnsPersonalData && subject) {
+      if (svc.returnsPersonalData && !svc.holderOnly && subject) {
         await this.rememberHolder(client.member, subject, entry.fieldsReturned ?? []);
       }
 

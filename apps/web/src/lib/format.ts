@@ -45,12 +45,34 @@ export function localDateTimeInput(minutesAgo = 5): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-export const ROOT_ID_RE = /^KH-\d{6}-\d{4}-\d{6}$/;
+/**
+ * KIDC (prototype, NSPI 2017–2026): reserved digit (1 citizen, 9 foreigner) + 8 random digits +
+ * Mod 11 check digit (weights 10..2). Mirrors isValidKidc() in packages/shared, which the web app
+ * does not import (it is Node-only).
+ */
+export const ROOT_ID_RE = /^[19]\d{9}$/;
 
-/** Accepts a raw rootRecordId, or a text that contains one. */
+export function isValidKidc(value: string): boolean {
+  if (!ROOT_ID_RE.test(value)) return false;
+  let sum = 0;
+  for (let i = 0; i < 9; i++) sum += Number(value[i]) * (10 - i);
+  const check = (11 - (sum % 11)) % 11;
+  return check !== 10 && check === Number(value[9]);
+}
+
+/** QR payload on the child's record card ("Root record" on the parent's phone). */
+export const kidcQrPayload = (kidc: string) => `KIDC:${kidc}`;
+
+/**
+ * Accepts a raw KIDC, the record-card QR payload ("KIDC:1760895687"), a grouped number
+ * ("1 7608 9568 7") or a text that contains one. Only codes with a valid check digit are returned.
+ */
 export function extractRootRecordId(text: string): string | null {
-  const m = /KH-\d{6}-\d{4}-\d{6}/.exec(text.trim().toUpperCase());
-  return m ? m[0] : null;
+  const t = text.trim().toUpperCase();
+  const compact = t.replace(/^KIDC:/, '').replace(/[\s-]/g, '');
+  if (isValidKidc(compact)) return compact;
+  for (const m of t.matchAll(/(?<!\d)[19]\d{9}(?!\d)/g)) if (isValidKidc(m[0])) return m[0];
+  return null;
 }
 
 /** Accepts a verify token or a URL with ?code= / /verify/<token>. */

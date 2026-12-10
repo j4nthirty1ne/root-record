@@ -3,6 +3,9 @@
  * After every step it checks that (1) the right panes updated by themselves and (2) /exchange
  * (open in a second window, as on the projector) shows the message. Timings and screenshots are
  * written to docs/rehearsal/.
+ *
+ * Follows the servers' feature flags (GET /health): with FEATURE_FAMILY_BOOK off (the MVP) there is no A5, B4 is the
+ * plain confirm, and no family-book packet may appear; with it on, the family-book checks run instead.
  */
 import { expect, test, type FrameLocator, type Page } from '@playwright/test';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -19,32 +22,63 @@ interface Plan {
   step: string;
   scenario: string;
   expect: Check[];
+  /** true: only with the family book on; false: only with it off. */
+  familyBook?: boolean;
 }
 
+/** Whether the servers run with the family book (FEATURE_FAMILY_BOOK), read once from /health. */
+let FAMILY_BOOK = false;
+test.beforeAll(async () => {
+  const health = (await (await fetch(`${INST}/health`)).json()) as { features?: { familyBook?: boolean } };
+  FAMILY_BOOK = health.features?.familyBook === true;
+  console.log(`family book (FEATURE_FAMILY_BOOK): ${FAMILY_BOOK ? 'on' : 'off (MVP)'}`);
+});
+
 /** What must become visible after each step (English UI for stable assertions). */
-const PLAN: Plan[] = [
-  { scenario: 'A', step: 'A1', expect: [{ pane: 'L', text: 'Sent to the commune via CamDX' }, { pane: 'R', text: 'All checks passed' }, { exchange: /createDraft/ }] },
+const PLAN_ALL: Plan[] = [
+  { scenario: 'A', step: 'A1', expect: [{ pane: 'L', text: 'Sent to Tonle Basak via CamDX' }, { pane: 'R', text: 'All checks passed' }, { exchange: /createDraft/ }] },
   { scenario: 'A', step: 'A2', expect: [{ pane: 'L', text: 'Waiting for the parents' }, { pane: 'R', text: 'Confirm your baby’s birth registration' }, { exchange: /registration\.awaiting_parent/ }] },
-  { scenario: 'A', step: 'A3', expect: [{ pane: 'L', text: 'Registered — root record issued' }, { pane: 'L', text: /KH-120101-\d{4}-\d{6}/ }, { exchange: /confirmRegistration/ }] },
-  { scenario: 'A', step: 'A4', expect: [{ pane: 'L', text: 'Birth certificate — prototype' }, { pane: 'R', text: 'Valid certificate' }] },
+  { scenario: 'A', step: 'A3', familyBook: false, expect: [{ pane: 'L', text: 'Registered — birth record issued' }, { pane: 'L', text: /\b1\d{9}\b/ }, { exchange: /confirmRegistration/ }] },
+  {
+    scenario: 'A',
+    step: 'A3',
+    familyBook: true,
+    expect: [{ pane: 'L', text: 'Registered — birth record issued' }, { pane: 'L', text: /\b1\d{9}\b/ }, { exchange: /confirmRegistration/ }, { exchange: /family-book-member-add/ }],
+  },
+  { scenario: 'A', step: 'A4', expect: [{ pane: 'L', text: 'សេចក្តីចម្លងសំបុត្រកំណើត' }, { pane: 'L', text: 'Copy of birth certificate — prototype' }, { pane: 'R', text: 'Valid certificate' }] },
+  { scenario: 'A', step: 'A5', familyBook: true, expect: [{ pane: 'L', text: 'From MOI ✓ — no need to bring the birth certificate' }, { pane: 'L', text: 'KEO SOVANN' }, { exchange: /family-book-member-add/ }] },
   { scenario: 'B', step: 'B1', expect: [{ pane: 'R', text: 'NAME_ROMANISATION_MISMATCH' }] },
-  { scenario: 'B', step: 'B2', expect: [{ pane: 'L', text: 'SEX_MISMATCH_HOSPITAL' }, { pane: 'L', text: 'Not saved' }] },
+  { scenario: 'B', step: 'B2', expect: [{ pane: 'L', text: 'GENDER_MISMATCH_HOSPITAL' }, { pane: 'L', text: 'Not saved' }] },
   { scenario: 'B', step: 'B3', expect: [{ pane: 'L', text: 'All checks passed' }] },
-  { scenario: 'B', step: 'B4', expect: [{ pane: 'L', text: 'Registered — root record issued' }, { pane: 'R', text: /KH-120202-\d{4}-\d{6}/ }] },
+  { scenario: 'B', step: 'B4', familyBook: false, expect: [{ pane: 'L', text: 'Registered — birth record issued' }, { pane: 'R', text: /\b1\d{9}\b/ }] },
+  { scenario: 'B', step: 'B4', familyBook: true, expect: [{ pane: 'L', text: 'ត្រូវបង្កើតសៀវភៅគ្រួសារ' }, { pane: 'R', text: /\b1\d{9}\b/ }] },
   { scenario: 'C', step: 'C1', expect: [{ exchange: /CONSENT_REQUIRED/ }] },
   { scenario: 'C', step: 'C2', expect: [{ pane: 'L', text: 'Waiting for a parent to approve' }, { pane: 'R', text: 'School system (MoEYS)' }, { exchange: /createConsentRequest/ }] },
   { scenario: 'C', step: 'C3', expect: [] },
   { scenario: 'C', step: 'C4', expect: [{ pane: 'L', text: 'Filled from the root record via CamDX' }, { pane: 'L', text: 'HENG DALIN' }, { exchange: /getRecord/ }] },
   { scenario: 'C', step: 'C5', expect: [{ pane: 'L', text: /Enrolled|HENG DALIN/ }] },
+  // The mother withdraws her consent on the phone: CamDX keeps the withdrawal (consent.revoked) and refuses the token from then on.
+  { scenario: 'C', step: 'C6', expect: [{ pane: 'R', text: 'withdrawn' }, { exchange: /consent\.revoked/ }] },
   { scenario: 'D', step: 'D1', expect: [] },
-  { scenario: 'D', step: 'D2', expect: [{ pane: 'R', text: /Only .*PICH MAKARA.* can approve now/ }] },
-  { scenario: 'D', step: 'D3', expect: [] },
-  { scenario: 'D', step: 'D4', expect: [{ pane: 'L', text: 'Awaiting photo & fingerprints' }, { pane: 'L', text: 'PICH MAKARA' }] },
-  { scenario: 'D', step: 'D5', expect: [{ pane: 'L', text: 'under 15' }, { exchange: /SUBJECT_TOO_YOUNG/ }] },
+  // No ID card yet → no CamDigiKey account: the father's phone can approve, and says why.
+  { scenario: 'D', step: 'D2', expect: [{ pane: 'R', text: /PICH MAKARA is 15 but has no ID card yet/ }, { exchange: /createConsentRequest/ }] },
+  { scenario: 'D', step: 'D3', expect: [{ pane: 'L', text: 'Awaiting photo & fingerprints' }, { pane: 'L', text: 'PICH MAKARA' }] },
+  { scenario: 'D', step: 'D4', expect: [{ pane: 'L', text: /Issued: \d{9}/ }, { exchange: /registerNationalId/ }, { exchange: /national_id\.issued · delivery/ }] },
+  // He opens CamDigiKey with the card; his phone then shows the card, read from the register.
+  { scenario: 'D', step: 'D5', expect: [{ pane: 'R', text: 'PICH<<MAKARA' }, { exchange: /getIdCard/ }] },
+  { scenario: 'D', step: 'D6', expect: [{ pane: 'R', text: /Only .*PICH MAKARA.* can approve now/ }] },
+  { scenario: 'D', step: 'D7', expect: [{ pane: 'L', text: 'under 15' }, { exchange: /SUBJECT_TOO_YOUNG/ }] },
   { scenario: 'E', step: 'E1', expect: [{ pane: 'L', text: 'TEP CHANMONEY' }, { pane: 'R', text: 'TEP CHANMONEY' }] },
-  { scenario: 'E', step: 'E2', expect: [{ pane: 'R', text: 'Updated from root record' }, { pane: 'R', text: 'TEP CHANMONY' }, { exchange: /record\.corrected · delivery/ }] },
+  // The notice names the field only; the school and the ID office pull the value (getRecordUpdate, holders only).
+  {
+    scenario: 'E',
+    step: 'E2',
+    expect: [{ pane: 'R', text: 'Updated from root record' }, { pane: 'R', text: 'TEP CHANMONY' }, { exchange: /record\.corrected · delivery/ }, { exchange: /getRecordUpdate/ }],
+  },
   { scenario: 'E', step: 'E3', expect: [{ pane: 'L', text: 'TEP CHANMONY' }] },
   { scenario: 'F', step: 'F1', expect: [{ pane: 'L', text: 'Court order required' }, { exchange: /COURT_ORDER_REQUIRED/ }] },
+  // With the court decision number the change applies, and the holders pull it like any correction.
+  { scenario: 'F', step: 'F2', expect: [{ pane: 'L', text: /Ordered by court decision/ }, { pane: 'R', text: 'SAO VICHEKA' }, { exchange: /getRecordUpdate/ }] },
 ];
 
 const frame = (page: Page, pane: 'L' | 'R'): FrameLocator => page.frameLocator('iframe').nth(pane === 'L' ? 0 : 1);
@@ -69,11 +103,12 @@ test('rehearse the full demo through /presenter', async ({ page, context, reques
   await expect(exchange.getByText('Live').first()).toBeVisible({ timeout: 10_000 });
 
   await page.goto('/presenter');
-  await expect(page.getByText('Presenter').first()).toBeVisible();
+  await expect(page.getByTestId('presenter-bar')).toBeVisible();
   page.on('dialog', (d) => void d.accept());
 
+  const PLAN = PLAN_ALL.filter((p) => p.familyBook === undefined || p.familyBook === FAMILY_BOOK);
   for (const p of PLAN) {
-    await page.getByRole('button', { name: p.scenario, exact: true }).first().click();
+    await page.getByTestId(`scenario-${p.scenario}`).click();
     const li = page.locator(`li[data-step="${p.step}"]`);
     const rowsBefore = await exchange.locator('tbody tr').count();
     const t0 = Date.now();
@@ -81,7 +116,7 @@ test('rehearse the full demo through /presenter', async ({ page, context, reques
     await expect(li).toHaveAttribute('data-status', /done|failed/, { timeout: 60_000 });
     const stepMs = Date.now() - t0;
     const status = await li.getAttribute('data-status');
-    const message = (await li.locator('div.font-semibold.text-sm, .mt-1.text-sm').last().textContent().catch(() => '')) ?? '';
+    const message = (await li.getByTestId('step-message').textContent().catch(() => '')) ?? '';
     if (status === 'failed') findings.push(`BROKEN ${p.step}: step failed — ${message}`);
 
     const checks: string[] = [];
@@ -103,11 +138,35 @@ test('rehearse the full demo through /presenter', async ({ page, context, reques
         checks.push(`✘ ${where} ${String('exchange' in c ? c.exchange : c.text)}`);
       }
     }
+    // The CamDX lane between the panes is the main view: the step's messages must land there too.
+    // MVP (family book off): MOI never calls the commune police, so no police packet may reach the lane.
+    if (!FAMILY_BOOK && (p.step === 'A3' || p.step === 'B4')) {
+      if ((await page.getByTestId('lane-packet').filter({ hasText: 'family-book' }).count()) === 0) checks.push('lane ✓ no family-book packet (MVP)');
+      else findings.push(`BROKEN ${p.step}: a family-book packet reached the lane with FEATURE_FAMILY_BOOK off`);
+    }
+    if (p.step === 'A5') {
+      try {
+        await expect(page.getByTestId('lane-packet').filter({ hasText: 'family-book-member-add' }).first()).toBeVisible({ timeout: 8_000 });
+        checks.push('lane ✓ MOI → commune police family-book-member-add');
+      } catch {
+        findings.push('BROKEN A5: lane never showed family-book-member-add');
+      }
+    }
+    if (p.step === 'F1') {
+      const refused = page.getByTestId('lane-packet').filter({ hasText: 'COURT_ORDER_REQUIRED' }).first();
+      try {
+        await expect(refused).toBeVisible({ timeout: 8_000 });
+        await expect(refused).toHaveAttribute('data-status', 'rejected');
+        checks.push('lane ✓ refused packet (red)');
+      } catch {
+        findings.push('BROKEN F1: lane never showed the refused correction in red');
+      }
+    }
     const newRows = (await exchange.locator('tbody tr').count()) - rowsBefore;
     if (stepMs > 6000) findings.push(`SLOW ${p.step}: step took ${stepMs}ms`);
     note(`${p.step} [${status}] ${stepMs}ms · exchange +${newRows} rows · "${message.trim()}"\n    ${checks.join('\n    ')}`);
     await page.screenshot({ path: path.join(OUT, `${p.step}-presenter.png`) });
-    if (['A1', 'C1', 'D5', 'E2', 'F1'].includes(p.step)) await exchange.screenshot({ path: path.join(OUT, `${p.step}-exchange.png`) });
+    if (['A1', 'A5', 'C1', 'C6', 'D4', 'D5', 'D7', 'E2', 'F1', 'F2'].includes(p.step)) await exchange.screenshot({ path: path.join(OUT, `${p.step}-exchange.png`) });
   }
 
   // Exchange drill-down: signed headers + stripped fields on a minimised read.
@@ -129,6 +188,7 @@ test('rehearse the full demo through /presenter', async ({ page, context, reques
     ['km-citizen', '/citizen?as=U-100000004&tab=family'],
     ['km-school', '/school?school=S-PP-002'],
     ['km-exchange', '/exchange'],
+    ...(FAMILY_BOOK ? ([['km-police', '/police?q=FB-120101-0035']] as const) : []),
   ] as const) {
     const p2 = await context.newPage();
     await p2.goto(url);
@@ -142,6 +202,46 @@ test('rehearse the full demo through /presenter', async ({ page, context, reques
   expect(findings.filter((f) => f.startsWith('BROKEN'))).toEqual([]);
 });
 
+test('CamDX lane: A1 puts a packet with a consent chip on the lane; it opens with headers and its hash-chain entry', async ({ page, context, request }) => {
+  await request.post(`${GW}/admin/reset`);
+  await request.post(`${INST}/admin/reset`);
+  await context.addInitScript(() => {
+    localStorage.setItem('rr:prefs', JSON.stringify({ lang: 'en', khmerNumerals: false, showLunar: true }));
+    sessionStorage.removeItem('rr:presenter');
+  });
+  await page.goto('/presenter');
+  const lane = page.getByTestId('exchange-lane');
+  await expect(lane).toBeVisible();
+  await expect(lane.getByText('Waiting for messages…')).toBeVisible();
+
+  const li = page.locator('li[data-step="A1"]');
+  await li.getByRole('button', { name: 'Run A1' }).click();
+  await expect(li).toHaveAttribute('data-status', 'done', { timeout: 60_000 });
+
+  // The birth notice MOH → MOI: signed, with its consent chip and the service name.
+  const packet = lane.getByTestId('lane-packet').filter({ hasText: 'createDraft' }).first();
+  await expect(packet).toBeVisible({ timeout: 10_000 });
+  await expect(packet).toHaveAttribute('data-status', 'ok');
+  await expect(packet.getByTestId('chip-consent')).toBeVisible();
+  await expect(packet.getByTestId('chip-signed')).toHaveText('✓ signed');
+  await expect(packet.getByTestId('chip-service')).toHaveText('moi-civil-registry/createDraft');
+  await expect(packet.getByText('MOH')).toBeVisible();
+
+  // Click → drawer: X-Road headers, minimised payload, hash-chain entry.
+  mkdirSync(OUT, { recursive: true });
+  await page.screenshot({ path: path.join(OUT, 'lane-A1.png') });
+  await packet.click();
+  const drawer = page.getByTestId('message-drawer');
+  await expect(drawer.getByText(/X-Road-Client: CAMBODIA\/GOV\/MOH\//)).toBeVisible();
+  await expect(drawer.getByTestId('payload-shape')).toBeVisible();
+  await expect(drawer.getByTestId('chain-entry')).toContainText('Unchanged and linked');
+  await expect(drawer.getByTestId('chain-status')).toContainText('intact');
+  await page.waitForTimeout(400); // let the drawer finish sliding in
+  await page.screenshot({ path: path.join(OUT, 'lane-A1-message.png') });
+  await page.keyboard.press('Escape');
+  await expect(drawer).toBeHidden();
+});
+
 test('backup plan: realtime stream down → polling, manual refresh, paste instead of camera', async ({ page, context, request }) => {
   mkdirSync(OUT, { recursive: true });
   await context.addInitScript(() => localStorage.setItem('rr:prefs', JSON.stringify({ lang: 'en', khmerNumerals: false, showLunar: true })));
@@ -153,7 +253,7 @@ test('backup plan: realtime stream down → polling, manual refresh, paste inste
 
   // Drive a consent round-trip from "outside" and check the school screen still catches up by polling.
   const recs = await (await request.get(`${INST}/moi/clerk/records?q=HENG`)).json();
-  const rid = recs[0].rootRecordId as string;
+  const rid = recs[0].kidc as string;
   const ar = await (await request.post(`${INST}/moeys/access-requests`, { data: { schoolId: 'S-SR-001', rootRecordId: rid } })).json();
   await page.goto('/school?school=S-SR-001');
   await expect(page.getByText('Waiting for a parent to approve')).toBeVisible({ timeout: 10_000 });
@@ -176,25 +276,47 @@ test('backup plan: realtime stream down → polling, manual refresh, paste inste
 });
 
 
-test('3-minute path: clicker only (ArrowRight), short mode, from reset to court order', async ({ page, context, request }) => {
-  await request.post(`${GW}/admin/reset`);
-  await request.post(`${INST}/admin/reset`);
-  await context.addInitScript(() => {
-    localStorage.setItem('rr:prefs', JSON.stringify({ lang: 'km', khmerNumerals: true, showLunar: true }));
-    sessionStorage.removeItem('rr:presenter');
+/**
+ * The two demo paths, clicker only (ArrowRight) from a reset: 3 minutes = A, C, E; 5 minutes adds D and F. B is on neither.
+ * The family-book step A5 is on both paths only with FEATURE_FAMILY_BOOK on.
+ */
+const PATH_RUNS: { key: '3' | '5'; minutes: number; steps: (fb: boolean) => string[] }[] = [
+  { key: '3', minutes: 3, steps: (fb) => ['A1', 'A2', 'A3', 'A4', ...(fb ? ['A5'] : []), 'C1', 'C2', 'C4', 'E1', 'E2'] },
+  { key: '5', minutes: 5, steps: (fb) => ['A1', 'A2', 'A3', 'A4', ...(fb ? ['A5'] : []), 'C1', 'C2', 'C4', 'D1', 'D2', 'D3', 'D4', 'D5', 'E1', 'E2', 'F1'] },
+];
+for (const run of PATH_RUNS) {
+  test(`${run.minutes}-minute path: clicker only (ArrowRight), from reset to the end of the path`, async ({ page, context, request }) => {
+    await request.post(`${GW}/admin/reset`);
+    await request.post(`${INST}/admin/reset`);
+    await context.addInitScript(() => {
+      localStorage.setItem('rr:prefs', JSON.stringify({ lang: 'km', khmerNumerals: true, showLunar: true }));
+      sessionStorage.removeItem('rr:presenter');
+    });
+    await page.goto('/presenter');
+    await page.getByTestId(`path-${run.key}`).click();
+    await expect(page.getByTestId(`path-${run.key}`)).toHaveAttribute('aria-checked', 'true');
+    const steps = run.steps(FAMILY_BOOK);
+    // The picker shows the number of presses (Khmer numerals here) and an estimate within the slot.
+    const estimate = (await page.getByTestId(`path-${run.key}-estimate`).textContent()) ?? '';
+    const latin = estimate.replace(/[០-៩]/g, (d) => String('០១២៣៤៥៦៧៨៩'.indexOf(d)));
+    expect(latin).toContain(`${steps.length} `);
+    const [, mm, ss] = /(\d+):(\d\d)/.exec(latin) ?? [];
+    expect(Number(mm) * 60 + Number(ss)).toBeLessThanOrEqual(run.minutes * 60);
+    await expect(page.getByTestId('scenario-B')).toHaveAttribute('data-on-path', 'false');
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur()); // focus back on the page, as with a clicker
+    await page.waitForTimeout(1000); // a human never presses within the first second
+    const t0 = Date.now();
+    for (const id of steps) {
+      await expect(page.getByTestId('next')).toBeEnabled({ timeout: 60_000 });
+      await page.waitForTimeout(300); // human click cadence
+      await page.keyboard.press('ArrowRight');
+      await expect(page.locator(`li[data-step="${id}"]`)).toHaveAttribute('data-status', 'done', { timeout: 60_000 });
+    }
+    // The end of the path: nothing left for "Next", and B was never run.
+    await expect(page.getByTestId('next')).toBeDisabled();
+    const ms = Date.now() - t0;
+    console.log(`${run.minutes}-minute path: ${steps.length} presses (${latin.trim()}), machine time ${Math.round(ms / 1000)}s, leaving about ${Math.round((run.minutes * 60_000 - ms) / 1000)}s for talking`);
+    await page.screenshot({ path: path.join(OUT, `path-${run.key}-end-km.png`) });
+    expect(ms).toBeLessThan(run.minutes * 20_000);
   });
-  await page.goto('/presenter');
-  await page.waitForTimeout(1000); // a human never presses within the first second
-  const core = ['A1', 'A2', 'A3', 'A4', 'B1', 'B2', 'C1', 'C2', 'C4', 'D1', 'D2', 'D4', 'E1', 'E2', 'F1'];
-  const t0 = Date.now();
-  for (const id of core) {
-    await expect(page.getByTestId('next')).toBeEnabled({ timeout: 60_000 });
-    await page.waitForTimeout(300); // human click cadence
-    await page.keyboard.press('ArrowRight');
-    await expect(page.locator(`li[data-step="${id}"]`)).toHaveAttribute('data-status', 'done', { timeout: 60_000 });
-  }
-  const ms = Date.now() - t0;
-  console.log(`3-minute path: ${core.length} presses, machine time ${Math.round(ms / 1000)}s, leaving about ${Math.round((180_000 - ms) / 1000)}s for talking`);
-  await page.screenshot({ path: path.join(OUT, 'short-path-end-km.png') });
-  expect(ms).toBeLessThan(60_000);
-});
+}

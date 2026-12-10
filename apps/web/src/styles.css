@@ -5,6 +5,9 @@
 @import '@fontsource/kantumruy-pro/500.css';
 @import '@fontsource/kantumruy-pro/700.css';
 
+/* Short viewports (a 1366×768 projector, the presenter's panes): tighter forms so steps need no scrolling. */
+@custom-variant short (@media (max-height: 760px));
+
 @theme {
   --font-sans: 'Noto Sans Khmer', system-ui, 'Segoe UI', sans-serif;
   --font-display: 'Kantumruy Pro', 'Noto Sans Khmer', system-ui, sans-serif;
@@ -43,9 +46,9 @@ h3,
   line-height: 1.6;
 }
 
-/* Projector screens (/exchange, /presenter) use an 18px base. */
+/* Projector screens (/exchange, /presenter) use an 18px base (rem, so the zoom setting scales it). */
 .projector {
-  font-size: 18px;
+  font-size: 1.125rem;
 }
 
 .dark-surface {
@@ -63,8 +66,8 @@ h3,
 }
 
 @page {
-  size: A5 portrait;
-  margin: 8mm;
+  size: A4 portrait;
+  margin: 10mm;
 }
 
 @keyframes rr-pulse {
@@ -78,4 +81,49 @@ h3,
 }
 .rr-pulse {
   animation: rr-pulse 1.4s ease-in-out 3;
+}
+
+/* Presenter: the field a step just filled gets a 1.5 s ring (see lib/spotlight.ts). */
+@keyframes rr-spot {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 70%, transparent);
+  }
+  15%,
+  70% {
+    box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 55%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 0%, transparent);
+  }
+}
+.rr-spot {
+  border-radius: 0.6rem;
+  animation: rr-spot 1.5s ease-out 1;
+}
+
+/* Waiting state: a slow breathing dot. */
+@keyframes rr-breathe {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: scale(0.85);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+.rr-breathe {
+  animation: rr-breathe 1.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rr-pulse,
+  .rr-breathe {
+    animation: none;
+  }
+  .rr-spot {
+    animation: none;
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 55%, transparent);
+  }
 }

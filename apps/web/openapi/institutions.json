@@ -120,7 +120,7 @@
             }
           }
         },
-        "summary": "Mother/father NID lookup via CamDX (MOI lookupParent, names only)",
+        "summary": "Mother/father NID lookup via CamDX (MOI lookupParent: names + registered residence)",
         "tags": [
           "moh"
         ]
@@ -195,6 +195,16 @@
               "example": "DRAFT,AWAITING_PARENT",
               "type": "string"
             }
+          },
+          {
+            "name": "commune",
+            "required": false,
+            "in": "query",
+            "description": "Only notices addressed to this commune/sangkat (the parents’ residence)",
+            "schema": {
+              "example": "120101",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -249,7 +259,7 @@
             "gateway-signature": []
           }
         ],
-        "summary": "[gateway only] Create a draft registration from a hospital birth notification (MOH → MOI)",
+        "summary": "[gateway only] Create a draft registration from a hospital birth notification (MOH → MOI), addressed to the commune of the parents’ residence",
         "tags": [
           "moi-registry"
         ]
@@ -437,7 +447,7 @@
             "gateway-signature": []
           }
         ],
-        "summary": "[gateway only, CamDigiKey] Parent confirms → CONFIRMED, rootRecordId assigned, signed QR issued",
+        "summary": "[gateway only, CamDigiKey] Parent confirms → CONFIRMED, KIDC + register entry assigned, signed QR issued",
         "tags": [
           "moi-registry"
         ]
@@ -473,7 +483,54 @@
             "gateway-signature": []
           }
         ],
-        "summary": "[gateway only] Full root record — the gateway filters fields per ACL ∩ consent",
+        "summary": "[gateway only] Full birth record — the gateway filters fields (dotted paths for parents) per ACL ∩ consent",
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
+    "/moi/records/{rootRecordId}/update": {
+      "get": {
+        "description": "No consent token: the gateway lets only a member that already holds this record call it, and releases only the fields it holds.",
+        "operationId": "Records_update",
+        "parameters": [
+          {
+            "name": "rootRecordId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "since",
+            "required": false,
+            "in": "query",
+            "description": "The version the holder has: fields changed in later versions are returned",
+            "schema": {
+              "default": 0,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "kidc + only the fields changed since `since` (filtered again by the gateway)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RootRecordDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
+        "summary": "[gateway only] getRecordUpdate: after a record.corrected notice, a holder pulls the current values of the fields changed since a version",
         "tags": [
           "moi-registry"
         ]
@@ -502,7 +559,54 @@
             "gateway-signature": []
           }
         ],
-        "summary": "[gateway only] Guardian NIDs, name + date of birth (used by CamDigiKey approval rules)",
+        "summary": "[gateway only] Guardian ID numbers, name + date of birth (used by CamDigiKey approval rules)",
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
+    "/moi/records/{rootRecordId}/national-id": {
+      "post": {
+        "description": "Names, sex, date and place of birth come from this root record and the address from the registered residence; GDI sends only height and visible marks. 15+ only (SUBJECT_TOO_YOUNG), one card per KIDC (ALREADY_EXISTS). Publishes national_id.issued to CamDigiKey.",
+        "operationId": "Records_registerNationalId",
+        "parameters": [
+          {
+            "name": "rootRecordId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterNationalIdDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NationalIdCardDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
+        "summary": "[gateway only, GDI] Enter a first national ID card in the register; the register assigns the 9-digit number",
         "tags": [
           "moi-registry"
         ]
@@ -543,7 +647,7 @@
             }
           }
         },
-        "summary": "[clerk] Apply one of the 9 administrative corrections; pushes record.corrected to holders",
+        "summary": "[clerk] Apply one of the 9 administrative corrections, or a court-ordered change with its court decision number; tells holders (field names only)",
         "tags": [
           "moi-registry"
         ]
@@ -627,7 +731,7 @@
             "name": "q",
             "required": false,
             "in": "query",
-            "description": "rootRecordId or name fragment",
+            "description": "KIDC or name fragment",
             "schema": {
               "type": "string"
             }
@@ -709,7 +813,7 @@
             }
           }
         },
-        "summary": "[clerk] Data for the printable A5 birth certificate incl. signed QR",
+        "summary": "[clerk] Data for the printable certificate copy (សេចក្តីចម្លងសំបុត្រកំណើត) incl. signed QR",
         "tags": [
           "moi-registry"
         ]
@@ -745,7 +849,43 @@
             "gateway-signature": []
           }
         ],
-        "summary": "[gateway only] Parent lookup for the hospital — names only",
+        "summary": "[gateway only] Parent lookup for the hospital — names and registered residence",
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
+    "/moi/citizens/{nid}/id-card": {
+      "get": {
+        "operationId": "MoiPeople_idCard",
+        "parameters": [
+          {
+            "name": "nid",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NationalIdCardDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
+        "summary": "[gateway only, CamDigiKey] The holder’s own national ID card (printed fields + machine-readable lines)",
         "tags": [
           "moi-registry"
         ]
@@ -812,16 +952,45 @@
             }
           }
         },
-        "summary": "[public] Verify a birth-certificate QR: valid/invalid, issuing commune, issue date — no personal data",
+        "summary": "[public] Verify a birth-certificate QR: status (valid / revoked / superseded / invalid), certificate no., child name (Khmer + Latin), issue date, issuing commune — no parents, no KIDC",
         "tags": [
-          "moi-registry"
+          "MoiPublic",
+          "verify"
         ]
       }
     },
     "/moi/admin-areas": {
       "get": {
+        "description": "No parameters: the provinces. `parent`: the children of that area. `type`: a level (PROVINCE, DISTRICT, COMMUNE, VILLAGE) or a specific type (KHAN, KRONG, SANGKAT…); without `parent` it lists every area of that type.",
         "operationId": "MoiPublic_areas",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "parent",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "12",
+              "type": "string"
+            }
+          },
+          {
+            "name": "type",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "PROVINCE",
+                "DISTRICT",
+                "COMMUNE",
+                "VILLAGE",
+                "KHAN",
+                "KRONG",
+                "SANGKAT"
+              ],
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "",
@@ -837,8 +1006,41 @@
             }
           }
         },
-        "summary": "[public] Province/district/commune code list (no free-text addresses)",
+        "summary": "[public] Admin areas for cascading dropdowns (Ministry of Planning 2023)",
         "tags": [
+          "MoiPublic",
+          "moi-registry"
+        ]
+      }
+    },
+    "/moi/admin-areas/{code}": {
+      "get": {
+        "operationId": "MoiPublic_area",
+        "parameters": [
+          {
+            "name": "code",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminAreaWithPathDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "[public] One admin area with its parents (to pre-fill cascading dropdowns from a village code)",
+        "tags": [
+          "MoiPublic",
           "moi-registry"
         ]
       }
@@ -869,9 +1071,43 @@
             }
           }
         },
-        "summary": "Mock login → session token (no real authentication in this prototype)",
+        "summary": "[Root Record extension, not part of the real CamDigiKey API] Mock login → session token (no real authentication in this prototype)",
         "tags": [
-          "camdigikey"
+          "Camdigikey",
+          "camdigikey-app"
+        ]
+      }
+    },
+    "/camdigikey/register": {
+      "post": {
+        "operationId": "Camdigikey_register",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginResultDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "[Root Record extension, not part of the real CamDigiKey API] Open an account with a national ID card: the card details are checked against the ID card table (face match not modelled); a young person’s account is linked to their root record. Wrong details → 422 IDENTITY_NOT_VERIFIED (details.incorrectFields); card already registered → 409",
+        "tags": [
+          "Camdigikey",
+          "camdigikey-app"
         ]
       }
     },
@@ -894,9 +1130,10 @@
             }
           }
         },
-        "summary": "[demo] Seeded accounts for the login picker",
+        "summary": "[Root Record extension, not part of the real CamDigiKey API] [demo] Seeded accounts for the login picker",
         "tags": [
-          "camdigikey"
+          "Camdigikey",
+          "camdigikey-app"
         ]
       }
     },
@@ -931,7 +1168,8 @@
           }
         ],
         "tags": [
-          "camdigikey"
+          "Camdigikey",
+          "camdigikey-app"
         ]
       }
     },
@@ -965,9 +1203,10 @@
             "bearer": []
           }
         ],
-        "summary": "Pending consent requests (with who may approve) and birth registrations to confirm",
+        "summary": "[Root Record extension, not part of the real CamDigiKey API] Pending consent requests (with who may approve) and birth registrations to confirm",
         "tags": [
-          "camdigikey"
+          "Camdigikey",
+          "camdigikey-app"
         ]
       }
     },
@@ -1001,9 +1240,84 @@
             "bearer": []
           }
         ],
-        "summary": "My children (from MOI via CamDX) or, for a young person, my own record id",
+        "summary": "[Root Record extension, not part of the real CamDigiKey API] My children (from MOI via CamDX) or, for a young person, my own record id",
         "tags": [
-          "camdigikey"
+          "Camdigikey",
+          "camdigikey-app"
+        ]
+      }
+    },
+    "/camdigikey/me/id-card": {
+      "get": {
+        "operationId": "Camdigikey_idCard",
+        "parameters": [
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyIdCardDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "[Root Record extension, not part of the real CamDigiKey API] My national ID card, read from the national ID register (MOI getIdCard via CamDX); null before a first card",
+        "tags": [
+          "Camdigikey",
+          "camdigikey-app"
+        ]
+      }
+    },
+    "/camdigikey/me/family-book": {
+      "get": {
+        "operationId": "Camdigikey_familyBook",
+        "parameters": [
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyFamilyBookDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "[Root Record extension, not part of the real CamDigiKey API] The family book I hold (head of family or spouse), from the commune police (family-book-get via CamDX); null if none",
+        "tags": [
+          "Camdigikey",
+          "camdigikey-app"
         ]
       }
     },
@@ -1045,9 +1359,10 @@
             "bearer": []
           }
         ],
-        "summary": "Parent confirms a birth registration → MOI issues the root record (via CamDX)",
+        "summary": "[Root Record extension, not part of the real CamDigiKey API] Parent confirms a birth registration → MOI issues the root record (via CamDX)",
         "tags": [
-          "camdigikey"
+          "Camdigikey",
+          "camdigikey-app"
         ]
       }
     },
@@ -1082,9 +1397,10 @@
             "gateway-signature": []
           }
         ],
-        "summary": "[gateway only] An institution asks for consent; the requester is the calling CamDX member",
+        "summary": "[Root Record extension, not part of the real CamDigiKey API] [gateway only] An institution asks for consent; the requester is the calling CamDX member",
         "tags": [
-          "camdigikey"
+          "Camdigikey",
+          "camdigikey-consent"
         ]
       }
     },
@@ -1114,7 +1430,8 @@
           }
         },
         "tags": [
-          "camdigikey"
+          "Camdigikey",
+          "camdigikey-consent"
         ]
       }
     },
@@ -1148,9 +1465,10 @@
             "gateway-signature": []
           }
         ],
-        "summary": "[gateway only] Requester collects the approved consent token (once)",
+        "summary": "[Root Record extension, not part of the real CamDigiKey API] [gateway only] Requester collects the approved consent token (once)",
         "tags": [
-          "camdigikey"
+          "Camdigikey",
+          "camdigikey-consent"
         ]
       }
     },
@@ -1192,9 +1510,10 @@
             "bearer": []
           }
         ],
-        "summary": "Approve. Under 15: a guardian on the birth record; 15+: only the subject. Token goes to the requester, not the phone",
+        "summary": "[Root Record extension, not part of the real CamDigiKey API] Approve. Under 15: a guardian on the birth record; 15+: only the subject. Token goes to the requester, not the phone",
         "tags": [
-          "camdigikey"
+          "Camdigikey",
+          "camdigikey-consent"
         ]
       }
     },
@@ -1237,7 +1556,53 @@
           }
         ],
         "tags": [
-          "camdigikey"
+          "Camdigikey",
+          "camdigikey-consent"
+        ]
+      }
+    },
+    "/camdigikey/consent-requests/{id}/revoke": {
+      "post": {
+        "operationId": "Camdigikey_revoke",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsentRequestDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "[Root Record extension, not part of the real CamDigiKey API] Withdraw an approved consent. CamDX refuses its token from then on (consent.revoked), even before it expires; the requester is told",
+        "tags": [
+          "Camdigikey",
+          "camdigikey-consent"
         ]
       }
     },
@@ -1250,7 +1615,7 @@
             "required": true,
             "in": "query",
             "schema": {
-              "example": "KH-120101-2020-000001",
+              "example": "1760895687",
               "type": "string"
             }
           }
@@ -1270,9 +1635,10 @@
             }
           }
         },
-        "summary": "Family view: consent requests and decisions for a subject (no tokens)",
+        "summary": "[Root Record extension, not part of the real CamDigiKey API] Family view: consent requests and decisions for a subject (no tokens)",
         "tags": [
-          "camdigikey"
+          "Camdigikey",
+          "camdigikey-consent"
         ]
       }
     },
@@ -1295,9 +1661,62 @@
             "description": ""
           }
         },
-        "summary": "[gateway only] Event delivery (registration.awaiting_parent)",
+        "summary": "[Root Record extension, not part of the real CamDigiKey API] [gateway only] Event delivery (registration.awaiting_parent, national_id.issued)",
         "tags": [
-          "camdigikey"
+          "Camdigikey",
+          "camdigikey-app"
+        ]
+      }
+    },
+    "/camdigikey/kyc/{endpoint}": {
+      "post": {
+        "description": "Reached through CamDX at /r1/CAMBODIA/GOV/CAMDX-20201222/CAMDIGIKEY_KYC/{endpoint}. Mirrors the published CamDigiKey KYC API (path, request fields, response wrapper). The mock scores the text fields only; face and ID-card images are not modelled.",
+        "operationId": "Kyc_verify",
+        "parameters": [
+          {
+            "name": "endpoint",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "enum": [
+                "info-v2.1",
+                "info-face-v2.1",
+                "ocr-idcard-v2.1"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KycRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KycResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
+        "summary": "[gateway only] CamDigiKey KYC: verify identity data (info-v2.1, info-face-v2.1, ocr-idcard-v2.1)",
+        "tags": [
+          "camdigikey-kyc"
         ]
       }
     },
@@ -1334,7 +1753,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/AccessRequestDtoIn"
+                "$ref": "#/components/schemas/MoeysAccessRequestDtoIn"
               }
             }
           }
@@ -1601,7 +2020,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/AccessRequestDtoIn"
+                "$ref": "#/components/schemas/GdiAccessRequestDtoIn"
               }
             }
           }
@@ -1769,6 +2188,47 @@
         ]
       }
     },
+    "/gdi/id-applications/{id}/issue": {
+      "post": {
+        "operationId": "Gdi_issue",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IssueCardDtoIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssueResultDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Photo and fingerprints taken: issue the card. The national ID register (MOI/CIVIL_REGISTRY/registerNationalId via CamDX) assigns the number",
+        "tags": [
+          "gdi-id"
+        ]
+      }
+    },
     "/gdi/events": {
       "post": {
         "operationId": "Gdi_onEvent",
@@ -1865,6 +2325,184 @@
         ]
       }
     },
+    "/commune-police/family-books/members": {
+      "post": {
+        "description": "No family book for the parents → a pending task \"ត្រូវបង្កើតសៀវភៅគ្រួសារ\" for the police post (status PENDING_TASK), not an error.",
+        "operationId": "FamilyBookGateway_addMember",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FamilyBookMemberAddDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FamilyBookAddResultDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
+        "summary": "[gateway only, MOI] family-book-member-add: add a newly registered child to the family book the parents hold",
+        "tags": [
+          "commune-police"
+        ]
+      }
+    },
+    "/commune-police/family-books/holder/{nid}": {
+      "get": {
+        "operationId": "FamilyBookGateway_holderBook",
+        "parameters": [
+          {
+            "name": "nid",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FamilyBookDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
+        "summary": "[gateway only, CamDigiKey] family-book-get: the family book the signed-in holder keeps (head of family or spouse)",
+        "tags": [
+          "commune-police"
+        ]
+      }
+    },
+    "/commune-police/office/family-books": {
+      "get": {
+        "operationId": "CommunePoliceOffice_list",
+        "parameters": [
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "description": "Book number, ID number, KIDC or a name (Khmer or Latin)",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FamilyBookSummaryDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "summary": "Family books at the police post, most recently changed first; q = book no., ID number, KIDC or name",
+        "tags": [
+          "commune-police"
+        ]
+      }
+    },
+    "/commune-police/office/family-books/{bookNo}": {
+      "get": {
+        "operationId": "CommunePoliceOffice_book",
+        "parameters": [
+          {
+            "name": "bookNo",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FamilyBookDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "One family book with every line and where it came from",
+        "tags": [
+          "commune-police"
+        ]
+      }
+    },
+    "/commune-police/office/tasks": {
+      "get": {
+        "operationId": "CommunePoliceOffice_tasks",
+        "parameters": [
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "OPEN",
+                "DONE"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PendingTaskDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "summary": "Pending work, e.g. \"ត្រូវបង្កើតសៀវភៅគ្រួសារ\" when a newborn’s parents have no family book",
+        "tags": [
+          "commune-police"
+        ]
+      }
+    },
     "/admin/reset": {
       "post": {
         "operationId": "Admin_reset",
@@ -1890,11 +2528,60 @@
   },
   "info": {
     "title": "Root Record — institution mocks",
-    "description": "MOH, MOI civil registry (root record owner), CamDigiKey (consent), MOEYS school, GDI national ID, Passport. Endpoints marked [gateway only] reject calls that do not carry a CamDX gateway signature.",
-    "version": "0.2.0",
+    "description": "MOH, MOI civil registry (birth record owner), CamDigiKey (KYC mirror + consent extension), MOEYS school, GDI national ID, Passport, commune police (family books). Endpoints marked [gateway only] reject calls that do not carry a CamDX gateway signature. Only the CamDigiKey KYC endpoints follow a published API; the other contracts are assumptions to confirm with each ministry.",
+    "version": "0.3.0",
     "contact": {}
   },
-  "tags": [],
+  "tags": [
+    {
+      "name": "moh",
+      "description": "MoH birth notifications. Assumed contract — to confirm with the ministry."
+    },
+    {
+      "name": "moi-registry",
+      "description": "MoI civil registry (birth record owner). Assumed contract — to confirm with the ministry."
+    },
+    {
+      "name": "verify",
+      "description": "Public certificate check (QR). Assumed contract — to confirm with the ministry."
+    },
+    {
+      "name": "camdigikey-kyc",
+      "description": "CamDigiKey KYC — mirrors the published API (/r1/CAMBODIA/GOV/CAMDX-20201222/CAMDIGIKEY_KYC/{info-v2.1 | info-face-v2.1 | ocr-idcard-v2.1})."
+    },
+    {
+      "name": "camdigikey-consent",
+      "description": "Consent requests and tokens. Root Record extension (not part of the real CamDigiKey API)."
+    },
+    {
+      "name": "camdigikey-app",
+      "description": "Citizen app (sign-in, inbox, decisions). Root Record extension (not part of the real CamDigiKey API)."
+    },
+    {
+      "name": "moeys-school",
+      "description": "MoEYS school enrolment. Assumed contract — to confirm with the ministry."
+    },
+    {
+      "name": "gdi-id",
+      "description": "GDI national ID applications (prototype)."
+    },
+    {
+      "name": "passport",
+      "description": "Passport applications (prototype)."
+    },
+    {
+      "name": "commune-police",
+      "description": "Commune administrative police post (ប៉ុស្តិ៍នគរបាលរដ្ឋបាល): family books and residence books. Assumed contract — to confirm with the ministry."
+    },
+    {
+      "name": "admin",
+      "description": "Demo tooling."
+    },
+    {
+      "name": "health",
+      "description": "Liveness."
+    }
+  ],
   "servers": [],
   "components": {
     "securitySchemes": {
@@ -1923,7 +2610,8 @@
             "type": "string"
           },
           "placeCode": {
-            "type": "string"
+            "type": "string",
+            "description": "Village code of the hospital (= place of delivery of its births)"
           }
         },
         "required": [
@@ -1931,6 +2619,34 @@
           "name",
           "nameKh",
           "placeCode"
+        ]
+      },
+      "AdminCodesDto": {
+        "type": "object",
+        "properties": {
+          "provinceCode": {
+            "type": "string",
+            "example": "12"
+          },
+          "districtCode": {
+            "type": "string",
+            "example": "1201"
+          },
+          "communeCode": {
+            "type": "string",
+            "example": "120101",
+            "description": "Commune / sangkat"
+          },
+          "villageCode": {
+            "type": "string",
+            "example": "12010103"
+          }
+        },
+        "required": [
+          "provinceCode",
+          "districtCode",
+          "communeCode",
+          "villageCode"
         ]
       },
       "NotificationDto": {
@@ -1942,6 +2658,10 @@
           "hospitalId": {
             "type": "string"
           },
+          "hospitalName": {
+            "type": "string",
+            "description": "Hospital name: kept by MoH only, never sent to the civil registry"
+          },
           "motherNid": {
             "type": "string"
           },
@@ -1949,23 +2669,38 @@
             "type": "string",
             "nullable": true
           },
-          "childSex": {
+          "childGender": {
             "type": "string"
           },
           "birthAt": {
             "type": "string",
             "format": "date-time"
           },
-          "placeCode": {
-            "type": "string"
+          "placeOfDeliveryCode": {
+            "type": "string",
+            "description": "ទីកន្លែងសម្រាល: village code of the hospital (MoH only — not the place of birth)"
+          },
+          "parentsResidence": {
+            "description": "ទីលំនៅអចិន្ត្រៃយ៍របស់ឪពុកម្តាយ (decides the receiving commune)",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AdminCodesDto"
+              }
+            ]
           },
           "birthWeightGrams": {
             "type": "number"
           },
-          "proposedNameKh": {
+          "proposedLastNameKh": {
             "type": "string"
           },
-          "proposedNameLatin": {
+          "proposedFirstNameKh": {
+            "type": "string"
+          },
+          "proposedLastNameEn": {
+            "type": "string"
+          },
+          "proposedFirstNameEn": {
             "type": "string"
           },
           "status": {
@@ -1997,14 +2732,18 @@
         "required": [
           "id",
           "hospitalId",
+          "hospitalName",
           "motherNid",
           "fatherNid",
-          "childSex",
+          "childGender",
           "birthAt",
-          "placeCode",
+          "placeOfDeliveryCode",
+          "parentsResidence",
           "birthWeightGrams",
-          "proposedNameKh",
-          "proposedNameLatin",
+          "proposedLastNameKh",
+          "proposedFirstNameKh",
+          "proposedLastNameEn",
+          "proposedFirstNameEn",
           "status",
           "moiRegistrationId",
           "rootRecordId",
@@ -2018,17 +2757,36 @@
           "nid": {
             "type": "string"
           },
-          "nameKh": {
+          "lastNameKh": {
             "type": "string"
           },
-          "nameLatin": {
+          "firstNameKh": {
             "type": "string"
+          },
+          "lastNameEn": {
+            "type": "string"
+          },
+          "firstNameEn": {
+            "type": "string"
+          },
+          "residence": {
+            "nullable": true,
+            "description": "Registered residence (pre-fills the parents’ residence on the notice)",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AdminCodesDto"
+              }
+            ]
           }
         },
         "required": [
           "nid",
-          "nameKh",
-          "nameLatin"
+          "lastNameKh",
+          "firstNameKh",
+          "lastNameEn",
+          "firstNameEn",
+          "residence"
         ]
       },
       "CreateNotificationDto": {
@@ -2036,7 +2794,8 @@
         "properties": {
           "hospitalId": {
             "type": "string",
-            "example": "H-PP-001"
+            "example": "H-PP-001",
+            "description": "The place of delivery (ទីកន្លែងសម្រាល) is this hospital’s village"
           },
           "motherNid": {
             "type": "string",
@@ -2046,7 +2805,7 @@
             "type": "string",
             "example": "100000002"
           },
-          "childSex": {
+          "childGender": {
             "type": "string",
             "enum": [
               "M",
@@ -2057,33 +2816,70 @@
             "type": "string",
             "example": "2026-11-25T01:30:00.000Z"
           },
-          "placeCode": {
-            "type": "string",
-            "example": "120202",
-            "description": "Commune code of the place of birth"
+          "parentsResidence": {
+            "description": "ទីលំនៅអចិន្ត្រៃយ៍របស់ឪពុកម្តាយ — the parents’ permanent residence. The notice goes to this commune/sangkat, and it becomes the child’s place of birth (MoI handbook).",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AdminCodesDto"
+              }
+            ]
           },
           "birthWeightGrams": {
             "type": "number",
             "example": 3200
           },
-          "proposedNameKh": {
+          "proposedLastNameKh": {
             "type": "string",
-            "example": "កែវ សុវណ្ណ"
+            "example": "កែវ",
+            "description": "Family name (Khmer)"
           },
-          "proposedNameLatin": {
+          "proposedFirstNameKh": {
             "type": "string",
-            "example": "KEO SOVANN"
+            "example": "សុវណ្ណ",
+            "description": "Given name (Khmer)"
+          },
+          "proposedLastNameEn": {
+            "type": "string",
+            "example": "KEO"
+          },
+          "proposedFirstNameEn": {
+            "type": "string",
+            "example": "SOVANN"
           }
         },
         "required": [
           "hospitalId",
           "motherNid",
-          "childSex",
+          "childGender",
           "birthDatetime",
-          "placeCode",
+          "parentsResidence",
           "birthWeightGrams",
-          "proposedNameKh",
-          "proposedNameLatin"
+          "proposedLastNameKh",
+          "proposedFirstNameKh",
+          "proposedLastNameEn",
+          "proposedFirstNameEn"
+        ]
+      },
+      "ReceivingCommuneDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "120101"
+          },
+          "nameKh": {
+            "type": "string",
+            "example": "សង្កាត់ទន្លេបាសាក់"
+          },
+          "nameEn": {
+            "type": "string",
+            "example": "Tonle Basak"
+          }
+        },
+        "required": [
+          "code",
+          "nameKh",
+          "nameEn"
         ]
       },
       "MoiDraftAnswerDto": {
@@ -2101,12 +2897,21 @@
               "type": "object",
               "additionalProperties": true
             }
+          },
+          "commune": {
+            "description": "The commune/sangkat of the parents’ residence that received the notice",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ReceivingCommuneDto"
+              }
+            ]
           }
         },
         "required": [
           "registrationId",
           "status",
-          "issues"
+          "issues",
+          "commune"
         ]
       },
       "CreateNotificationResultDto": {
@@ -2145,8 +2950,10 @@
               "record.created",
               "record.corrected",
               "consent.decided",
+              "consent.revoked",
               "registration.awaiting_parent",
-              "correction.rejected"
+              "correction.rejected",
+              "national_id.issued"
             ]
           },
           "publisher": {
@@ -2171,23 +2978,126 @@
           "data"
         ]
       },
+      "PlaceDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "nullable": true,
+            "description": "Village code (Ministry of Planning 2023); null for a place abroad"
+          },
+          "village": {
+            "type": "string",
+            "example": "ភូមិ៣"
+          },
+          "commune": {
+            "type": "string",
+            "example": "សង្កាត់វត្តភ្នំ"
+          },
+          "district": {
+            "type": "string",
+            "example": "ខណ្ឌដូនពេញ"
+          },
+          "province": {
+            "type": "string",
+            "example": "រាជធានីភ្នំពេញ"
+          },
+          "country": {
+            "type": "string",
+            "example": "កម្ពុជា"
+          }
+        },
+        "required": [
+          "code",
+          "village",
+          "commune",
+          "district",
+          "province",
+          "country"
+        ]
+      },
+      "ParentRecordDto": {
+        "type": "object",
+        "properties": {
+          "lastNameKh": {
+            "type": "string",
+            "example": "សុខ"
+          },
+          "firstNameKh": {
+            "type": "string",
+            "example": "ចន្ទនារី"
+          },
+          "lastNameEn": {
+            "type": "string",
+            "example": "SOK"
+          },
+          "firstNameEn": {
+            "type": "string",
+            "example": "CHANNARY"
+          },
+          "nationality": {
+            "type": "string",
+            "example": "KHM"
+          },
+          "dob": {
+            "type": "string",
+            "example": "1995-03-12"
+          },
+          "placeOfBirth": {
+            "$ref": "#/components/schemas/PlaceDto"
+          },
+          "idNumber": {
+            "type": "string",
+            "nullable": true,
+            "example": "100000001"
+          }
+        },
+        "required": [
+          "lastNameKh",
+          "firstNameKh",
+          "lastNameEn",
+          "firstNameEn",
+          "nationality",
+          "dob",
+          "placeOfBirth",
+          "idNumber"
+        ]
+      },
       "DraftFieldsDto": {
         "type": "object",
         "properties": {
-          "nameKh": {
+          "lastNameKh": {
             "type": "string"
           },
-          "nameLatin": {
+          "firstNameKh": {
             "type": "string"
           },
-          "sex": {
+          "lastNameEn": {
             "type": "string"
           },
-          "dateOfBirth": {
+          "firstNameEn": {
             "type": "string"
           },
-          "lunarDateOfBirth": {
+          "gender": {
+            "type": "string",
+            "enum": [
+              "M",
+              "F"
+            ]
+          },
+          "dob": {
             "type": "string"
+          },
+          "lunarDob": {
+            "type": "string",
+            "nullable": true
+          },
+          "nationality": {
+            "type": "string"
+          },
+          "placeOfBirthCode": {
+            "type": "string",
+            "description": "Village code of the place of birth"
           },
           "provinceCode": {
             "type": "string"
@@ -2198,48 +3108,92 @@
           "communeCode": {
             "type": "string"
           },
-          "placeOfBirthCode": {
-            "type": "string"
-          },
-          "motherNid": {
-            "type": "string"
-          },
-          "fatherNid": {
+          "residenceVillageCode": {
             "type": "string",
-            "nullable": true
+            "description": "Village code of the residence at birth"
+          },
+          "mother": {
+            "$ref": "#/components/schemas/ParentRecordDto"
+          },
+          "father": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ParentRecordDto"
+              }
+            ]
           }
         },
         "required": [
-          "nameKh",
-          "nameLatin",
-          "sex",
-          "dateOfBirth",
-          "lunarDateOfBirth",
+          "lastNameKh",
+          "firstNameKh",
+          "lastNameEn",
+          "firstNameEn",
+          "gender",
+          "dob",
+          "lunarDob",
+          "nationality",
+          "placeOfBirthCode",
           "provinceCode",
           "districtCode",
           "communeCode",
-          "placeOfBirthCode",
-          "motherNid",
-          "fatherNid"
+          "residenceVillageCode",
+          "mother",
+          "father"
+        ]
+      },
+      "ResidenceDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "nullable": true,
+            "description": "Village code (Ministry of Planning 2023)"
+          },
+          "village": {
+            "type": "string",
+            "example": "ភូមិ៣"
+          },
+          "commune": {
+            "type": "string",
+            "example": "សង្កាត់ទន្លេបាសាក់"
+          },
+          "district": {
+            "type": "string",
+            "example": "ខណ្ឌចំការមន"
+          },
+          "province": {
+            "type": "string",
+            "example": "រាជធានីភ្នំពេញ"
+          }
+        },
+        "required": [
+          "code",
+          "village",
+          "commune",
+          "district",
+          "province"
         ]
       },
       "NotifiedDto": {
         "type": "object",
         "properties": {
-          "sex": {
+          "gender": {
             "type": "string"
           },
           "birthDate": {
             "type": "string"
           },
-          "placeCode": {
-            "type": "string"
+          "placeOfDeliveryCode": {
+            "type": "string",
+            "description": "ទីកន្លែងសម្រាល: village code of the hospital (shown to the clerk; never on the birth record)"
           }
         },
         "required": [
-          "sex",
+          "gender",
           "birthDate",
-          "placeCode"
+          "placeOfDeliveryCode"
         ]
       },
       "ValidationIssueDto": {
@@ -2247,7 +3201,7 @@
         "properties": {
           "code": {
             "type": "string",
-            "example": "SEX_MISMATCH_HOSPITAL"
+            "example": "GENDER_MISMATCH_HOSPITAL"
           },
           "severity": {
             "type": "string",
@@ -2258,11 +3212,12 @@
           },
           "field": {
             "type": "string",
-            "example": "sex"
+            "example": "gender",
+            "description": "Field path, e.g. firstNameEn or mother.dob"
           },
           "errorType": {
             "type": "string",
-            "example": "SEX"
+            "example": "GENDER"
           },
           "message": {
             "type": "string"
@@ -2298,12 +3253,32 @@
             "type": "string",
             "nullable": true
           },
-          "hospitalId": {
-            "type": "string",
-            "nullable": true
+          "commune": {
+            "description": "Commune/sangkat of the parents’ residence: receives the notice and issues the record",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ReceivingCommuneDto"
+              }
+            ]
           },
           "fields": {
             "$ref": "#/components/schemas/DraftFieldsDto"
+          },
+          "placeOfBirth": {
+            "description": "Place of birth resolved to names",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PlaceDto"
+              }
+            ]
+          },
+          "residenceAtBirth": {
+            "description": "Residence at birth resolved to names",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ResidenceDto"
+              }
+            ]
           },
           "notified": {
             "nullable": true,
@@ -2320,9 +3295,10 @@
               "$ref": "#/components/schemas/ValidationIssueDto"
             }
           },
-          "rootRecordId": {
+          "kidc": {
             "type": "string",
-            "nullable": true
+            "nullable": true,
+            "description": "KIDC, once confirmed"
           },
           "createdAt": {
             "type": "string"
@@ -2335,13 +3311,33 @@
           "registrationId",
           "status",
           "notificationRef",
-          "hospitalId",
+          "commune",
           "fields",
+          "placeOfBirth",
+          "residenceAtBirth",
           "notified",
           "issues",
-          "rootRecordId",
+          "kidc",
           "createdAt",
           "updatedAt"
+        ]
+      },
+      "PlaceOfDeliveryInDto": {
+        "type": "object",
+        "properties": {
+          "hospitalId": {
+            "type": "string",
+            "example": "H-PP-001"
+          },
+          "villageCode": {
+            "type": "string",
+            "example": "12020203",
+            "description": "Village code of the hospital"
+          }
+        },
+        "required": [
+          "hospitalId",
+          "villageCode"
         ]
       },
       "CreateDraftDto": {
@@ -2351,19 +3347,15 @@
             "type": "string",
             "description": "MOH notification id"
           },
-          "hospitalId": {
-            "type": "string",
-            "example": "H-PP-001"
-          },
-          "motherNid": {
+          "motherIdNumber": {
             "type": "string",
             "example": "100000001"
           },
-          "fatherNid": {
+          "fatherIdNumber": {
             "type": "string",
             "example": "100000002"
           },
-          "childSex": {
+          "gender": {
             "type": "string",
             "enum": [
               "M",
@@ -2374,50 +3366,133 @@
             "type": "string",
             "example": "2026-11-25T01:30:00.000Z"
           },
-          "placeCode": {
-            "type": "string",
-            "example": "120202",
-            "description": "Commune code of the place of birth"
+          "parentsResidence": {
+            "description": "ទីលំនៅអចិន្ត្រៃយ៍របស់ឪពុកម្តាយ. The draft goes to this commune/sangkat (which issues the record); it becomes the place of birth and the residence at birth.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AdminCodesDto"
+              }
+            ]
           },
-          "proposedNameKh": {
-            "type": "string",
-            "example": "កែវ សុវណ្ណ"
+          "placeOfDelivery": {
+            "$ref": "#/components/schemas/PlaceOfDeliveryInDto"
           },
-          "proposedNameLatin": {
+          "lastNameKh": {
             "type": "string",
-            "example": "KEO SOVANN"
+            "example": "កែវ"
+          },
+          "firstNameKh": {
+            "type": "string",
+            "example": "សុវណ្ណ"
+          },
+          "lastNameEn": {
+            "type": "string",
+            "example": "KEO"
+          },
+          "firstNameEn": {
+            "type": "string",
+            "example": "SOVANN"
           }
         },
         "required": [
           "notificationId",
-          "hospitalId",
-          "motherNid",
-          "childSex",
+          "motherIdNumber",
+          "gender",
           "birthAt",
-          "placeCode",
-          "proposedNameKh",
-          "proposedNameLatin"
+          "parentsResidence",
+          "placeOfDelivery",
+          "lastNameKh",
+          "firstNameKh",
+          "lastNameEn",
+          "firstNameEn"
         ]
+      },
+      "PlaceInputDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "nullable": true,
+            "example": "12020203"
+          },
+          "village": {
+            "type": "string"
+          },
+          "commune": {
+            "type": "string"
+          },
+          "district": {
+            "type": "string"
+          },
+          "province": {
+            "type": "string"
+          },
+          "country": {
+            "type": "string"
+          }
+        }
+      },
+      "ParentPatchDto": {
+        "type": "object",
+        "properties": {
+          "lastNameKh": {
+            "type": "string"
+          },
+          "firstNameKh": {
+            "type": "string"
+          },
+          "lastNameEn": {
+            "type": "string"
+          },
+          "firstNameEn": {
+            "type": "string"
+          },
+          "nationality": {
+            "type": "string",
+            "example": "KHM"
+          },
+          "dob": {
+            "type": "string",
+            "example": "1995-03-12"
+          },
+          "placeOfBirth": {
+            "$ref": "#/components/schemas/PlaceInputDto"
+          },
+          "idNumber": {
+            "type": "string",
+            "description": "Setting a new ID number re-fills the parent from the national ID register"
+          }
+        }
       },
       "UpdateDraftDto": {
         "type": "object",
         "properties": {
-          "nameKh": {
+          "lastNameKh": {
             "type": "string"
           },
-          "nameLatin": {
+          "firstNameKh": {
             "type": "string"
           },
-          "sex": {
+          "lastNameEn": {
+            "type": "string"
+          },
+          "firstNameEn": {
+            "type": "string"
+          },
+          "gender": {
             "type": "string",
             "enum": [
               "M",
               "F"
             ]
           },
-          "dateOfBirth": {
+          "dob": {
             "type": "string",
             "example": "2026-11-25"
+          },
+          "nationality": {
+            "type": "string",
+            "example": "KHM"
           },
           "provinceCode": {
             "type": "string",
@@ -2431,12 +3506,21 @@
             "type": "string",
             "example": "120101"
           },
+          "residenceVillageCode": {
+            "type": "string",
+            "example": "12010101",
+            "description": "Village code of the residence at birth"
+          },
           "placeOfBirthCode": {
             "type": "string",
-            "example": "120202"
+            "example": "12020203",
+            "description": "Village code of the place of birth"
           },
-          "fatherNid": {
-            "type": "string"
+          "mother": {
+            "$ref": "#/components/schemas/ParentPatchDto"
+          },
+          "father": {
+            "$ref": "#/components/schemas/ParentPatchDto"
           }
         }
       },
@@ -2475,143 +3559,201 @@
           "confirmedByNid"
         ]
       },
-      "PlaceOfBirthDto": {
-        "type": "object",
-        "properties": {
-          "provinceCode": {
-            "type": "string"
-          },
-          "districtCode": {
-            "type": "string"
-          },
-          "communeCode": {
-            "type": "string"
-          },
-          "hospitalId": {
-            "type": "string",
-            "nullable": true
-          },
-          "label": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "provinceCode",
-          "districtCode",
-          "communeCode",
-          "hospitalId",
-          "label"
-        ]
-      },
-      "ParentNameDto": {
-        "type": "object",
-        "properties": {
-          "relationship": {
-            "type": "string",
-            "enum": [
-              "MOTHER",
-              "FATHER"
-            ]
-          },
-          "nameKh": {
-            "type": "string"
-          },
-          "nameLatin": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "relationship",
-          "nameKh",
-          "nameLatin"
-        ]
-      },
-      "ParentNidDto": {
-        "type": "object",
-        "properties": {
-          "relationship": {
-            "type": "string",
-            "enum": [
-              "MOTHER",
-              "FATHER"
-            ]
-          },
-          "nid": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "relationship",
-          "nid"
-        ]
-      },
       "RootRecordDto": {
         "type": "object",
         "properties": {
-          "rootRecordId": {
-            "type": "string"
+          "kidc": {
+            "type": "string",
+            "description": "KIDC (prototype, NSPI 2017–2026)",
+            "example": "1760895687"
           },
-          "nameKh": {
-            "type": "string"
+          "lastNameKh": {
+            "type": "string",
+            "example": "ហេង"
           },
-          "nameLatin": {
-            "type": "string"
+          "firstNameKh": {
+            "type": "string",
+            "example": "ដាលីន"
           },
-          "dateOfBirth": {
-            "type": "string"
+          "lastNameEn": {
+            "type": "string",
+            "example": "HENG"
           },
-          "sex": {
+          "firstNameEn": {
+            "type": "string",
+            "example": "DALIN"
+          },
+          "gender": {
             "type": "string",
             "enum": [
               "M",
               "F"
             ]
           },
-          "lunarDateOfBirth": {
-            "type": "string"
+          "dob": {
+            "type": "string",
+            "example": "2020-10-11"
           },
-          "placeOfBirth": {
-            "$ref": "#/components/schemas/PlaceOfBirthDto"
-          },
-          "parents": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ParentNameDto"
-            }
-          },
-          "parentNids": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ParentNidDto"
-            }
+          "lunarDob": {
+            "type": "string",
+            "nullable": true
           },
           "nationality": {
-            "type": "string"
+            "type": "string",
+            "example": "KHM"
+          },
+          "placeOfBirth": {
+            "$ref": "#/components/schemas/PlaceDto"
+          },
+          "father": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ParentRecordDto"
+              }
+            ]
+          },
+          "mother": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ParentRecordDto"
+              }
+            ]
+          },
+          "residenceAtBirth": {
+            "$ref": "#/components/schemas/ResidenceDto"
+          },
+          "registerBookNo": {
+            "type": "string",
+            "example": "01/2020"
+          },
+          "certificateNo": {
+            "type": "string",
+            "example": "0001"
+          },
+          "registeredAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "issuedAtPlace": {
+            "type": "string",
+            "example": "សង្កាត់ទន្លេបាសាក់"
+          },
+          "registrarName": {
+            "type": "string",
+            "example": "ជា សុខា"
           }
         },
         "required": [
-          "rootRecordId",
-          "nameKh",
-          "nameLatin",
-          "dateOfBirth",
-          "sex",
-          "lunarDateOfBirth",
+          "kidc",
+          "lastNameKh",
+          "firstNameKh",
+          "lastNameEn",
+          "firstNameEn",
+          "gender",
+          "dob",
+          "lunarDob",
+          "nationality",
           "placeOfBirth",
-          "parents",
-          "parentNids",
-          "nationality"
+          "father",
+          "mother",
+          "residenceAtBirth",
+          "registerBookNo",
+          "certificateNo",
+          "registeredAt",
+          "issuedAtPlace",
+          "registrarName"
+        ]
+      },
+      "FamilyBookTaskRefDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "CREATE_FAMILY_BOOK",
+              "CHOOSE_FAMILY_BOOK"
+            ]
+          },
+          "titleKh": {
+            "type": "string",
+            "example": "ត្រូវបង្កើតសៀវភៅគ្រួសារ"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "titleKh"
+        ]
+      },
+      "FamilyBookOutcomeDto": {
+        "type": "object",
+        "properties": {
+          "familyBookNo": {
+            "type": "string",
+            "nullable": true,
+            "example": "FB-120101-0035"
+          },
+          "seq": {
+            "type": "number",
+            "nullable": true,
+            "example": 3
+          },
+          "relationship": {
+            "type": "string",
+            "nullable": true,
+            "example": "កូន"
+          },
+          "task": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FamilyBookTaskRefDto"
+              }
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ADDED",
+              "ALREADY_MEMBER",
+              "PENDING_TASK",
+              "FAILED"
+            ]
+          },
+          "gatewayRequestId": {
+            "type": "string",
+            "nullable": true,
+            "description": "CamDX request id of the call"
+          }
+        },
+        "required": [
+          "familyBookNo",
+          "seq",
+          "relationship",
+          "task",
+          "status",
+          "gatewayRequestId"
         ]
       },
       "ConfirmResultDto": {
         "type": "object",
         "properties": {
-          "rootRecordId": {
-            "type": "string"
+          "kidc": {
+            "type": "string",
+            "description": "KIDC (prototype)"
           },
           "status": {
             "type": "string"
           },
-          "issuedAt": {
+          "registeredAt": {
             "type": "string"
           },
           "qrToken": {
@@ -2628,16 +3770,158 @@
           },
           "record": {
             "$ref": "#/components/schemas/RootRecordDto"
+          },
+          "familyBook": {
+            "nullable": true,
+            "description": "family-book-member-add (commune police, via CamDX): the child added to the parents’ family book, or a pending task. null while FEATURE_FAMILY_BOOK is off (future plan).",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FamilyBookOutcomeDto"
+              }
+            ]
           }
         },
         "required": [
-          "rootRecordId",
+          "kidc",
           "status",
-          "issuedAt",
+          "registeredAt",
           "qrToken",
           "verifyUrl",
           "warnings",
-          "record"
+          "record",
+          "familyBook"
+        ]
+      },
+      "RegisterNationalIdDto": {
+        "type": "object",
+        "properties": {
+          "heightCm": {
+            "type": "number",
+            "example": 168,
+            "minimum": 100,
+            "maximum": 230,
+            "description": "កំពស់, in cm"
+          },
+          "distinguishingMarks": {
+            "type": "string",
+            "example": "ប្រជ្រុយ ០,២ស.ម ក្រោមត្រចៀកស្តាំ",
+            "maxLength": 120,
+            "description": "ភិនភាគ: visible marks (mole, scar…), if any"
+          }
+        },
+        "required": [
+          "heightCm"
+        ]
+      },
+      "NationalIdCardDto": {
+        "type": "object",
+        "properties": {
+          "nid": {
+            "type": "string",
+            "example": "100000001",
+            "description": "9-digit national ID number"
+          },
+          "lastNameKh": {
+            "type": "string",
+            "example": "សុខ"
+          },
+          "firstNameKh": {
+            "type": "string",
+            "example": "ចន្ទនារី"
+          },
+          "lastNameEn": {
+            "type": "string",
+            "example": "SOK"
+          },
+          "firstNameEn": {
+            "type": "string",
+            "example": "CHANNARY"
+          },
+          "gender": {
+            "type": "string",
+            "enum": [
+              "M",
+              "F"
+            ]
+          },
+          "dob": {
+            "type": "string",
+            "example": "1995-03-12"
+          },
+          "nationality": {
+            "type": "string",
+            "example": "KHM"
+          },
+          "heightCm": {
+            "type": "number",
+            "nullable": true,
+            "example": 158,
+            "description": "កំពស់ (cm)"
+          },
+          "placeOfBirth": {
+            "description": "ទីកន្លែងកំណើត",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PlaceDto"
+              }
+            ]
+          },
+          "address": {
+            "description": "អាសយដ្ឋាន: the registered residence",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PlaceDto"
+              }
+            ]
+          },
+          "distinguishingMarks": {
+            "type": "string",
+            "nullable": true,
+            "example": "ប្រជ្រុយ ០,៣ស.ម លើចិញ្ចើមស្តាំ",
+            "description": "ភិនភាគ: visible marks"
+          },
+          "issuedDate": {
+            "type": "string",
+            "example": "2022-04-18",
+            "description": "សុពលភាព from"
+          },
+          "expiredDate": {
+            "type": "string",
+            "example": "2032-04-18",
+            "description": "សុពលភាព to (10 years)"
+          },
+          "mrz": {
+            "minItems": 3,
+            "maxItems": 3,
+            "description": "Machine-readable zone (ICAO 9303 TD1, 3 × 30 characters)",
+            "example": [
+              "IDKHM1000000018<<<<<<<<<<<<<<<",
+              "9503124F3204186KHM<<<<<<<<<<<0",
+              "SOK<<CHANNARY<<<<<<<<<<<<<<<<<"
+            ],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "nid",
+          "lastNameKh",
+          "firstNameKh",
+          "lastNameEn",
+          "firstNameEn",
+          "gender",
+          "dob",
+          "nationality",
+          "heightCm",
+          "placeOfBirth",
+          "address",
+          "distinguishingMarks",
+          "issuedDate",
+          "expiredDate",
+          "mrz"
         ]
       },
       "CorrectionDto": {
@@ -2645,7 +3929,7 @@
         "properties": {
           "type": {
             "type": "string",
-            "description": "One of: NAME_KH_SPELLING, NAME_LATIN_SPELLING, SEX, DATE_OF_BIRTH, LUNAR_DATE_OF_BIRTH, PLACE_OF_BIRTH, REGISTRATION_ADDRESS, PARENT_DETAILS, DUPLICATE_REGISTRATION. Anything else → COURT_ORDER_REQUIRED.",
+            "description": "One of the 9 administrative types: NAME_KH_SPELLING, NAME_LATIN_SPELLING, GENDER, DATE_OF_BIRTH, LUNAR_DATE_OF_BIRTH, PLACE_OF_BIRTH, REGISTRATION_ADDRESS, PARENT_DETAILS, DUPLICATE_REGISTRATION; or, with courtDecisionNo, a court-only type: NAME_CHANGE. Anything else, or a change beyond a type's limits without courtDecisionNo → COURT_ORDER_REQUIRED.",
             "example": "NAME_LATIN_SPELLING"
           },
           "changes": {
@@ -2655,8 +3939,14 @@
               "nullable": true
             },
             "example": {
-              "nameLatin": "TEP CHANMONY"
+              "firstNameEn": "CHANMONY"
             }
+          },
+          "courtDecisionNo": {
+            "type": "string",
+            "example": "១២៣/២០២៦",
+            "maxLength": 60,
+            "description": "Number of the court decision that orders this change. Needed for a change beyond what a commune may correct (a new name, a date of birth moved by more than 31 days, another parent): without it that change is refused with COURT_ORDER_REQUIRED. 3–40 characters with at least one digit."
           },
           "reason": {
             "type": "string",
@@ -2679,7 +3969,7 @@
           "dryRun": {
             "type": "boolean"
           },
-          "rootRecordId": {
+          "kidc": {
             "type": "string"
           },
           "version": {
@@ -2693,6 +3983,19 @@
             "items": {
               "type": "string"
             }
+          },
+          "legalBasis": {
+            "type": "string",
+            "enum": [
+              "ADMINISTRATIVE",
+              "COURT_DECISION"
+            ],
+            "description": "COURT_DECISION: a change only a court may order, applied with its decision number"
+          },
+          "courtDecisionNo": {
+            "type": "string",
+            "nullable": true,
+            "example": "១២៣/២០២៦"
           },
           "before": {
             "type": "object",
@@ -2720,10 +4023,12 @@
         },
         "required": [
           "dryRun",
-          "rootRecordId",
+          "kidc",
           "version",
           "correctionType",
           "changedFields",
+          "legalBasis",
+          "courtDecisionNo",
           "before",
           "after",
           "internalChanges",
@@ -2763,6 +4068,11 @@
           "requestedBy": {
             "type": "string"
           },
+          "courtDecisionNo": {
+            "type": "string",
+            "nullable": true,
+            "description": "The court decision that ordered this change, if any"
+          },
           "eventId": {
             "type": "string",
             "nullable": true
@@ -2780,6 +4090,7 @@
           "after",
           "reason",
           "requestedBy",
+          "courtDecisionNo",
           "eventId",
           "createdAt"
         ]
@@ -2787,7 +4098,7 @@
       "HistoryDto": {
         "type": "object",
         "properties": {
-          "rootRecordId": {
+          "kidc": {
             "type": "string"
           },
           "currentVersion": {
@@ -2804,7 +4115,7 @@
           }
         },
         "required": [
-          "rootRecordId",
+          "kidc",
           "currentVersion",
           "status",
           "revisions"
@@ -2813,19 +4124,25 @@
       "RecordSummaryDto": {
         "type": "object",
         "properties": {
-          "rootRecordId": {
+          "kidc": {
             "type": "string"
           },
-          "nameKh": {
+          "lastNameKh": {
             "type": "string"
           },
-          "nameLatin": {
+          "firstNameKh": {
             "type": "string"
           },
-          "sex": {
+          "lastNameEn": {
             "type": "string"
           },
-          "dateOfBirth": {
+          "firstNameEn": {
+            "type": "string"
+          },
+          "gender": {
+            "type": "string"
+          },
+          "dob": {
             "type": "string"
           },
           "status": {
@@ -2839,11 +4156,13 @@
           }
         },
         "required": [
-          "rootRecordId",
-          "nameKh",
-          "nameLatin",
-          "sex",
-          "dateOfBirth",
+          "kidc",
+          "lastNameKh",
+          "firstNameKh",
+          "lastNameEn",
+          "firstNameEn",
+          "gender",
+          "dob",
           "status",
           "version",
           "updatedAt"
@@ -2870,6 +4189,34 @@
           "version",
           "status",
           "internal"
+        ]
+      },
+      "CertificateSignerDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "example": "ជា សុខា",
+            "description": "Name of the chief who signs (\"\" when none is on file)"
+          },
+          "titleKh": {
+            "type": "string",
+            "example": "ចៅសង្កាត់",
+            "description": "From the issuing commune type: ឃុំ → មេឃុំ, សង្កាត់ → ចៅសង្កាត់; + ស្តីទី when acting"
+          },
+          "titleEn": {
+            "type": "string",
+            "example": "Commune/Sangkat chief"
+          },
+          "acting": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "titleKh",
+          "titleEn",
+          "acting"
         ]
       },
       "IssuingCommuneDto": {
@@ -2916,11 +4263,16 @@
           "version": {
             "type": "number"
           },
-          "issuedAt": {
-            "type": "string"
-          },
           "issueDate": {
             "type": "string"
+          },
+          "dobKh": {
+            "type": "string",
+            "example": "ថ្ងៃសុក្រ ទី២៣ ខែតុលា ឆ្នាំ២០២០",
+            "description": "Date of birth as printed: solar date in Khmer, Khmer numerals (no lunar date)"
+          },
+          "registrar": {
+            "$ref": "#/components/schemas/CertificateSignerDto"
           },
           "issuingCommune": {
             "$ref": "#/components/schemas/IssuingCommuneDto"
@@ -2935,8 +4287,9 @@
         "required": [
           "record",
           "version",
-          "issuedAt",
           "issueDate",
+          "dobKh",
+          "registrar",
           "issuingCommune",
           "qrToken",
           "verifyUrl"
@@ -2948,39 +4301,65 @@
           "nid": {
             "type": "string"
           },
-          "nameKh": {
+          "lastNameKh": {
             "type": "string"
           },
-          "nameLatin": {
+          "firstNameKh": {
             "type": "string"
+          },
+          "lastNameEn": {
+            "type": "string"
+          },
+          "firstNameEn": {
+            "type": "string"
+          },
+          "residence": {
+            "nullable": true,
+            "description": "Registered residence (null when not in the admin-area list)",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AdminCodesDto"
+              }
+            ]
           }
         },
         "required": [
           "nid",
-          "nameKh",
-          "nameLatin"
+          "lastNameKh",
+          "firstNameKh",
+          "lastNameEn",
+          "firstNameEn",
+          "residence"
         ]
       },
       "ChildDto": {
         "type": "object",
         "properties": {
-          "rootRecordId": {
+          "kidc": {
             "type": "string"
           },
-          "nameKh": {
+          "lastNameKh": {
             "type": "string"
           },
-          "nameLatin": {
+          "firstNameKh": {
             "type": "string"
           },
-          "sex": {
+          "lastNameEn": {
             "type": "string"
           },
-          "dateOfBirth": {
+          "firstNameEn": {
             "type": "string"
           },
-          "lunarDateOfBirth": {
+          "gender": {
             "type": "string"
+          },
+          "dob": {
+            "type": "string"
+          },
+          "lunarDob": {
+            "type": "string",
+            "nullable": true
           },
           "relationship": {
             "type": "string",
@@ -2989,7 +4368,7 @@
               "FATHER"
             ]
           },
-          "issuedAt": {
+          "registeredAt": {
             "type": "string"
           },
           "qrToken": {
@@ -2997,14 +4376,16 @@
           }
         },
         "required": [
-          "rootRecordId",
-          "nameKh",
-          "nameLatin",
-          "sex",
-          "dateOfBirth",
-          "lunarDateOfBirth",
+          "kidc",
+          "lastNameKh",
+          "firstNameKh",
+          "lastNameEn",
+          "firstNameEn",
+          "gender",
+          "dob",
+          "lunarDob",
           "relationship",
-          "issuedAt",
+          "registeredAt",
           "qrToken"
         ]
       },
@@ -3050,25 +4431,43 @@
       "VerifyResultDto": {
         "type": "object",
         "properties": {
-          "valid": {
-            "type": "boolean"
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid",
+              "revoked",
+              "superseded",
+              "invalid"
+            ],
+            "description": "valid; revoked = record cancelled; superseded = corrected after this copy was printed; invalid = forged or unknown code"
           },
           "reason": {
             "type": "string",
-            "example": "SIGNATURE_INVALID"
+            "example": "SIGNATURE_INVALID",
+            "description": "Only when invalid"
           },
-          "document": {
-            "type": "string"
+          "certificateNo": {
+            "type": "string",
+            "example": "0001"
+          },
+          "childNameKh": {
+            "type": "string",
+            "example": "កែវ សុវណ្ណ"
+          },
+          "childNameEn": {
+            "type": "string",
+            "example": "KEO SOVANN"
+          },
+          "issueDate": {
+            "type": "string",
+            "example": "2026-12-07"
           },
           "issuingCommune": {
             "$ref": "#/components/schemas/VerifyCommuneDto"
-          },
-          "issueDate": {
-            "type": "string"
           }
         },
         "required": [
-          "valid"
+          "status"
         ]
       },
       "AdminAreaDto": {
@@ -3077,31 +4476,124 @@
           "code": {
             "type": "string"
           },
+          "type": {
+            "type": "string",
+            "enum": [
+              "PROVINCE",
+              "DISTRICT",
+              "KHAN",
+              "KRONG",
+              "COMMUNE",
+              "SANGKAT",
+              "VILLAGE"
+            ],
+            "description": "Specific type: a district can be a KHAN or KRONG, a commune a SANGKAT"
+          },
           "level": {
             "type": "string",
             "enum": [
               "PROVINCE",
               "DISTRICT",
-              "COMMUNE"
+              "COMMUNE",
+              "VILLAGE"
             ]
           },
           "nameKh": {
-            "type": "string"
+            "type": "string",
+            "description": "Khmer name (\"\" when the source list has none)"
           },
           "nameEn": {
-            "type": "string"
+            "type": "string",
+            "description": "Latin name (\"\" when the source list has none)"
           },
           "parentCode": {
             "type": "string",
             "nullable": true
+          },
+          "registrarName": {
+            "type": "string",
+            "nullable": true
+          },
+          "registrarActing": {
+            "type": "boolean"
           }
         },
         "required": [
           "code",
+          "type",
           "level",
           "nameKh",
           "nameEn",
-          "parentCode"
+          "parentCode",
+          "registrarName",
+          "registrarActing"
+        ]
+      },
+      "AdminAreaWithPathDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "PROVINCE",
+              "DISTRICT",
+              "KHAN",
+              "KRONG",
+              "COMMUNE",
+              "SANGKAT",
+              "VILLAGE"
+            ],
+            "description": "Specific type: a district can be a KHAN or KRONG, a commune a SANGKAT"
+          },
+          "level": {
+            "type": "string",
+            "enum": [
+              "PROVINCE",
+              "DISTRICT",
+              "COMMUNE",
+              "VILLAGE"
+            ]
+          },
+          "nameKh": {
+            "type": "string",
+            "description": "Khmer name (\"\" when the source list has none)"
+          },
+          "nameEn": {
+            "type": "string",
+            "description": "Latin name (\"\" when the source list has none)"
+          },
+          "parentCode": {
+            "type": "string",
+            "nullable": true
+          },
+          "registrarName": {
+            "type": "string",
+            "nullable": true
+          },
+          "registrarActing": {
+            "type": "boolean"
+          },
+          "path": {
+            "description": "The area and its parents, province first",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminAreaDto"
+            }
+          }
+        },
+        "required": [
+          "code",
+          "type",
+          "level",
+          "nameKh",
+          "nameEn",
+          "parentCode",
+          "registrarName",
+          "registrarActing",
+          "path"
         ]
       },
       "LoginDto": {
@@ -3109,12 +4601,8 @@
         "properties": {
           "nid": {
             "type": "string",
+            "description": "National ID number (every CamDigiKey account is opened with an ID card)",
             "example": "100000004"
-          },
-          "rootRecordId": {
-            "type": "string",
-            "description": "For a 15+ young person without an NID",
-            "example": "KH-171001-2011-000001"
           },
           "userId": {
             "type": "string",
@@ -3183,6 +4671,61 @@
           "user"
         ]
       },
+      "RegisterDto": {
+        "type": "object",
+        "properties": {
+          "idNumber": {
+            "type": "string",
+            "example": "100000001"
+          },
+          "firstNameKh": {
+            "type": "string",
+            "example": "ចន្ទនារី"
+          },
+          "lastNameKh": {
+            "type": "string",
+            "example": "សុខ"
+          },
+          "firstNameEn": {
+            "type": "string",
+            "example": "CHANNARY"
+          },
+          "lastNameEn": {
+            "type": "string",
+            "example": "SOK"
+          },
+          "gender": {
+            "type": "string",
+            "enum": [
+              "M",
+              "F"
+            ]
+          },
+          "dob": {
+            "type": "string",
+            "example": "1995-03-12"
+          },
+          "issuedDate": {
+            "type": "string",
+            "example": "2022-04-18"
+          },
+          "expiredDate": {
+            "type": "string",
+            "example": "2032-04-18"
+          }
+        },
+        "required": [
+          "idNumber",
+          "firstNameKh",
+          "lastNameKh",
+          "firstNameEn",
+          "lastNameEn",
+          "gender",
+          "dob",
+          "issuedDate",
+          "expiredDate"
+        ]
+      },
       "SubjectDto": {
         "type": "object",
         "properties": {
@@ -3239,8 +4782,10 @@
             "enum": [
               "PENDING",
               "APPROVED",
-              "REJECTED"
-            ]
+              "REJECTED",
+              "REVOKED"
+            ],
+            "description": "REVOKED: approved, then withdrawn by the family"
           },
           "approverRole": {
             "type": "string",
@@ -3267,6 +4812,10 @@
           "canApprove": {
             "type": "boolean"
           },
+          "canRevoke": {
+            "type": "boolean",
+            "description": "An approved consent this user may withdraw (who approved it, or who decides for the person now)"
+          },
           "blockedReason": {
             "type": "string",
             "nullable": true,
@@ -3292,6 +4841,7 @@
           "createdAt",
           "subject",
           "canApprove",
+          "canRevoke",
           "blockedReason",
           "validForMinutes"
         ]
@@ -3300,23 +4850,25 @@
         "type": "object",
         "properties": {
           "nameKh": {
+            "type": "string",
+            "description": "Family + given name (Khmer)"
+          },
+          "nameEn": {
+            "type": "string",
+            "description": "Family + given name (Latin)"
+          },
+          "gender": {
             "type": "string"
           },
-          "nameLatin": {
-            "type": "string"
-          },
-          "sex": {
-            "type": "string"
-          },
-          "dateOfBirth": {
+          "dob": {
             "type": "string"
           }
         },
         "required": [
           "nameKh",
-          "nameLatin",
-          "sex",
-          "dateOfBirth"
+          "nameEn",
+          "gender",
+          "dob"
         ]
       },
       "InboxRegistrationDto": {
@@ -3335,13 +4887,15 @@
           "child": {
             "$ref": "#/components/schemas/ChildSummaryDto"
           },
-          "hospitalName": {
+          "placeOfBirth": {
             "type": "string",
-            "nullable": true
+            "nullable": true,
+            "description": "Place of birth (the hospital name stays with MoH)"
           },
-          "rootRecordId": {
+          "kidc": {
             "type": "string",
-            "nullable": true
+            "nullable": true,
+            "description": "KIDC once confirmed"
           },
           "createdAt": {
             "type": "string"
@@ -3351,8 +4905,8 @@
           "registrationId",
           "status",
           "child",
-          "hospitalName",
-          "rootRecordId",
+          "placeOfBirth",
+          "kidc",
           "createdAt"
         ]
       },
@@ -3410,28 +4964,35 @@
       "FamilyChildDto": {
         "type": "object",
         "properties": {
-          "rootRecordId": {
+          "kidc": {
             "type": "string"
           },
-          "nameKh": {
+          "lastNameKh": {
             "type": "string"
           },
-          "nameLatin": {
+          "firstNameKh": {
             "type": "string"
           },
-          "sex": {
+          "lastNameEn": {
             "type": "string"
           },
-          "dateOfBirth": {
+          "firstNameEn": {
             "type": "string"
           },
-          "lunarDateOfBirth": {
+          "gender": {
             "type": "string"
+          },
+          "dob": {
+            "type": "string"
+          },
+          "lunarDob": {
+            "type": "string",
+            "nullable": true
           },
           "relationship": {
             "type": "string"
           },
-          "issuedAt": {
+          "registeredAt": {
             "type": "string"
           },
           "qrToken": {
@@ -3439,14 +5000,16 @@
           }
         },
         "required": [
-          "rootRecordId",
-          "nameKh",
-          "nameLatin",
-          "sex",
-          "dateOfBirth",
-          "lunarDateOfBirth",
+          "kidc",
+          "lastNameKh",
+          "firstNameKh",
+          "lastNameEn",
+          "firstNameEn",
+          "gender",
+          "dob",
+          "lunarDob",
           "relationship",
-          "issuedAt",
+          "registeredAt",
           "qrToken"
         ]
       },
@@ -3474,27 +5037,287 @@
           "children"
         ]
       },
+      "MyIdCardDto": {
+        "type": "object",
+        "properties": {
+          "card": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/NationalIdCardDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "card"
+        ]
+      },
+      "HouseholdDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "HH-120101-0035"
+          },
+          "communeCode": {
+            "type": "string",
+            "example": "120101"
+          },
+          "villageCode": {
+            "type": "string",
+            "example": "12010103"
+          },
+          "addressKh": {
+            "type": "string",
+            "example": "ផ្ទះលេខ ១២ ផ្លូវ ៣០៨ ភូមិ៣ សង្កាត់ទន្លេបាសាក់ ខណ្ឌចំការមន រាជធានីភ្នំពេញ"
+          }
+        },
+        "required": [
+          "id",
+          "communeCode",
+          "villageCode",
+          "addressKh"
+        ]
+      },
+      "BirthRecordRefDto": {
+        "type": "object",
+        "properties": {
+          "communeCode": {
+            "type": "string",
+            "example": "120101"
+          },
+          "registerBookNo": {
+            "type": "string",
+            "example": "01/2026"
+          },
+          "certificateNo": {
+            "type": "string",
+            "example": "0001"
+          },
+          "version": {
+            "type": "number",
+            "example": 1,
+            "description": "Birth record version the line was copied from"
+          }
+        },
+        "required": [
+          "communeCode",
+          "registerBookNo",
+          "certificateNo",
+          "version"
+        ]
+      },
+      "FamilyBookEvidenceDto": {
+        "type": "object",
+        "properties": {
+          "service": {
+            "type": "string",
+            "example": "family-book-member-add"
+          },
+          "client": {
+            "type": "string",
+            "example": "CAMBODIA/GOV/MOI/CIVIL_REGISTRY"
+          },
+          "gatewayRequestId": {
+            "type": "string"
+          },
+          "recordRef": {
+            "$ref": "#/components/schemas/BirthRecordRefDto"
+          },
+          "receivedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "service",
+          "client",
+          "gatewayRequestId",
+          "recordRef",
+          "receivedAt"
+        ]
+      },
+      "FamilyBookMemberDto": {
+        "type": "object",
+        "properties": {
+          "seq": {
+            "type": "number",
+            "example": 3
+          },
+          "relationship": {
+            "type": "string",
+            "example": "កូន",
+            "description": "មេគ្រួសារ, ប្រពន្ធ, ប្តី or កូន"
+          },
+          "nid": {
+            "type": "string",
+            "nullable": true,
+            "example": "100000002"
+          },
+          "kidc": {
+            "type": "string",
+            "nullable": true,
+            "description": "KIDC (prototype)"
+          },
+          "lastNameKh": {
+            "type": "string",
+            "example": "កែវ"
+          },
+          "firstNameKh": {
+            "type": "string",
+            "example": "សុវណ្ណ"
+          },
+          "lastNameEn": {
+            "type": "string",
+            "example": "KEO"
+          },
+          "firstNameEn": {
+            "type": "string",
+            "example": "SOVANN"
+          },
+          "gender": {
+            "type": "string",
+            "enum": [
+              "M",
+              "F"
+            ]
+          },
+          "dob": {
+            "type": "string",
+            "example": "2026-12-10"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "COUNTER",
+              "MOI"
+            ],
+            "description": "COUNTER: written at the police post; MOI: added from a birth record over CamDX"
+          },
+          "evidence": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FamilyBookEvidenceDto"
+              }
+            ]
+          },
+          "addedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "seq",
+          "relationship",
+          "nid",
+          "kidc",
+          "lastNameKh",
+          "firstNameKh",
+          "lastNameEn",
+          "firstNameEn",
+          "gender",
+          "dob",
+          "source",
+          "evidence",
+          "addedAt"
+        ]
+      },
+      "FamilyBookDto": {
+        "type": "object",
+        "properties": {
+          "bookNo": {
+            "type": "string",
+            "example": "FB-120101-0035"
+          },
+          "issuedAt": {
+            "type": "string",
+            "example": "2021-11-15"
+          },
+          "issuedBy": {
+            "type": "string",
+            "example": "ប៉ុស្តិ៍នគរបាលរដ្ឋបាលសង្កាត់ទន្លេបាសាក់"
+          },
+          "updatedAt": {
+            "type": "string"
+          },
+          "household": {
+            "$ref": "#/components/schemas/HouseholdDto"
+          },
+          "residenceBookNo": {
+            "type": "string",
+            "nullable": true,
+            "example": "RB-120101-0035",
+            "description": "Residence book (សៀវភៅស្នាក់នៅ) of the same household"
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FamilyBookMemberDto"
+            }
+          }
+        },
+        "required": [
+          "bookNo",
+          "issuedAt",
+          "issuedBy",
+          "updatedAt",
+          "household",
+          "residenceBookNo",
+          "members"
+        ]
+      },
+      "MyFamilyBookDto": {
+        "type": "object",
+        "properties": {
+          "book": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FamilyBookDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "book"
+        ]
+      },
       "ConfirmedDto": {
         "type": "object",
         "properties": {
           "registrationId": {
             "type": "string"
           },
-          "rootRecordId": {
-            "type": "string"
+          "kidc": {
+            "type": "string",
+            "description": "KIDC (prototype)"
           },
           "qrToken": {
             "type": "string"
           },
-          "issuedAt": {
+          "registeredAt": {
             "type": "string"
+          },
+          "familyBook": {
+            "nullable": true,
+            "description": "The commune police added the child to the family book (or opened a task); null while FEATURE_FAMILY_BOOK is off",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FamilyBookOutcomeDto"
+              }
+            ]
           }
         },
         "required": [
           "registrationId",
-          "rootRecordId",
+          "kidc",
           "qrToken",
-          "issuedAt"
+          "registeredAt",
+          "familyBook"
         ]
       },
       "CreateConsentRequestDto": {
@@ -3506,25 +5329,58 @@
           },
           "fields": {
             "type": "array",
+            "description": "Record fields, or dotted paths into a parent such as father.lastNameKh",
+            "example": [
+              "kidc",
+              "lastNameKh",
+              "firstNameKh",
+              "dob",
+              "mother.lastNameKh"
+            ],
             "items": {
               "type": "string",
               "enum": [
-                "rootRecordId",
-                "nameKh",
-                "nameLatin",
-                "dateOfBirth",
-                "sex",
-                "lunarDateOfBirth",
+                "kidc",
+                "lastNameKh",
+                "firstNameKh",
+                "lastNameEn",
+                "firstNameEn",
+                "gender",
+                "dob",
+                "lunarDob",
+                "nationality",
                 "placeOfBirth",
-                "parents",
-                "parentNids",
-                "nationality"
+                "father",
+                "mother",
+                "residenceAtBirth",
+                "registerBookNo",
+                "certificateNo",
+                "registeredAt",
+                "issuedAtPlace",
+                "registrarName",
+                "father.lastNameKh",
+                "father.firstNameKh",
+                "father.lastNameEn",
+                "father.firstNameEn",
+                "father.nationality",
+                "father.dob",
+                "father.placeOfBirth",
+                "father.idNumber",
+                "mother.lastNameKh",
+                "mother.firstNameKh",
+                "mother.lastNameEn",
+                "mother.firstNameEn",
+                "mother.nationality",
+                "mother.dob",
+                "mother.placeOfBirth",
+                "mother.idNumber"
               ]
             }
           },
           "subjectRootRecordId": {
             "type": "string",
-            "example": "KH-120101-2020-000001"
+            "example": "1760895687",
+            "description": "KIDC (prototype, NSPI 2017–2026): 10 digits, reserved digit 1 or 9, 8 random digits, Mod 11 check digit"
           }
         },
         "required": [
@@ -3559,8 +5415,10 @@
             "enum": [
               "PENDING",
               "APPROVED",
-              "REJECTED"
-            ]
+              "REJECTED",
+              "REVOKED"
+            ],
+            "description": "REVOKED: approved, then withdrawn by the family"
           },
           "approverRole": {
             "type": "string",
@@ -3678,8 +5536,10 @@
             "enum": [
               "PENDING",
               "APPROVED",
-              "REJECTED"
-            ]
+              "REJECTED",
+              "REVOKED"
+            ],
+            "description": "REVOKED: approved, then withdrawn by the family"
           },
           "approverRole": {
             "type": "string",
@@ -3719,6 +5579,114 @@
           "approverName"
         ]
       },
+      "KycRequestDto": {
+        "type": "object",
+        "properties": {
+          "idNumber": {
+            "type": "string",
+            "example": "100000001"
+          },
+          "firstNameKh": {
+            "type": "string",
+            "example": "ចន្ទនារី"
+          },
+          "lastNameKh": {
+            "type": "string",
+            "example": "សុខ"
+          },
+          "firstNameEn": {
+            "type": "string",
+            "example": "CHANNARY"
+          },
+          "lastNameEn": {
+            "type": "string",
+            "example": "SOK"
+          },
+          "gender": {
+            "type": "string",
+            "enum": [
+              "M",
+              "F"
+            ]
+          },
+          "dob": {
+            "type": "string",
+            "example": "1995-03-12"
+          },
+          "issuedDate": {
+            "type": "string",
+            "example": "2022-04-18"
+          },
+          "expiredDate": {
+            "type": "string",
+            "example": "2032-04-18"
+          }
+        },
+        "required": [
+          "idNumber",
+          "firstNameKh",
+          "lastNameKh",
+          "firstNameEn",
+          "lastNameEn",
+          "gender",
+          "dob",
+          "issuedDate",
+          "expiredDate"
+        ]
+      },
+      "KycDataDto": {
+        "type": "object",
+        "properties": {
+          "idNumber": {
+            "type": "string"
+          },
+          "score": {
+            "type": "number",
+            "description": "Share of the submitted fields that match (0–100)",
+            "example": 100
+          },
+          "incorrectFields": {
+            "example": [],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "idNumber",
+          "score",
+          "incorrectFields"
+        ]
+      },
+      "KycResponseDto": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "number",
+            "example": 0,
+            "description": "0 = success"
+          },
+          "message": {
+            "type": "string",
+            "example": "Success"
+          },
+          "data": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/KycDataDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "error",
+          "message",
+          "data"
+        ]
+      },
       "SchoolDto": {
         "type": "object",
         "properties": {
@@ -3746,60 +5714,128 @@
           "level"
         ]
       },
-      "AccessRequestDtoIn": {
+      "MoeysAccessRequestDtoIn": {
         "type": "object",
         "properties": {
+          "schoolId": {
+            "type": "string",
+            "example": "S-PP-001"
+          },
           "rootRecordId": {
             "type": "string",
-            "example": "KH-171001-2011-000001"
+            "example": "1760895687",
+            "description": "KIDC (prototype, NSPI 2017–2026): 10 digits, reserved digit 1 or 9, 8 random digits, Mod 11 check digit"
           }
         },
         "required": [
+          "schoolId",
           "rootRecordId"
         ]
+      },
+      "PartialParentDto": {
+        "type": "object",
+        "properties": {
+          "lastNameKh": {
+            "type": "string"
+          },
+          "firstNameKh": {
+            "type": "string"
+          },
+          "lastNameEn": {
+            "type": "string"
+          },
+          "firstNameEn": {
+            "type": "string"
+          },
+          "nationality": {
+            "type": "string"
+          },
+          "dob": {
+            "type": "string"
+          },
+          "placeOfBirth": {
+            "$ref": "#/components/schemas/PlaceDto"
+          },
+          "idNumber": {
+            "type": "string",
+            "nullable": true
+          }
+        }
       },
       "PartialRecordDto": {
         "type": "object",
         "properties": {
-          "rootRecordId": {
-            "type": "string"
-          },
-          "nameKh": {
-            "type": "string"
-          },
-          "nameLatin": {
-            "type": "string"
-          },
-          "dateOfBirth": {
+          "kidc": {
             "type": "string",
-            "example": "2020-10-11"
+            "description": "KIDC (prototype)"
           },
-          "sex": {
+          "lastNameKh": {
+            "type": "string"
+          },
+          "firstNameKh": {
+            "type": "string"
+          },
+          "lastNameEn": {
+            "type": "string"
+          },
+          "firstNameEn": {
+            "type": "string"
+          },
+          "gender": {
             "type": "string",
             "enum": [
               "M",
               "F"
             ]
           },
-          "lunarDateOfBirth": {
+          "dob": {
+            "type": "string",
+            "example": "2020-10-11"
+          },
+          "lunarDob": {
+            "type": "string",
+            "nullable": true
+          },
+          "nationality": {
             "type": "string"
           },
           "placeOfBirth": {
-            "$ref": "#/components/schemas/PlaceOfBirthDto"
+            "$ref": "#/components/schemas/PlaceDto"
           },
-          "parents": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ParentNameDto"
-            }
+          "father": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PartialParentDto"
+              }
+            ]
           },
-          "parentNids": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ParentNidDto"
-            }
+          "mother": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PartialParentDto"
+              }
+            ]
           },
-          "nationality": {
+          "residenceAtBirth": {
+            "$ref": "#/components/schemas/ResidenceDto"
+          },
+          "registerBookNo": {
+            "type": "string"
+          },
+          "certificateNo": {
+            "type": "string"
+          },
+          "registeredAt": {
+            "type": "string"
+          },
+          "issuedAtPlace": {
+            "type": "string"
+          },
+          "registrarName": {
             "type": "string"
           }
         }
@@ -3826,6 +5862,7 @@
               "REQUESTED",
               "READY",
               "REJECTED",
+              "REVOKED",
               "FAILED",
               "DONE"
             ]
@@ -3897,7 +5934,8 @@
           },
           "rootRecordId": {
             "type": "string",
-            "example": "KH-120101-2020-000001"
+            "example": "1760895687",
+            "description": "KIDC (prototype, NSPI 2017–2026): 10 digits, reserved digit 1 or 9, 8 random digits, Mod 11 check digit"
           },
           "consentToken": {
             "type": "string",
@@ -3960,25 +5998,43 @@
           "rootRecordId": {
             "type": "string"
           },
-          "nameKh": {
+          "lastNameKh": {
             "type": "string"
           },
-          "nameLatin": {
+          "firstNameKh": {
             "type": "string"
           },
-          "dateOfBirth": {
+          "lastNameEn": {
             "type": "string"
           },
-          "sex": {
+          "firstNameEn": {
             "type": "string"
           },
-          "parents": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "additionalProperties": true
-            },
-            "nullable": true
+          "dob": {
+            "type": "string"
+          },
+          "gender": {
+            "type": "string"
+          },
+          "father": {
+            "nullable": true,
+            "description": "Names only (school ACL)",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PartialParentDto"
+              }
+            ]
+          },
+          "mother": {
+            "nullable": true,
+            "description": "Names only (school ACL)",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PartialParentDto"
+              }
+            ]
           },
           "grade": {
             "type": "number",
@@ -4009,11 +6065,14 @@
           "id",
           "schoolId",
           "rootRecordId",
-          "nameKh",
-          "nameLatin",
-          "dateOfBirth",
-          "sex",
-          "parents",
+          "lastNameKh",
+          "firstNameKh",
+          "lastNameEn",
+          "firstNameEn",
+          "dob",
+          "gender",
+          "father",
+          "mother",
           "grade",
           "className",
           "consentId",
@@ -4063,6 +6122,19 @@
           "body"
         ]
       },
+      "GdiAccessRequestDtoIn": {
+        "type": "object",
+        "properties": {
+          "rootRecordId": {
+            "type": "string",
+            "example": "1155679172",
+            "description": "KIDC (prototype, NSPI 2017–2026): 10 digits, reserved digit 1 or 9, 8 random digits, Mod 11 check digit"
+          }
+        },
+        "required": [
+          "rootRecordId"
+        ]
+      },
       "IdApplicationDto": {
         "type": "object",
         "properties": {
@@ -4074,7 +6146,10 @@
           },
           "status": {
             "type": "string",
-            "example": "AWAITING_BIOMETRICS"
+            "enum": [
+              "AWAITING_BIOMETRICS",
+              "ISSUED"
+            ]
           },
           "prefilled": {
             "$ref": "#/components/schemas/PartialRecordDto"
@@ -4086,6 +6161,33 @@
             }
           },
           "consentId": {
+            "type": "string",
+            "nullable": true
+          },
+          "heightCm": {
+            "type": "number",
+            "nullable": true
+          },
+          "distinguishingMarks": {
+            "type": "string",
+            "nullable": true
+          },
+          "nid": {
+            "type": "string",
+            "nullable": true,
+            "description": "National ID number, once issued"
+          },
+          "card": {
+            "nullable": true,
+            "description": "The card as entered in the national ID register",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/NationalIdCardDto"
+              }
+            ]
+          },
+          "issuedAt": {
             "type": "string",
             "nullable": true
           },
@@ -4103,6 +6205,11 @@
           "prefilled",
           "changeLog",
           "consentId",
+          "heightCm",
+          "distinguishingMarks",
+          "nid",
+          "card",
+          "issuedAt",
           "createdAt",
           "updatedAt"
         ]
@@ -4127,6 +6234,7 @@
               "DONE",
               "REJECTED",
               "REJECTED_TOO_YOUNG",
+              "REVOKED",
               "FAILED"
             ]
           },
@@ -4188,7 +6296,8 @@
         "properties": {
           "rootRecordId": {
             "type": "string",
-            "example": "KH-171001-2011-000001"
+            "example": "1155679172",
+            "description": "KIDC (prototype, NSPI 2017–2026): 10 digits, reserved digit 1 or 9, 8 random digits, Mod 11 check digit"
           },
           "consentToken": {
             "type": "string",
@@ -4221,11 +6330,49 @@
           "fieldsReceived"
         ]
       },
+      "IssueCardDtoIn": {
+        "type": "object",
+        "properties": {
+          "heightCm": {
+            "type": "number",
+            "example": 168,
+            "minimum": 100,
+            "maximum": 230,
+            "description": "កំពស់, in cm"
+          },
+          "distinguishingMarks": {
+            "type": "string",
+            "example": "ប្រជ្រុយ ០,២ស.ម ក្រោមត្រចៀកស្តាំ",
+            "maxLength": 120,
+            "description": "ភិនភាគ: visible marks, if any"
+          }
+        },
+        "required": [
+          "heightCm"
+        ]
+      },
+      "IssueResultDto": {
+        "type": "object",
+        "properties": {
+          "application": {
+            "$ref": "#/components/schemas/IdApplicationDto"
+          },
+          "gatewayRequestId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "application",
+          "gatewayRequestId"
+        ]
+      },
       "PassportApplicationDto": {
         "type": "object",
         "properties": {
           "rootRecordId": {
-            "type": "string"
+            "type": "string",
+            "example": "1760895687",
+            "description": "KIDC (prototype, NSPI 2017–2026): 10 digits, reserved digit 1 or 9, 8 random digits, Mod 11 check digit"
           },
           "consentToken": {
             "type": "string"
@@ -4234,6 +6381,272 @@
         "required": [
           "rootRecordId",
           "consentToken"
+        ]
+      },
+      "BirthRecordRefInDto": {
+        "type": "object",
+        "properties": {
+          "communeCode": {
+            "type": "string",
+            "example": "120101"
+          },
+          "registerBookNo": {
+            "type": "string",
+            "example": "01/2026"
+          },
+          "certificateNo": {
+            "type": "string",
+            "example": "0001"
+          },
+          "version": {
+            "type": "number",
+            "example": 1,
+            "description": "Birth record version (kept as evidence)"
+          }
+        },
+        "required": [
+          "communeCode",
+          "registerBookNo",
+          "certificateNo",
+          "version"
+        ]
+      },
+      "FamilyBookMemberAddDto": {
+        "type": "object",
+        "properties": {
+          "recordRef": {
+            "$ref": "#/components/schemas/BirthRecordRefInDto"
+          },
+          "kidc": {
+            "type": "string",
+            "example": "1760895687",
+            "description": "KIDC (prototype, NSPI 2017–2026): 10 digits, reserved digit 1 or 9, 8 random digits, Mod 11 check digit"
+          },
+          "lastNameKh": {
+            "type": "string",
+            "example": "កែវ"
+          },
+          "firstNameKh": {
+            "type": "string",
+            "example": "សុវណ្ណ"
+          },
+          "lastNameEn": {
+            "type": "string",
+            "example": "KEO"
+          },
+          "firstNameEn": {
+            "type": "string",
+            "example": "SOVANN"
+          },
+          "gender": {
+            "type": "string",
+            "enum": [
+              "M",
+              "F"
+            ]
+          },
+          "dob": {
+            "type": "string",
+            "example": "2026-12-10"
+          },
+          "motherNid": {
+            "type": "string",
+            "nullable": true,
+            "example": "100000001"
+          },
+          "fatherNid": {
+            "type": "string",
+            "nullable": true,
+            "example": "100000002"
+          }
+        },
+        "required": [
+          "recordRef",
+          "kidc",
+          "lastNameKh",
+          "firstNameKh",
+          "lastNameEn",
+          "firstNameEn",
+          "gender",
+          "dob"
+        ]
+      },
+      "FamilyBookAddResultDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ADDED",
+              "ALREADY_MEMBER",
+              "PENDING_TASK"
+            ]
+          },
+          "familyBookNo": {
+            "type": "string",
+            "nullable": true,
+            "example": "FB-120101-0035"
+          },
+          "seq": {
+            "type": "number",
+            "nullable": true,
+            "example": 3
+          },
+          "relationship": {
+            "type": "string",
+            "nullable": true,
+            "example": "កូន"
+          },
+          "task": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FamilyBookTaskRefDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "status",
+          "familyBookNo",
+          "seq",
+          "relationship",
+          "task"
+        ]
+      },
+      "FamilyBookSummaryDto": {
+        "type": "object",
+        "properties": {
+          "bookNo": {
+            "type": "string",
+            "example": "FB-120101-0035"
+          },
+          "headNameKh": {
+            "type": "string",
+            "example": "កែវ រិទ្ធី"
+          },
+          "headNameEn": {
+            "type": "string",
+            "example": "KEO RITHY"
+          },
+          "addressKh": {
+            "type": "string"
+          },
+          "communeCode": {
+            "type": "string",
+            "example": "120101"
+          },
+          "memberCount": {
+            "type": "number"
+          },
+          "lastMoiAddAt": {
+            "type": "string",
+            "nullable": true,
+            "description": "When a line was last added from MOI over CamDX"
+          }
+        },
+        "required": [
+          "bookNo",
+          "headNameKh",
+          "headNameEn",
+          "addressKh",
+          "communeCode",
+          "memberCount",
+          "lastMoiAddAt"
+        ]
+      },
+      "TaskChildDto": {
+        "type": "object",
+        "properties": {
+          "kidc": {
+            "type": "string"
+          },
+          "lastNameKh": {
+            "type": "string"
+          },
+          "firstNameKh": {
+            "type": "string"
+          },
+          "lastNameEn": {
+            "type": "string"
+          },
+          "firstNameEn": {
+            "type": "string"
+          },
+          "gender": {
+            "type": "string",
+            "enum": [
+              "M",
+              "F"
+            ]
+          },
+          "dob": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kidc",
+          "lastNameKh",
+          "firstNameKh",
+          "lastNameEn",
+          "firstNameEn",
+          "gender",
+          "dob"
+        ]
+      },
+      "PendingTaskDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "CREATE_FAMILY_BOOK",
+              "CHOOSE_FAMILY_BOOK"
+            ]
+          },
+          "titleKh": {
+            "type": "string",
+            "example": "ត្រូវបង្កើតសៀវភៅគ្រួសារ"
+          },
+          "child": {
+            "$ref": "#/components/schemas/TaskChildDto"
+          },
+          "parentNids": {
+            "example": [
+              "100000003"
+            ],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "evidence": {
+            "$ref": "#/components/schemas/FamilyBookEvidenceDto"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "OPEN",
+              "DONE"
+            ]
+          },
+          "createdAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "titleKh",
+          "child",
+          "parentNids",
+          "evidence",
+          "status",
+          "createdAt"
         ]
       },
       "ResetResultDto": {

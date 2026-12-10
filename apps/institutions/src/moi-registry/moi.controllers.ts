@@ -1,13 +1,15 @@
 import { Body, Controller, Get, HttpCode, Param, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
-import { ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiPropertyOptional, ApiSecurity, ApiTags } from '@nestjs/swagger';
-import { ErrorCode } from '@rr/shared';
-import { IsOptional, IsString } from 'class-validator';
+import { ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiPropertyOptional, ApiQuery, ApiSecurity, ApiTags } from '@nestjs/swagger';
+import { AREA_LEVELS, AREA_TYPES, ErrorCode } from '@rr/shared';
+import { Type } from 'class-transformer';
+import { IsInt, IsOptional, IsString, Matches, Min } from 'class-validator';
 import { apiError } from '../common/api-error';
-import { RootRecordDto } from '../common/api-docs';
+import { NationalIdCardDto, RootRecordDto } from '../common/api-docs';
 import { GatewayRequest, GatewayRequestGuard } from '../common/gateway-request.guard';
-import { CorrectionDto, CreateDraftDto, ParentConfirmDto, UpdateDraftDto } from './dto';
+import { CorrectionDto, CreateDraftDto, ParentConfirmDto, RegisterNationalIdDto, UpdateDraftDto } from './dto';
 import {
   AdminAreaDto,
+  AdminAreaWithPathDto,
   CertificateDto,
   ChildrenDto,
   CitizenSummaryDto,
@@ -27,10 +29,15 @@ class InboxQuery {
   @IsOptional()
   @IsString()
   status?: string;
+
+  @ApiPropertyOptional({ description: 'Only notices addressed to this commune/sangkat (the parents’ residence)', example: '120101' })
+  @IsOptional()
+  @Matches(/^\d{6}$/)
+  commune?: string;
 }
 
 class SearchQuery {
-  @ApiPropertyOptional({ description: 'rootRecordId or name fragment' }) @IsOptional() @IsString() q?: string;
+  @ApiPropertyOptional({ description: 'KIDC or name fragment' }) @IsOptional() @IsString() q?: string;
 }
 
 @ApiTags('moi-registry')
@@ -42,13 +49,13 @@ export class RegistrationsController {
   @ApiOperation({ summary: '[clerk] Registrar inbox: registrations created from hospital notifications' })
   @ApiOkResponse({ type: [RegistrationDto] })
   inbox(@Query() q: InboxQuery) {
-    return this.moi.listRegistrations((q.status ?? '').split(',').filter(Boolean));
+    return this.moi.listRegistrations((q.status ?? '').split(',').filter(Boolean), q.commune);
   }
 
   @Post('drafts')
   @UseGuards(GatewayRequestGuard)
   @ApiSecurity('gateway-signature')
-  @ApiOperation({ summary: '[gateway only] Create a draft registration from a hospital birth notification (MOH → MOI)' })
+  @ApiOperation({ summary: '[gateway only] Create a draft registration from a hospital birth notification (MOH → MOI), addressed to the commune of the parents’ residence' })
   @ApiCreatedResponse({ type: RegistrationDto })
   createDraft(@Body() dto: CreateDraftDto) {
     return this.moi.createDraft(dto);
@@ -87,7 +94,7 @@ export class RegistrationsController {
   @Post(':id/parent-confirm')
   @UseGuards(GatewayRequestGuard)
   @ApiSecurity('gateway-signature')
-  @ApiOperation({ summary: '[gateway only, CamDigiKey] Parent confirms → CONFIRMED, rootRecordId assigned, signed QR issued' })
+  @ApiOperation({ summary: '[gateway only, CamDigiKey] Parent confirms → CONFIRMED, KIDC + register entry assigned, signed QR issued' })
   @ApiCreatedResponse({ type: ConfirmResultDto })
   confirm(@Param('id') id: string, @Body() dto: ParentConfirmDto, @Req() req: GatewayRequest) {
     // The parent's identity is asserted by CamDigiKey (who authenticated them), never by the browser.
@@ -98,6 +105,15 @@ export class RegistrationsController {
   }
 }
 
+class UpdateQuery {
+  @ApiPropertyOptional({ default: 0, description: 'The version the holder has: fields changed in later versions are returned' })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  since?: number;
+}
+
 @ApiTags('moi-registry')
 @Controller('moi/records')
 export class RecordsController {
@@ -106,22 +122,53 @@ export class RecordsController {
   @Get(':rootRecordId')
   @UseGuards(GatewayRequestGuard)
   @ApiSecurity('gateway-signature')
-  @ApiOperation({ summary: '[gateway only] Full root record — the gateway filters fields per ACL ∩ consent' })
+  @ApiOperation({ summary: '[gateway only] Full birth record — the gateway filters fields (dotted paths for parents) per ACL ∩ consent' })
   @ApiOkResponse({ type: RootRecordDto })
   get(@Param('rootRecordId') id: string) {
     return this.moi.getRecord(id);
   }
 
+  @Get(':rootRecordId/update')
+  @UseGuards(GatewayRequestGuard)
+  @ApiSecurity('gateway-signature')
+  @ApiOperation({
+    summary: '[gateway only] getRecordUpdate: after a record.corrected notice, a holder pulls the current values of the fields changed since a version',
+    description: 'No consent token: the gateway lets only a member that already holds this record call it, and releases only the fields it holds.',
+  })
+  @ApiOkResponse({ type: RootRecordDto, description: 'kidc + only the fields changed since `since` (filtered again by the gateway)' })
+  update(@Param('rootRecordId') id: string, @Query() q: UpdateQuery) {
+    return this.moi.recordUpdate(id, q.since ?? 0);
+  }
+
   @Get(':rootRecordId/guardians')
   @UseGuards(GatewayRequestGuard)
   @ApiSecurity('gateway-signature')
-  @ApiOperation({ summary: '[gateway only] Guardian NIDs, name + date of birth (used by CamDigiKey approval rules)' })
+  @ApiOperation({ summary: '[gateway only] Guardian ID numbers, name + date of birth (used by CamDigiKey approval rules)' })
   guardians(@Param('rootRecordId') id: string) {
     return this.moi.guardians(id);
   }
 
+  @Post(':rootRecordId/national-id')
+  @UseGuards(GatewayRequestGuard)
+  @ApiSecurity('gateway-signature')
+  @ApiOperation({
+    summary: '[gateway only, GDI] Enter a first national ID card in the register; the register assigns the 9-digit number',
+    description:
+      'Names, sex, date and place of birth come from this root record and the address from the registered residence; GDI sends only ' +
+      'height and visible marks. 15+ only (SUBJECT_TOO_YOUNG), one card per KIDC (ALREADY_EXISTS). Publishes national_id.issued to CamDigiKey.',
+  })
+  @ApiCreatedResponse({ type: NationalIdCardDto })
+  registerNationalId(@Param('rootRecordId') id: string, @Body() dto: RegisterNationalIdDto, @Req() req: GatewayRequest) {
+    if (!req.gateway?.client.includes('/GDI/')) {
+      throw apiError(403, ErrorCode.ACCESS_DENIED, 'Only the ID office (GDI) may issue national ID cards');
+    }
+    return this.moi.registerNationalId(id, dto);
+  }
+
   @Post(':rootRecordId/corrections')
-  @ApiOperation({ summary: '[clerk] Apply one of the 9 administrative corrections; pushes record.corrected to holders' })
+  @ApiOperation({
+    summary: '[clerk] Apply one of the 9 administrative corrections, or a court-ordered change with its court decision number; tells holders (field names only)',
+  })
   @ApiCreatedResponse({ type: CorrectionResultDto })
   correct(@Param('rootRecordId') id: string, @Body() dto: CorrectionDto) {
     return this.moi.correct(id, dto, false);
@@ -162,7 +209,7 @@ export class ClerkRecordsController {
   }
 
   @Get(':rootRecordId/certificate')
-  @ApiOperation({ summary: '[clerk] Data for the printable A5 birth certificate incl. signed QR' })
+  @ApiOperation({ summary: '[clerk] Data for the printable certificate copy (សេចក្តីចម្លងសំបុត្រកំណើត) incl. signed QR' })
   @ApiOkResponse({ type: CertificateDto })
   certificate(@Param('rootRecordId') id: string) {
     return this.moi.certificate(id);
@@ -177,10 +224,22 @@ export class MoiPeopleController {
   @Get('citizens/:nid/summary')
   @UseGuards(GatewayRequestGuard)
   @ApiSecurity('gateway-signature')
-  @ApiOperation({ summary: '[gateway only] Parent lookup for the hospital — names only' })
+  @ApiOperation({ summary: '[gateway only] Parent lookup for the hospital — names and registered residence' })
   @ApiOkResponse({ type: CitizenSummaryDto })
   citizen(@Param('nid') nid: string) {
     return this.moi.citizenSummary(nid);
+  }
+
+  @Get('citizens/:nid/id-card')
+  @UseGuards(GatewayRequestGuard)
+  @ApiSecurity('gateway-signature')
+  @ApiOperation({ summary: '[gateway only, CamDigiKey] The holder’s own national ID card (printed fields + machine-readable lines)' })
+  @ApiOkResponse({ type: NationalIdCardDto })
+  idCard(@Param('nid') nid: string, @Req() req: GatewayRequest) {
+    if (!req.gateway?.client.includes('/CAMDIGIKEY/')) {
+      throw apiError(403, ErrorCode.ACCESS_DENIED, 'Only CamDigiKey may show a card to its holder');
+    }
+    return this.moi.idCard(nid);
   }
 
   @Get('parents/:nid/children')
@@ -193,22 +252,44 @@ export class MoiPeopleController {
   }
 }
 
-@ApiTags('moi-registry')
 @Controller('moi')
 export class MoiPublicController {
   constructor(private readonly moi: MoiService) {}
 
   @Get('verify/:qrToken')
-  @ApiOperation({ summary: '[public] Verify a birth-certificate QR: valid/invalid, issuing commune, issue date — no personal data' })
+  @ApiTags('verify')
+  @ApiOperation({
+    summary:
+      '[public] Verify a birth-certificate QR: status (valid / revoked / superseded / invalid), certificate no., child name (Khmer + Latin), issue date, issuing commune — no parents, no KIDC',
+  })
   @ApiOkResponse({ type: VerifyResultDto })
   verify(@Param('qrToken') token: string) {
     return this.moi.verify(token);
   }
 
   @Get('admin-areas')
-  @ApiOperation({ summary: '[public] Province/district/commune code list (no free-text addresses)' })
+  @ApiTags('moi-registry')
+  @ApiOperation({
+    summary: '[public] Admin areas for cascading dropdowns (Ministry of Planning 2023)',
+    description:
+      'No parameters: the provinces. `parent`: the children of that area. `type`: a level (PROVINCE, DISTRICT, COMMUNE, VILLAGE) ' +
+      'or a specific type (KHAN, KRONG, SANGKAT…); without `parent` it lists every area of that type.',
+  })
+  @ApiQuery({ name: 'parent', required: false, example: '12' })
+  @ApiQuery({ name: 'type', required: false, enum: [...AREA_LEVELS, ...AREA_TYPES.filter((t) => !(AREA_LEVELS as readonly string[]).includes(t))] })
   @ApiOkResponse({ type: [AdminAreaDto] })
-  areas() {
-    return this.moi.listAreas();
+  areas(@Query('parent') parent?: string, @Query('type') type?: string) {
+    if (type && !(AREA_LEVELS as readonly string[]).includes(type) && !AREA_TYPES.includes(type)) {
+      throw apiError(400, ErrorCode.VALIDATION_FAILED, `type must be one of ${[...new Set([...AREA_LEVELS, ...AREA_TYPES])].join(', ')}`);
+    }
+    return this.moi.listAreas(parent || undefined, type || undefined);
+  }
+
+  @Get('admin-areas/:code')
+  @ApiTags('moi-registry')
+  @ApiOperation({ summary: '[public] One admin area with its parents (to pre-fill cascading dropdowns from a village code)' })
+  @ApiOkResponse({ type: AdminAreaWithPathDto })
+  area(@Param('code') code: string) {
+    return this.moi.getArea(code);
   }
 }

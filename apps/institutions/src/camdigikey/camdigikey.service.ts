@@ -1,18 +1,26 @@
-import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
+import { HttpException, Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import {
   AGE_OF_SELF_CONSENT,
   CONSENT_TTL_SECONDS,
   ConsentApproverRole,
   ConsentClaims,
+  ConsentRevokedData,
   ErrorCode,
   EventType,
   GuardiansView,
+  KycRequest,
   MemberCode,
-  RecordField,
+  NationalIdCard,
+  NationalIdIssuedData,
   RegistrationAwaitingParentData,
   ServiceCode,
   ageInYears,
   dateOnly,
+  familyBookEnabled,
+  fullNameEn,
+  fullNameKh,
+  kycIncorrectFields,
+  parseDateOnly,
   randomToken,
   requireEnv,
   sha256Hex,
@@ -36,27 +44,39 @@ export class CamdigikeyPrisma extends PrismaClient implements OnModuleDestroy {
 }
 
 const SESSION_TTL_MS = 8 * 60 * 60 * 1000;
+const ADULT_AGE = 18;
+
+/**
+ * Who decides: the young person from 15, but only once they have their own CamDigiKey account (which needs a national
+ * ID card). Under 15, or 15+ without an account, a parent on the birth record approves.
+ */
+export function approverRuleFor(age: number, subjectHasAccount: boolean): 'GUARDIAN' | 'SUBJECT' {
+  return age >= AGE_OF_SELF_CONSENT && subjectHasAccount ? 'SUBJECT' : 'GUARDIAN';
+}
 
 /** Pure approval rule — unit tested. */
 export function decideApprover(
   user: { nid: string | null; rootRecordId: string | null },
-  subject: { rootRecordId: string; dateOfBirth: string; guardianNids: string[] },
+  subject: { rootRecordId: string; dateOfBirth: string; guardianNids: string[]; hasAccount: boolean },
   today?: string,
 ): { ok: true; role: ConsentApproverRole } | { ok: false; error: string; message: string } {
   const age = ageInYears(subject.dateOfBirth, today);
-  if (age < AGE_OF_SELF_CONSENT) {
-    if (user.nid && subject.guardianNids.includes(user.nid)) return { ok: true, role: 'GUARDIAN' };
+  if (approverRuleFor(age, subject.hasAccount) === 'SUBJECT') {
+    if (user.rootRecordId === subject.rootRecordId) return { ok: true, role: 'SUBJECT' };
     return {
       ok: false,
-      error: ErrorCode.NOT_A_GUARDIAN,
-      message: `The subject is ${age}: only a parent/guardian listed on the birth record may approve`,
+      error: ErrorCode.SUBJECT_MUST_APPROVE,
+      message: `The subject is ${age} and has their own CamDigiKey account: only they may approve, not a parent`,
     };
   }
-  if (user.rootRecordId === subject.rootRecordId) return { ok: true, role: 'SUBJECT' };
+  if (user.nid && subject.guardianNids.includes(user.nid)) return { ok: true, role: 'GUARDIAN' };
   return {
     ok: false,
-    error: ErrorCode.SUBJECT_MUST_APPROVE,
-    message: `The subject is ${age} (≥ ${AGE_OF_SELF_CONSENT}): only the young person themself may approve, not a parent`,
+    error: ErrorCode.NOT_A_GUARDIAN,
+    message:
+      age < AGE_OF_SELF_CONSENT
+        ? `The subject is ${age}: only a parent/guardian listed on the birth record may approve`
+        : `The subject is ${age} but has no CamDigiKey account yet (no national ID card): only a parent/guardian listed on the birth record may approve`,
   };
 }
 
@@ -68,16 +88,50 @@ export class CamdigikeyService {
   constructor(private readonly db: CamdigikeyPrisma) {}
 
   // ── accounts ────────────────────────────────────────────────────────────
-  /** Mock login (no real authentication): identify by NID or, for a young person, rootRecordId. */
-  async login(input: { nid?: string; rootRecordId?: string; userId?: string }) {
-    if (!input.nid && !input.rootRecordId && !input.userId) throw apiError(400, ErrorCode.VALIDATION_FAILED, 'nid, rootRecordId or userId is required');
-    const user = await this.db.user.findFirst({
-      where: input.userId ? { id: input.userId } : input.nid ? { nid: input.nid } : { rootRecordId: input.rootRecordId },
-    });
-    if (!user) throw apiError(401, ErrorCode.UNAUTHENTICATED, 'No CamDigiKey account for that identity');
+  /** Mock login (no real authentication): identify by national ID number (every account has one) or demo user id. */
+  async login(input: { nid?: string; userId?: string }) {
+    if (!input.nid && !input.userId) throw apiError(400, ErrorCode.VALIDATION_FAILED, 'nid or userId is required');
+    const user = await this.db.user.findFirst({ where: input.userId ? { id: input.userId } : { nid: input.nid } });
+    if (!user) throw apiError(401, ErrorCode.UNAUTHENTICATED, 'No CamDigiKey account for that identity (an account is opened with a national ID card)');
+    return this.startSession(user);
+  }
+
+  private async startSession(user: User) {
     const token = `cdk_${randomToken(24)}`;
     await this.db.session.create({ data: { token, userId: user.id, expiresAt: new Date(Date.now() + SESSION_TTL_MS) } });
     return { sessionToken: token, user: this.presentUser(user) };
+  }
+
+  /**
+   * Open an account with a national ID card, like the real CamDigiKey app: the card details are checked against the
+   * ID card table (the same check as KYC info-face-v2.1; the face match itself is not modelled). Names and date of
+   * birth on the account come from the table, not from what was typed. A young person's account is linked to their
+   * root record, so from then on they approve requests about themself.
+   */
+  async register(card: KycRequest) {
+    if (await this.db.user.findUnique({ where: { nid: card.idNumber } })) {
+      throw apiError(409, ErrorCode.ALREADY_EXISTS, 'This national ID card already has a CamDigiKey account');
+    }
+    const who = await this.db.kycIdentity.findUnique({ where: { idNumber: card.idNumber } });
+    if (!who) throw apiError(422, ErrorCode.IDENTITY_NOT_VERIFIED, 'This ID number is not in the national ID card table', { incorrectFields: ['idNumber'] });
+    const incorrectFields = kycIncorrectFields(card, who);
+    if (incorrectFields.length) throw apiError(422, ErrorCode.IDENTITY_NOT_VERIFIED, 'The details do not match the ID card', { incorrectFields });
+    const user = await this.db.user.create({
+      data: {
+        id: `U-${who.idNumber}`,
+        nid: who.idNumber,
+        rootRecordId: who.rootRecordId,
+        nameKh: `${who.lastNameKh} ${who.firstNameKh}`,
+        nameLatin: `${who.lastNameEn} ${who.firstNameEn}`,
+        dateOfBirth: parseDateOnly(who.dob),
+      },
+    });
+    return this.startSession(user);
+  }
+
+  /** Does the subject have their own CamDigiKey account (i.e. an ID card and a registration)? */
+  private async subjectHasAccount(rootRecordId: string): Promise<boolean> {
+    return !!(await this.db.user.findUnique({ where: { rootRecordId }, select: { id: true } }));
   }
 
   /** Seeded accounts for the demo login picker. */
@@ -87,6 +141,7 @@ export class CamdigikeyService {
   }
 
   private presentUser(u: User) {
+    const age = ageInYears(dateOnly(u.dateOfBirth));
     return {
       id: u.id,
       nid: u.nid,
@@ -94,8 +149,9 @@ export class CamdigikeyService {
       nameKh: u.nameKh,
       nameLatin: u.nameLatin,
       dateOfBirth: dateOnly(u.dateOfBirth),
-      age: ageInYears(dateOnly(u.dateOfBirth)),
-      kind: u.nid ? 'ADULT' : 'YOUNG_PERSON',
+      age,
+      // By age: a 15-year-old keeps their place among young people after their first ID card.
+      kind: age >= ADULT_AGE ? 'ADULT' : 'YOUNG_PERSON',
     };
   }
 
@@ -111,7 +167,7 @@ export class CamdigikeyService {
   }
 
   // ── consent requests (created by institutions through CamDX) ─────────────
-  async createRequest(requesterMember: string, input: { purpose: string; fields: RecordField[]; subjectRootRecordId: string }) {
+  async createRequest(requesterMember: string, input: { purpose: string; fields: string[]; subjectRootRecordId: string }) {
     // Ask the root-record owner who may decide (guardians + age) — through the gateway.
     const g = await this.gateway.call<GuardiansView>({
       method: 'GET',
@@ -119,18 +175,19 @@ export class CamdigikeyService {
       service: ServiceCode.getGuardians,
       path: input.subjectRootRecordId,
     });
-    const age = ageInYears(g.body.dateOfBirth);
+    const age = ageInYears(g.body.dob);
+    const approverRule = approverRuleFor(age, await this.subjectHasAccount(input.subjectRootRecordId));
     const req = await this.db.consentRequest.create({
       data: {
         requesterMember,
         purpose: input.purpose,
         fields: [...new Set(input.fields)],
         subjectRootRecordId: input.subjectRootRecordId,
-        subjectNameKh: g.body.nameKh,
-        subjectNameLatin: g.body.nameLatin,
-        subjectDateOfBirth: g.body.dateOfBirth,
-        approverRule: age < AGE_OF_SELF_CONSENT ? 'GUARDIAN' : 'SUBJECT',
-        guardianNids: (g.body.parentNids ?? []).map((p) => p.nid),
+        subjectNameKh: fullNameKh(g.body),
+        subjectNameLatin: fullNameEn(g.body),
+        subjectDateOfBirth: g.body.dob,
+        approverRule,
+        guardianNids: (g.body.guardians ?? []).map((p) => p.idNumber),
       },
     });
     return this.presentRequest(req);
@@ -176,7 +233,7 @@ export class CamdigikeyService {
     const req = await this.getRequest(id);
     if (req.status !== 'PENDING') throw apiError(409, ErrorCode.CONSENT_REQUEST_CLOSED, `Consent request is already ${req.status}`);
 
-    // Re-check against the root record at decision time (guardians may have been corrected).
+    // Re-check at decision time: guardians may have been corrected, and the young person may have opened an account.
     const g = await this.gateway.call<GuardiansView>({
       method: 'GET',
       member: MemberCode.MOI,
@@ -185,8 +242,9 @@ export class CamdigikeyService {
     });
     const decision = decideApprover(user, {
       rootRecordId: req.subjectRootRecordId,
-      dateOfBirth: g.body.dateOfBirth,
-      guardianNids: (g.body.parentNids ?? []).map((p) => p.nid),
+      dateOfBirth: g.body.dob,
+      guardianNids: (g.body.guardians ?? []).map((p) => p.idNumber),
+      hasAccount: await this.subjectHasAccount(req.subjectRootRecordId),
     });
     if (!decision.ok) throw apiError(403, decision.error, decision.message);
 
@@ -197,7 +255,7 @@ export class CamdigikeyService {
       sub: req.subjectRootRecordId,
       aud: req.requesterMember,
       purpose: req.purpose,
-      fields: req.fields as RecordField[],
+      fields: req.fields,
       jti: consentId,
       iat: now,
       exp: now + CONSENT_TTL_SECONDS,
@@ -248,6 +306,46 @@ export class CamdigikeyService {
     }
   }
 
+  /** Who may withdraw an approved consent: whoever approved it, or whoever decides for the person now. */
+  private mayWithdraw(user: User, req: ConsentRequest, subjectHasAccount: boolean): boolean {
+    if (req.status !== 'APPROVED') return false;
+    if (req.approverUserId === user.id) return true;
+    const age = req.subjectDateOfBirth ? ageInYears(req.subjectDateOfBirth) : 0;
+    return approverRuleFor(age, subjectHasAccount) === 'SUBJECT'
+      ? req.subjectRootRecordId === user.rootRecordId
+      : req.guardianNids.includes(user.nid ?? '-');
+  }
+
+  /**
+   * Withdraw an approved consent. CamDX is told first (consent.revoked): it records the withdrawal before answering,
+   * so once this returns the gateway refuses the token, even before it expires. The outbox then tells the requester.
+   * If CamDX cannot be reached nothing changes here, and the family can try again.
+   */
+  async revoke(id: string, authorization: string | undefined) {
+    const user = await this.userFromSession(authorization);
+    const req = await this.db.consentRequest.findUnique({ where: { id }, include: { consent: true } });
+    if (!req) throw apiError(404, ErrorCode.NOT_FOUND, `Consent request ${id} not found`);
+    if (req.status !== 'APPROVED' || !req.consent) {
+      throw apiError(409, ErrorCode.CONSENT_REQUEST_CLOSED, `Only an approved consent can be withdrawn (this one is ${req.status})`);
+    }
+    if (!this.mayWithdraw(user, req, await this.subjectHasAccount(req.subjectRootRecordId))) {
+      throw apiError(403, ErrorCode.NOT_A_GUARDIAN, 'Only the person who approved, or who decides for this person now, can withdraw the consent');
+    }
+    const revokedAt = new Date();
+    const data: ConsentRevokedData = {
+      consentId: req.consent.id,
+      consentRequestId: req.id,
+      requesterMember: req.requesterMember,
+      revokedAt: revokedAt.toISOString(),
+    };
+    await this.gateway.publish(EventType.ConsentRevoked, req.subjectRootRecordId, data);
+    const [updated] = await this.db.$transaction([
+      this.db.consentRequest.update({ where: { id }, data: { status: 'REVOKED' } }),
+      this.db.consent.update({ where: { id: req.consent.id }, data: { revokedAt, token: null } }),
+    ]);
+    return this.presentRequest(updated);
+  }
+
   /** Family view: every consent request about a subject (tokens are never returned). */
   async list(subject: string) {
     const rows = await this.db.consentRequest.findMany({
@@ -275,20 +373,29 @@ export class CamdigikeyService {
         ? this.db.pendingConfirmation.findMany({ where: { parentNids: { has: user.nid }, updatedAt: { gte: since } }, orderBy: { createdAt: 'desc' } })
         : [],
     ]);
+    // Who decides a request now (the young person may have opened an account since it was made).
+    const subjects = [...new Set([...pending, ...recent].map((r) => r.subjectRootRecordId))];
+    const withAccount = new Set(
+      subjects.length ? (await this.db.user.findMany({ where: { rootRecordId: { in: subjects } }, select: { rootRecordId: true } })).map((u) => u.rootRecordId) : [],
+    );
     const card = (r: ConsentRequest) => {
       const isSubject = r.subjectRootRecordId === user.rootRecordId;
-      const canApprove = r.status === 'PENDING' && (r.approverRule === 'SUBJECT' ? isSubject : r.guardianNids.includes(user.nid ?? '-'));
+      const age = r.subjectDateOfBirth ? ageInYears(r.subjectDateOfBirth) : null;
+      const rule = r.status === 'PENDING' && age !== null ? approverRuleFor(age, withAccount.has(r.subjectRootRecordId)) : r.approverRule;
+      const canApprove = r.status === 'PENDING' && (rule === 'SUBJECT' ? isSubject : r.guardianNids.includes(user.nid ?? '-'));
       return {
         ...this.presentRequest(r),
+        approverRule: rule,
         subject: {
           rootRecordId: r.subjectRootRecordId,
           nameKh: r.subjectNameKh,
           nameLatin: r.subjectNameLatin,
-          age: r.subjectDateOfBirth ? ageInYears(r.subjectDateOfBirth) : null,
+          age,
           isMe: isSubject,
         },
         canApprove,
-        blockedReason: r.status === 'PENDING' && !canApprove ? (r.approverRule === 'SUBJECT' ? 'ONLY_SUBJECT' : 'NOT_A_GUARDIAN') : null,
+        canRevoke: this.mayWithdraw(user, r, withAccount.has(r.subjectRootRecordId)),
+        blockedReason: r.status === 'PENDING' && !canApprove ? (rule === 'SUBJECT' ? 'ONLY_SUBJECT' : 'NOT_A_GUARDIAN') : null,
         validForMinutes: CONSENT_TTL_SECONDS / 60,
       };
     };
@@ -298,9 +405,9 @@ export class CamdigikeyService {
       registrations: confirmations.map((c) => ({
         registrationId: c.registrationId,
         status: c.status,
-        child: { nameKh: c.childNameKh, nameLatin: c.childNameLatin, sex: c.childSex, dateOfBirth: c.childDob },
-        hospitalName: c.hospitalName,
-        rootRecordId: c.rootRecordId,
+        child: { nameKh: c.childNameKh, nameEn: c.childNameLatin, gender: c.childSex, dob: c.childDob },
+        placeOfBirth: c.placeOfBirth,
+        kidc: c.rootRecordId,
         createdAt: c.createdAt.toISOString(),
       })),
     };
@@ -324,7 +431,7 @@ export class CamdigikeyService {
       throw apiError(403, ErrorCode.NOT_A_PARENT, 'Only a parent named on this birth registration can confirm it');
     }
     if (pending.status !== 'PENDING') throw apiError(409, ErrorCode.CONSENT_REQUEST_CLOSED, 'Already confirmed');
-    const res = await this.gateway.call<{ rootRecordId: string; qrToken: string; issuedAt: string }>({
+    const res = await this.gateway.call<{ kidc: string; qrToken: string; registeredAt: string; familyBook: unknown }>({
       method: 'POST',
       member: MemberCode.MOI,
       service: ServiceCode.confirmRegistration,
@@ -333,24 +440,64 @@ export class CamdigikeyService {
     });
     await this.db.pendingConfirmation.update({
       where: { registrationId },
-      data: { status: 'CONFIRMED', rootRecordId: res.body.rootRecordId, confirmedBy: user.id },
+      data: { status: 'CONFIRMED', rootRecordId: res.body.kidc, confirmedBy: user.id },
     });
-    return { registrationId, rootRecordId: res.body.rootRecordId, qrToken: res.body.qrToken, issuedAt: res.body.issuedAt };
+    return { registrationId, kidc: res.body.kidc, qrToken: res.body.qrToken, registeredAt: res.body.registeredAt, familyBook: res.body.familyBook };
+  }
+
+  /** The digital ID card: the signed-in holder's own card, read from the national ID register (getIdCard via CamDX). */
+  async idCard(authorization: string | undefined): Promise<{ card: NationalIdCard | null }> {
+    const user = await this.userFromSession(authorization);
+    if (!user.nid) return { card: null };
+    const res = await this.gateway.call<NationalIdCard>({ method: 'GET', member: MemberCode.MOI, service: ServiceCode.getIdCard, path: user.nid });
+    return { card: res.body };
+  }
+
+  /** The family book the signed-in holder keeps, from the commune police (family-book-get via CamDX). */
+  async familyBook(authorization: string | undefined): Promise<{ book: unknown }> {
+    const user = await this.userFromSession(authorization);
+    // Family book: a prototype outside the MVP. Off, there is no book to read and no call to the commune police.
+    if (!user.nid || !familyBookEnabled()) return { book: null };
+    const res = await this.gateway.raw({ method: 'GET', member: MemberCode.COMMUNE_POLICE, service: ServiceCode.familyBookGet, path: user.nid });
+    if (res.status === 404) return { book: null };
+    if (res.status >= 400) throw new HttpException(res.body as object, res.status);
+    return { book: res.body };
+  }
+
+  /**
+   * A first card was entered in the register: KYC knows the card, so the young person can now open a CamDigiKey account
+   * with it (register). The root record id is kept with the card to link that account to their birth record.
+   */
+  private async onNationalIdIssued(d: NationalIdIssuedData) {
+    const kyc = {
+      lastNameKh: d.lastNameKh,
+      firstNameKh: d.firstNameKh,
+      lastNameEn: d.lastNameEn,
+      firstNameEn: d.firstNameEn,
+      gender: d.gender,
+      dob: d.dob,
+      issuedDate: d.issuedDate,
+      expiredDate: d.expiredDate,
+      rootRecordId: d.rootRecordId,
+    };
+    await this.db.kycIdentity.upsert({ where: { idNumber: d.nid }, create: { idNumber: d.nid, ...kyc }, update: kyc });
+    return { kycIdentity: d.nid };
   }
 
   async onEvent(ev: GatewayEventDto) {
+    if (ev.eventType === EventType.NationalIdIssued) return this.onNationalIdIssued(ev.data as unknown as NationalIdIssuedData);
     if (ev.eventType !== EventType.RegistrationAwaitingParent) return { ignored: true };
     const d = ev.data as unknown as RegistrationAwaitingParentData;
     await this.db.pendingConfirmation.upsert({
       where: { registrationId: d.registrationId },
       create: {
         registrationId: d.registrationId,
-        parentNids: d.parentNids,
-        childNameKh: d.child.nameKh,
-        childNameLatin: d.child.nameLatin,
-        childSex: d.child.sex,
-        childDob: d.child.dateOfBirth,
-        hospitalName: d.hospitalName,
+        parentNids: d.parentIdNumbers,
+        childNameKh: fullNameKh(d.child),
+        childNameLatin: fullNameEn(d.child),
+        childSex: d.child.gender,
+        childDob: d.child.dob,
+        placeOfBirth: [d.placeOfBirth.village, d.placeOfBirth.commune, d.placeOfBirth.district, d.placeOfBirth.province].filter(Boolean).join(', '),
       },
       update: {},
     });
@@ -359,13 +506,15 @@ export class CamdigikeyService {
 }
 
 export interface FamilyChild {
-  rootRecordId: string;
-  nameKh: string;
-  nameLatin: string;
-  sex: string;
-  dateOfBirth: string;
-  lunarDateOfBirth: string;
+  kidc: string;
+  lastNameKh: string;
+  firstNameKh: string;
+  lastNameEn: string;
+  firstNameEn: string;
+  gender: string;
+  dob: string;
+  lunarDob: string | null;
   relationship: string;
-  issuedAt: string;
+  registeredAt: string;
   qrToken: string;
 }

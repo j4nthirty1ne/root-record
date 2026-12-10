@@ -14,7 +14,7 @@ model Hospital {
   id            String              @id
   name          String
   nameKh        String              @map("name_kh")
-  /// Commune code where the hospital is located.
+  /// Village code where the hospital is located (Ministry of Planning 2023 list) = the place of delivery.
   placeCode     String              @map("place_code")
   notifications BirthNotification[]
 
@@ -28,13 +28,24 @@ model BirthNotification {
   hospitalId        String   @map("hospital_id")
   motherNid         String   @map("mother_nid")
   fatherNid         String?  @map("father_nid")
-  childSex          String   @map("child_sex")
+  childGender       String   @map("child_gender")
   birthAt           DateTime @map("birth_at")
-  placeCode         String   @map("place_code")
+  /// ទីកន្លែងសម្រាល: village code of the health facility where the baby was delivered (from the hospital).
+  /// MoH data — it is NOT the place of birth on the certificate.
+  placeOfDeliveryCode String @map("place_of_delivery_code")
+  /// ទីលំនៅអចិន្ត្រៃយ៍របស់ឪពុកម្តាយ: the parents' permanent residence (admin codes). It decides the commune the
+  /// notice is sent to, and becomes the child's place of birth and residence at birth (MoI handbook).
+  parentsResidenceProvinceCode String @map("parents_residence_province_code")
+  parentsResidenceDistrictCode String @map("parents_residence_district_code")
+  parentsResidenceCommuneCode  String @map("parents_residence_commune_code")
+  parentsResidenceVillageCode  String @map("parents_residence_village_code")
   /// Clinical data — stays at MOH, never sent to MOI.
   birthWeightGrams  Int      @map("birth_weight_grams")
-  proposedNameKh    String   @map("proposed_name_kh")
-  proposedNameLatin String   @map("proposed_name_latin")
+  /// Names the parents gave at the hospital (family name first, as on the certificate).
+  proposedLastNameKh  String @map("proposed_last_name_kh")
+  proposedFirstNameKh String @map("proposed_first_name_kh")
+  proposedLastNameEn  String @map("proposed_last_name_en")
+  proposedFirstNameEn String @map("proposed_first_name_en")
   /// RECEIVED | SENT_TO_MOI | MOI_UNREACHABLE | REGISTERED
   status            String   @default("RECEIVED")
   moiRegistrationId String?  @map("moi_registration_id")

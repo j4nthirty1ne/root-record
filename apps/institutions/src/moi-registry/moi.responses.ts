@@ -1,44 +1,52 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { OBJ, RootRecordDto } from '../common/api-docs';
+import { AREA_LEVELS, AREA_TYPES } from '@rr/shared';
+import { AdminCodesDto, ReceivingCommuneDto } from '../common/admin-codes.dto';
+import { FamilyBookOutcomeDto, OBJ, ParentRecordDto, PlaceDto, ResidenceDto, RootRecordDto } from '../common/api-docs';
 
 export class ValidationIssueDto {
-  @ApiProperty({ example: 'SEX_MISMATCH_HOSPITAL' }) code!: string;
+  @ApiProperty({ example: 'GENDER_MISMATCH_HOSPITAL' }) code!: string;
   @ApiProperty({ enum: ['ERROR', 'WARNING'] }) severity!: 'ERROR' | 'WARNING';
-  @ApiProperty({ example: 'sex' }) field!: string;
-  @ApiProperty({ example: 'SEX' }) errorType!: string;
+  @ApiProperty({ example: 'gender', description: 'Field path, e.g. firstNameEn or mother.dob' }) field!: string;
+  @ApiProperty({ example: 'GENDER' }) errorType!: string;
   @ApiProperty() message!: string;
   @ApiPropertyOptional({ nullable: true }) details?: unknown;
 }
 
 export class DraftFieldsDto {
-  @ApiProperty() nameKh!: string;
-  @ApiProperty() nameLatin!: string;
-  @ApiProperty() sex!: string;
-  @ApiProperty() dateOfBirth!: string;
-  @ApiProperty() lunarDateOfBirth!: string;
+  @ApiProperty() lastNameKh!: string;
+  @ApiProperty() firstNameKh!: string;
+  @ApiProperty() lastNameEn!: string;
+  @ApiProperty() firstNameEn!: string;
+  @ApiProperty({ enum: ['M', 'F'] }) gender!: string;
+  @ApiProperty() dob!: string;
+  @ApiProperty({ type: String, nullable: true }) lunarDob!: string | null;
+  @ApiProperty() nationality!: string;
+  @ApiProperty({ description: 'Village code of the place of birth' }) placeOfBirthCode!: string;
   @ApiProperty() provinceCode!: string;
   @ApiProperty() districtCode!: string;
   @ApiProperty() communeCode!: string;
-  @ApiProperty() placeOfBirthCode!: string;
-  @ApiProperty() motherNid!: string;
-  @ApiProperty({ type: String, nullable: true }) fatherNid!: string | null;
+  @ApiProperty({ description: 'Village code of the residence at birth' }) residenceVillageCode!: string;
+  @ApiProperty({ type: ParentRecordDto }) mother!: ParentRecordDto;
+  @ApiProperty({ type: ParentRecordDto, nullable: true }) father!: ParentRecordDto | null;
 }
 
 export class NotifiedDto {
-  @ApiProperty() sex!: string;
+  @ApiProperty() gender!: string;
   @ApiProperty() birthDate!: string;
-  @ApiProperty() placeCode!: string;
+  @ApiProperty({ description: 'ទីកន្លែងសម្រាល: village code of the hospital (shown to the clerk; never on the birth record)' }) placeOfDeliveryCode!: string;
 }
 
 export class RegistrationDto {
   @ApiProperty() registrationId!: string;
   @ApiProperty({ enum: ['DRAFT', 'AWAITING_PARENT', 'CONFIRMED'] }) status!: string;
   @ApiProperty({ type: String, nullable: true }) notificationRef!: string | null;
-  @ApiProperty({ type: String, nullable: true }) hospitalId!: string | null;
+  @ApiProperty({ type: ReceivingCommuneDto, description: 'Commune/sangkat of the parents’ residence: receives the notice and issues the record' }) commune!: ReceivingCommuneDto;
   @ApiProperty({ type: DraftFieldsDto }) fields!: DraftFieldsDto;
+  @ApiProperty({ type: PlaceDto, description: 'Place of birth resolved to names' }) placeOfBirth!: PlaceDto;
+  @ApiProperty({ type: ResidenceDto, description: 'Residence at birth resolved to names' }) residenceAtBirth!: ResidenceDto;
   @ApiProperty({ type: NotifiedDto, nullable: true }) notified!: NotifiedDto | null;
   @ApiProperty({ type: [ValidationIssueDto] }) issues!: ValidationIssueDto[];
-  @ApiProperty({ type: String, nullable: true }) rootRecordId!: string | null;
+  @ApiProperty({ type: String, nullable: true, description: 'KIDC, once confirmed' }) kidc!: string | null;
   @ApiProperty() createdAt!: string;
   @ApiProperty() updatedAt!: string;
 }
@@ -50,21 +58,29 @@ export class ValidateResultDto {
 }
 
 export class ConfirmResultDto {
-  @ApiProperty() rootRecordId!: string;
+  @ApiProperty({ description: 'KIDC (prototype)' }) kidc!: string;
   @ApiProperty() status!: string;
-  @ApiProperty() issuedAt!: string;
+  @ApiProperty() registeredAt!: string;
   @ApiProperty() qrToken!: string;
   @ApiProperty() verifyUrl!: string;
   @ApiProperty({ type: [ValidationIssueDto] }) warnings!: ValidationIssueDto[];
   @ApiProperty({ type: RootRecordDto }) record!: RootRecordDto;
+  @ApiProperty({
+    type: FamilyBookOutcomeDto,
+    nullable: true,
+    description: 'family-book-member-add (commune police, via CamDX): the child added to the parents’ family book, or a pending task. null while FEATURE_FAMILY_BOOK is off (future plan).',
+  })
+  familyBook!: FamilyBookOutcomeDto | null;
 }
 
 export class RecordSummaryDto {
-  @ApiProperty() rootRecordId!: string;
-  @ApiProperty() nameKh!: string;
-  @ApiProperty() nameLatin!: string;
-  @ApiProperty() sex!: string;
-  @ApiProperty() dateOfBirth!: string;
+  @ApiProperty() kidc!: string;
+  @ApiProperty() lastNameKh!: string;
+  @ApiProperty() firstNameKh!: string;
+  @ApiProperty() lastNameEn!: string;
+  @ApiProperty() firstNameEn!: string;
+  @ApiProperty() gender!: string;
+  @ApiProperty() dob!: string;
   @ApiProperty() status!: string;
   @ApiProperty() version!: number;
   @ApiProperty() updatedAt!: string;
@@ -87,11 +103,20 @@ export class IssuingCommuneDto {
   @ApiProperty() provinceEn!: string;
 }
 
+export class CertificateSignerDto {
+  @ApiProperty({ example: 'ជា សុខា', description: 'Name of the chief who signs ("" when none is on file)' }) name!: string;
+  @ApiProperty({ example: 'ចៅសង្កាត់', description: 'From the issuing commune type: ឃុំ → មេឃុំ, សង្កាត់ → ចៅសង្កាត់; + ស្តីទី when acting' }) titleKh!: string;
+  @ApiProperty({ example: 'Commune/Sangkat chief' }) titleEn!: string;
+  @ApiProperty() acting!: boolean;
+}
+
 export class CertificateDto {
   @ApiProperty({ type: RootRecordDto }) record!: RootRecordDto;
   @ApiProperty() version!: number;
-  @ApiProperty() issuedAt!: string;
   @ApiProperty() issueDate!: string;
+  @ApiProperty({ example: 'ថ្ងៃសុក្រ ទី២៣ ខែតុលា ឆ្នាំ២០២០', description: 'Date of birth as printed: solar date in Khmer, Khmer numerals (no lunar date)' })
+  dobKh!: string;
+  @ApiProperty({ type: CertificateSignerDto }) registrar!: CertificateSignerDto;
   @ApiProperty({ type: IssuingCommuneDto }) issuingCommune!: IssuingCommuneDto;
   @ApiProperty() qrToken!: string;
   @ApiProperty() verifyUrl!: string;
@@ -99,10 +124,13 @@ export class CertificateDto {
 
 export class CorrectionResultDto {
   @ApiProperty() dryRun!: boolean;
-  @ApiProperty() rootRecordId!: string;
+  @ApiProperty() kidc!: string;
   @ApiProperty() version!: number;
   @ApiProperty() correctionType!: string;
   @ApiProperty({ type: [String] }) changedFields!: string[];
+  @ApiProperty({ enum: ['ADMINISTRATIVE', 'COURT_DECISION'], description: 'COURT_DECISION: a change only a court may order, applied with its decision number' })
+  legalBasis!: 'ADMINISTRATIVE' | 'COURT_DECISION';
+  @ApiProperty({ type: String, nullable: true, example: '១២៣/២០២៦' }) courtDecisionNo!: string | null;
   @ApiProperty(OBJ) before!: Record<string, unknown>;
   @ApiProperty(OBJ) after!: Record<string, unknown>;
   @ApiProperty({ ...OBJ, description: 'field → [before, after] including internal (non-released) fields' }) internalChanges!: Record<string, unknown>;
@@ -119,12 +147,13 @@ export class RevisionDto {
   @ApiProperty(OBJ) after!: Record<string, unknown>;
   @ApiProperty() reason!: string;
   @ApiProperty() requestedBy!: string;
+  @ApiProperty({ type: String, nullable: true, description: 'The court decision that ordered this change, if any' }) courtDecisionNo!: string | null;
   @ApiProperty({ type: String, nullable: true }) eventId!: string | null;
   @ApiProperty() createdAt!: string;
 }
 
 export class HistoryDto {
-  @ApiProperty() rootRecordId!: string;
+  @ApiProperty() kidc!: string;
   @ApiProperty() currentVersion!: number;
   @ApiProperty() status!: string;
   @ApiProperty({ type: [RevisionDto] }) revisions!: RevisionDto[];
@@ -136,37 +165,56 @@ export class VerifyCommuneDto {
   @ApiProperty({ type: String, nullable: true }) nameEn!: string | null;
 }
 
+/** Public QR check: only these fields — never the parents or the KIDC. */
 export class VerifyResultDto {
-  @ApiProperty() valid!: boolean;
-  @ApiPropertyOptional({ example: 'SIGNATURE_INVALID' }) reason?: string;
-  @ApiPropertyOptional() document?: string;
+  @ApiProperty({
+    enum: ['valid', 'revoked', 'superseded', 'invalid'],
+    description: 'valid; revoked = record cancelled; superseded = corrected after this copy was printed; invalid = forged or unknown code',
+  })
+  status!: 'valid' | 'revoked' | 'superseded' | 'invalid';
+  @ApiPropertyOptional({ example: 'SIGNATURE_INVALID', description: 'Only when invalid' }) reason?: string;
+  @ApiPropertyOptional({ example: '0001' }) certificateNo?: string;
+  @ApiPropertyOptional({ example: 'កែវ សុវណ្ណ' }) childNameKh?: string;
+  @ApiPropertyOptional({ example: 'KEO SOVANN' }) childNameEn?: string;
+  @ApiPropertyOptional({ example: '2026-12-07' }) issueDate?: string;
   @ApiPropertyOptional({ type: VerifyCommuneDto }) issuingCommune?: VerifyCommuneDto;
-  @ApiPropertyOptional() issueDate?: string;
 }
 
 export class AdminAreaDto {
   @ApiProperty() code!: string;
-  @ApiProperty({ enum: ['PROVINCE', 'DISTRICT', 'COMMUNE'] }) level!: string;
-  @ApiProperty() nameKh!: string;
-  @ApiProperty() nameEn!: string;
+  @ApiProperty({ enum: AREA_TYPES, description: 'Specific type: a district can be a KHAN or KRONG, a commune a SANGKAT' }) type!: string;
+  @ApiProperty({ enum: AREA_LEVELS }) level!: string;
+  @ApiProperty({ description: 'Khmer name ("" when the source list has none)' }) nameKh!: string;
+  @ApiProperty({ description: 'Latin name ("" when the source list has none)' }) nameEn!: string;
   @ApiProperty({ type: String, nullable: true }) parentCode!: string | null;
+  @ApiProperty({ type: String, nullable: true }) registrarName!: string | null;
+  @ApiProperty() registrarActing!: boolean;
+}
+
+export class AdminAreaWithPathDto extends AdminAreaDto {
+  @ApiProperty({ type: [AdminAreaDto], description: 'The area and its parents, province first' }) path!: AdminAreaDto[];
 }
 
 export class CitizenSummaryDto {
   @ApiProperty() nid!: string;
-  @ApiProperty() nameKh!: string;
-  @ApiProperty() nameLatin!: string;
+  @ApiProperty() lastNameKh!: string;
+  @ApiProperty() firstNameKh!: string;
+  @ApiProperty() lastNameEn!: string;
+  @ApiProperty() firstNameEn!: string;
+  @ApiProperty({ type: AdminCodesDto, nullable: true, description: 'Registered residence (null when not in the admin-area list)' }) residence!: AdminCodesDto | null;
 }
 
 export class ChildDto {
-  @ApiProperty() rootRecordId!: string;
-  @ApiProperty() nameKh!: string;
-  @ApiProperty() nameLatin!: string;
-  @ApiProperty() sex!: string;
-  @ApiProperty() dateOfBirth!: string;
-  @ApiProperty() lunarDateOfBirth!: string;
+  @ApiProperty() kidc!: string;
+  @ApiProperty() lastNameKh!: string;
+  @ApiProperty() firstNameKh!: string;
+  @ApiProperty() lastNameEn!: string;
+  @ApiProperty() firstNameEn!: string;
+  @ApiProperty() gender!: string;
+  @ApiProperty() dob!: string;
+  @ApiProperty({ type: String, nullable: true }) lunarDob!: string | null;
   @ApiProperty({ enum: ['MOTHER', 'FATHER'] }) relationship!: string;
-  @ApiProperty() issuedAt!: string;
+  @ApiProperty() registeredAt!: string;
   @ApiProperty() qrToken!: string;
 }
 

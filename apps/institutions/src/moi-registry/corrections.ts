@@ -1,36 +1,59 @@
-import { ALL_CORRECTION_TYPES, CorrectionType, ErrorCode, daysBetween, isIsoDate, levenshtein, normaliseKhmerName, normaliseLatinName } from '@rr/shared';
+import {
+  ALL_CORRECTION_TYPES,
+  COURT_ONLY_CORRECTION_TYPES,
+  CorrectionType,
+  ErrorCode,
+  daysBetween,
+  isIsoDate,
+  levenshtein,
+  normaliseCourtDecisionNo,
+  normaliseKhmerName,
+  normaliseLatinName,
+} from '@rr/shared';
 
 /** Keys a clerk must/may send in `changes` for each correction type. */
 export const CORRECTION_INPUT: Record<CorrectionType, string[]> = {
-  [CorrectionType.NAME_KH_SPELLING]: ['nameKh'],
-  [CorrectionType.NAME_LATIN_SPELLING]: ['nameLatin'],
-  [CorrectionType.SEX]: ['sex'],
-  [CorrectionType.DATE_OF_BIRTH]: ['dateOfBirth'],
+  [CorrectionType.NAME_KH_SPELLING]: ['lastNameKh', 'firstNameKh'],
+  [CorrectionType.NAME_LATIN_SPELLING]: ['lastNameEn', 'firstNameEn'],
+  [CorrectionType.GENDER]: ['gender'],
+  [CorrectionType.DATE_OF_BIRTH]: ['dob'],
   [CorrectionType.LUNAR_DATE_OF_BIRTH]: [],
   [CorrectionType.PLACE_OF_BIRTH]: ['placeOfBirthCode'],
-  [CorrectionType.REGISTRATION_ADDRESS]: ['provinceCode', 'districtCode', 'communeCode'],
-  [CorrectionType.PARENT_DETAILS]: ['motherNid', 'fatherNid'],
+  [CorrectionType.REGISTRATION_ADDRESS]: ['provinceCode', 'districtCode', 'communeCode', 'residenceVillageCode'],
+  [CorrectionType.PARENT_DETAILS]: ['motherIdNumber', 'fatherIdNumber'],
   [CorrectionType.DUPLICATE_REGISTRATION]: ['duplicateOf'],
+  [CorrectionType.NAME_CHANGE]: ['lastNameKh', 'firstNameKh', 'lastNameEn', 'firstNameEn'],
 };
 
 /** Limits that keep a correction "clerical". Larger changes are substantive → court. */
 export const MAX_LATIN_NAME_EDITS = (len: number): number => Math.max(2, Math.ceil(len * 0.2));
 export const MAX_KHMER_NAME_EDITS = 2;
 export const MAX_DOB_SHIFT_DAYS = 31;
-/** A one-digit typo in a parent NID. TODO(policy): real process should verify the parent identity documents. */
+/** A one-digit typo in a parent ID number. TODO(policy): real process should verify the parent identity documents. */
 export const MAX_NID_DIGIT_EDITS = 1;
 
 export interface CurrentForCorrection {
-  nameKh: string;
-  nameLatin: string;
-  dateOfBirth: string;
-  motherNid: string;
-  fatherNid: string | null;
+  lastNameKh: string;
+  firstNameKh: string;
+  lastNameEn: string;
+  firstNameEn: string;
+  dob: string;
+  motherIdNumber: string | null;
+  fatherIdNumber: string | null;
 }
 
+/**
+ * `byCourt`: the change goes beyond what a commune may correct on its own and is applied on a court decision
+ * (its number was entered). Without a number, the same change is refused with COURT_ORDER_REQUIRED.
+ */
 export type CorrectionAssessment =
-  | { ok: true; type: CorrectionType; changes: Record<string, string | null> }
+  | { ok: true; type: CorrectionType; changes: Record<string, string | null>; byCourt: boolean }
   | { ok: false; error: string; message: string };
+
+export interface CorrectionOptions {
+  /** The number of the court decision that orders this change (see normaliseCourtDecisionNo). */
+  courtDecisionNo?: string | null;
+}
 
 const court = (message: string): CorrectionAssessment => ({ ok: false, error: ErrorCode.COURT_ORDER_REQUIRED, message });
 const invalid = (message: string): CorrectionAssessment => ({ ok: false, error: ErrorCode.VALIDATION_FAILED, message });
@@ -39,10 +62,30 @@ const invalid = (message: string): CorrectionAssessment => ({ ok: false, error: 
  * Decide whether a requested correction is an administrative (commune-level) one.
  * Pure; the service then re-runs the full validation on the corrected record.
  */
-export function assessCorrection(type: string, current: CurrentForCorrection, rawChanges: Record<string, unknown>): CorrectionAssessment {
-  if (!(ALL_CORRECTION_TYPES as string[]).includes(type)) {
-    return court(`"${type}" is not one of the 9 administrative correction types — this change requires a court order`);
+export function assessCorrection(
+  type: string,
+  current: CurrentForCorrection,
+  rawChanges: Record<string, unknown>,
+  opts: CorrectionOptions = {},
+): CorrectionAssessment {
+  const decision = normaliseCourtDecisionNo(opts.courtDecisionNo);
+  let byCourt = false;
+  /** Beyond a commune's limits: refused, unless a court decision number was entered (then the court's change applies). */
+  const beyond = (message: string): CorrectionAssessment | null => {
+    if (!decision) return court(`${message}. Enter the court decision number to apply a change the court ordered`);
+    byCourt = true;
+    return null;
+  };
+  const isCourtOnly = (COURT_ONLY_CORRECTION_TYPES as string[]).includes(type);
+  if (!(ALL_CORRECTION_TYPES as string[]).includes(type) && !isCourtOnly) {
+    return decision
+      ? invalid(`Unknown correction type "${type}": use ${CorrectionType.NAME_CHANGE} or one of the 9 types for the fields the court changed`)
+      : court(`"${type}" is not one of the 9 administrative correction types — this change requires a court order`);
   }
+  if (isCourtOnly && !decision) {
+    return court(`${type} is ordered by a court — enter the court decision number`);
+  }
+  if (isCourtOnly) byCourt = true;
   const t = type as CorrectionType;
   const allowed = CORRECTION_INPUT[t];
   const extra = Object.keys(rawChanges).filter((k) => !allowed.includes(k));
@@ -56,71 +99,90 @@ export function assessCorrection(type: string, current: CurrentForCorrection, ra
 
   switch (t) {
     case CorrectionType.NAME_LATIN_SPELLING: {
-      const next = need('nameLatin');
-      if (!next) return invalid('changes.nameLatin is required');
-      const a = normaliseLatinName(current.nameLatin);
-      const b = normaliseLatinName(next);
+      if (!need('lastNameEn') && !need('firstNameEn')) return invalid('changes.lastNameEn or changes.firstNameEn is required');
+      const next = { last: normaliseLatinName(need('lastNameEn') ?? current.lastNameEn), first: normaliseLatinName(need('firstNameEn') ?? current.firstNameEn) };
+      const a = normaliseLatinName(`${current.lastNameEn} ${current.firstNameEn}`);
+      const b = `${next.last} ${next.first}`;
       if (a === b) return invalid('New Latin name is identical to the current one');
       const sameParts = a.split(' ').length === b.split(' ').length;
       const dist = levenshtein(a, b);
       if (!sameParts || dist > MAX_LATIN_NAME_EDITS(a.length)) {
-        return court(`Changing "${a}" to "${b}" (${dist} edits) is a change of name, not a spelling correction — requires a court order`);
+        const r = beyond(`Changing "${a}" to "${b}" (${dist} edits) is a change of name, not a spelling correction — requires a court order`);
+        if (r) return r;
       }
-      changes.nameLatin = b;
+      if ('lastNameEn' in changes) changes.lastNameEn = next.last;
+      if ('firstNameEn' in changes) changes.firstNameEn = next.first;
       break;
     }
     case CorrectionType.NAME_KH_SPELLING: {
-      const next = need('nameKh');
-      if (!next) return invalid('changes.nameKh is required');
-      const a = normaliseKhmerName(current.nameKh);
-      const b = normaliseKhmerName(next);
+      if (!need('lastNameKh') && !need('firstNameKh')) return invalid('changes.lastNameKh or changes.firstNameKh is required');
+      const next = { last: normaliseKhmerName(need('lastNameKh') ?? current.lastNameKh), first: normaliseKhmerName(need('firstNameKh') ?? current.firstNameKh) };
+      const a = normaliseKhmerName(`${current.lastNameKh} ${current.firstNameKh}`);
+      const b = `${next.last} ${next.first}`;
       if (a === b) return invalid('New Khmer name is identical to the current one');
       if (levenshtein(a, b) > MAX_KHMER_NAME_EDITS) {
-        return court(`Changing "${a}" to "${b}" is a change of name, not a spelling correction — requires a court order`);
+        const r = beyond(`Changing "${a}" to "${b}" is a change of name, not a spelling correction — requires a court order`);
+        if (r) return r;
       }
-      changes.nameKh = b;
+      if ('lastNameKh' in changes) changes.lastNameKh = next.last;
+      if ('firstNameKh' in changes) changes.firstNameKh = next.first;
       break;
     }
-    case CorrectionType.SEX:
-      if (need('sex') !== 'M' && need('sex') !== 'F') return invalid('changes.sex must be M or F');
+    case CorrectionType.GENDER:
+      if (need('gender') !== 'M' && need('gender') !== 'F') return invalid('changes.gender must be M or F');
       break;
     case CorrectionType.DATE_OF_BIRTH: {
-      const next = need('dateOfBirth');
-      if (!next || !isIsoDate(next)) return invalid('changes.dateOfBirth must be YYYY-MM-DD');
-      if (Math.abs(daysBetween(current.dateOfBirth, next)) > MAX_DOB_SHIFT_DAYS) {
-        return court(`Moving the date of birth by more than ${MAX_DOB_SHIFT_DAYS} days requires a court order`);
+      const next = need('dob');
+      if (!next || !isIsoDate(next)) return invalid('changes.dob must be YYYY-MM-DD');
+      if (Math.abs(daysBetween(current.dob, next)) > MAX_DOB_SHIFT_DAYS) {
+        const r = beyond(`Moving the date of birth by more than ${MAX_DOB_SHIFT_DAYS} days requires a court order`);
+        if (r) return r;
       }
       break;
     }
     case CorrectionType.LUNAR_DATE_OF_BIRTH:
       break; // recomputed from the Gregorian date
     case CorrectionType.PLACE_OF_BIRTH:
-      if (!need('placeOfBirthCode')) return invalid('changes.placeOfBirthCode is required');
+      if (!need('placeOfBirthCode')) return invalid('changes.placeOfBirthCode (village code) is required');
       break;
     case CorrectionType.REGISTRATION_ADDRESS:
-      if (!need('provinceCode') || !need('districtCode') || !need('communeCode')) {
-        return invalid('provinceCode, districtCode and communeCode are all required');
+      if (!need('provinceCode') || !need('districtCode') || !need('communeCode') || !need('residenceVillageCode')) {
+        return invalid('provinceCode, districtCode, communeCode and residenceVillageCode are all required');
       }
       break;
     case CorrectionType.PARENT_DETAILS: {
-      if (!('motherNid' in changes) && !('fatherNid' in changes)) return invalid('changes.motherNid or changes.fatherNid is required');
+      if (!('motherIdNumber' in changes) && !('fatherIdNumber' in changes)) return invalid('changes.motherIdNumber or changes.fatherIdNumber is required');
       for (const [key, old] of [
-        ['motherNid', current.motherNid],
-        ['fatherNid', current.fatherNid],
+        ['motherIdNumber', current.motherIdNumber],
+        ['fatherIdNumber', current.fatherIdNumber],
       ] as const) {
         if (!(key in changes)) continue;
         const next = changes[key];
         if (!next) return invalid(`${key} cannot be removed administratively`);
         // Adding a missing father is an acknowledgement; replacing a parent is not clerical.
         if (old && levenshtein(old, next) > MAX_NID_DIGIT_EDITS) {
-          return court(`Replacing the ${key === 'motherNid' ? 'mother' : 'father'} (not a typo in the NID) requires a court order`);
+          const r = beyond(`Replacing the ${key === 'motherIdNumber' ? 'mother' : 'father'} (not a typo in the ID number) requires a court order`);
+          if (r) return r;
         }
       }
       break;
     }
     case CorrectionType.DUPLICATE_REGISTRATION:
-      if (!need('duplicateOf')) return invalid('changes.duplicateOf (surviving rootRecordId) is required');
+      if (!need('duplicateOf')) return invalid('changes.duplicateOf (surviving KIDC) is required');
       break;
+    case CorrectionType.NAME_CHANGE: {
+      // Ordered by a court: Khmer and Latin names together (the record is validated again afterwards, incl. romanisation).
+      const next = {
+        lastNameKh: normaliseKhmerName(need('lastNameKh') ?? current.lastNameKh),
+        firstNameKh: normaliseKhmerName(need('firstNameKh') ?? current.firstNameKh),
+        lastNameEn: normaliseLatinName(need('lastNameEn') ?? current.lastNameEn),
+        firstNameEn: normaliseLatinName(need('firstNameEn') ?? current.firstNameEn),
+      };
+      const now = [current.lastNameKh, current.firstNameKh, current.lastNameEn, current.firstNameEn].map((s, i) => (i < 2 ? normaliseKhmerName(s) : normaliseLatinName(s)));
+      if (JSON.stringify(Object.values(next)) === JSON.stringify(now)) return invalid('The new name is identical to the current one');
+      for (const k of Object.keys(next) as (keyof typeof next)[]) if (k in changes) changes[k] = next[k];
+      break;
+    }
   }
-  return { ok: true, type: t, changes };
+  return { ok: true, type: t, changes, byCourt };
 }

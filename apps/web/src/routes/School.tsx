@@ -6,23 +6,29 @@ import { useSearchParams } from 'react-router';
 import { toast } from 'sonner';
 import { call, inst, type I } from '../api/client';
 import { explain, toastError } from '../lib/errors';
+import { fullNameEn, fullNameKh, useFieldLabel } from '../lib/fields';
 import { extractRootRecordId } from '../lib/format';
 import { usePrefs } from '../lib/prefs';
 import { useLiveInterval } from '../realtime/ExchangeProvider';
 import { Shell } from '../ui/Shell';
 import { KhDate, QrInput } from '../ui/widgets';
-import { Badge, Button, Card, Chip, Empty, Field, Input, Notice, ReadOnlyValue, Select, Spinner, StatusBadge, cx } from '../ui/ui';
+import { Badge, Button, Card, Chip, Empty, Field, Input, Notice, ReadOnlyValue, Select, SourceBadge, Spinner, StatusBadge, cx } from '../ui/ui';
 
-const SCHOOL_FIELDS = ['nameKh', 'nameLatin', 'dateOfBirth', 'sex', 'parents'];
+/** What a school asks for: the child's identity and the parents' names (never their ID numbers). */
+const SCHOOL_FIELDS = ['lastNameKh', 'firstNameKh', 'lastNameEn', 'firstNameEn', 'dob', 'gender', 'father', 'mother'];
+
+type PartialParent = { lastNameKh?: string; firstNameKh?: string; lastNameEn?: string; firstNameEn?: string } | null | undefined;
+const parentName = (p: PartialParent) => (p && (p.lastNameKh || p.firstNameKh) ? `${fullNameKh(p)} (${fullNameEn(p)})` : '—');
 
 function AccessPanel({ ar, onDone }: { ar: I['AccessRequestDto']; onDone: () => void }) {
   const { t } = useTranslation();
+  const label = useFieldLabel();
   const [grade, setGrade] = useState(1);
   const [className, setClassName] = useState('A');
   const enroll = useMutation({
     mutationFn: () => call(inst.POST('/moeys/enrollments', { body: { accessRequestId: ar.id, grade, className: `${grade}${className}` } })),
     onSuccess: (r) => {
-      toast.success(t('school.enrolled', { name: r.student.nameKh }));
+      toast.success(t('school.enrolled', { name: fullNameKh(r.student) }));
       onDone();
     },
     onError: (e) => toastError(e),
@@ -37,7 +43,7 @@ function AccessPanel({ ar, onDone }: { ar: I['AccessRequestDto']; onDone: () => 
           <div className="mb-1 font-semibold text-slate-600">{t('school.fieldsRequested')}</div>
           <div className="flex flex-wrap gap-1">
             {SCHOOL_FIELDS.map((f) => (
-              <Chip key={f}>{t(`fields.${f}`)}</Chip>
+              <Chip key={f}>{label(f)}</Chip>
             ))}
           </div>
         </div>
@@ -48,23 +54,31 @@ function AccessPanel({ ar, onDone }: { ar: I['AccessRequestDto']; onDone: () => 
     const p = ar.preview;
     return (
       <div className="space-y-3">
-        <Notice tone="success" title={t('school.filled')}>
+        <Notice
+          tone="success"
+          title={
+            <span className="flex flex-wrap items-center gap-2">
+              {t('school.filled')}
+              <SourceBadge source="MOI" what={t('school.filled')} service="MOI/CIVIL_REGISTRY/getRecord" at={ar.updatedAt} />
+              <SourceBadge source="CamDigiKey" what="consent" service="CAMDIGIKEY/CONSENT/getConsentToken" at={ar.updatedAt} />
+            </span>
+          }
+        >
           <div className="flex flex-wrap gap-1">
             {ar.fieldsReceived.map((f) => (
               <Chip key={f} tone="green">
-                {t(`fields.${f}`)}
+                {label(f)}
               </Chip>
             ))}
           </div>
         </Notice>
         <div className="grid gap-2 sm:grid-cols-2">
-          <ReadOnlyValue label={t('fields.nameKh')} value={p.nameKh} />
-          <ReadOnlyValue label={t('fields.nameLatin')} value={p.nameLatin} />
-          <ReadOnlyValue label={t('fields.dateOfBirth')} value={<KhDate date={p.dateOfBirth} />} />
-          <ReadOnlyValue label={t('fields.sex')} value={p.sex ? t(`common.sex_${p.sex}`) : '—'} />
-          <div className="sm:col-span-2">
-            <ReadOnlyValue label={t('fields.parents')} value={p.parents?.map((x) => `${x.nameKh} (${x.nameLatin})`).join(' · ') ?? '—'} />
-          </div>
+          <ReadOnlyValue label={t('fields.nameKh')} value={fullNameKh(p)} />
+          <ReadOnlyValue label={t('fields.nameEn')} value={fullNameEn(p)} />
+          <ReadOnlyValue label={t('fields.dob')} value={<KhDate date={p.dob} />} />
+          <ReadOnlyValue label={t('fields.gender')} value={p.gender ? t(`common.sex_${p.gender}`) : '—'} />
+          <ReadOnlyValue label={t('fields.father')} value={parentName(p.father)} />
+          <ReadOnlyValue label={t('fields.mother')} value={parentName(p.mother)} />
         </div>
         <div className="grid grid-cols-2 gap-3">
           <Field label={t('school.grade')}>
@@ -96,6 +110,7 @@ function AccessPanel({ ar, onDone }: { ar: I['AccessRequestDto']; onDone: () => 
 
 function StudentRow({ s }: { s: I['StudentDto'] }) {
   const { t } = useTranslation();
+  const label = useFieldLabel();
   const { time } = usePrefs();
   const [open, setOpen] = useState(false);
   const recent = s.changes.some((c) => c.createdAt && Date.now() - Date.parse(c.createdAt) < 120_000);
@@ -104,10 +119,10 @@ function StudentRow({ s }: { s: I['StudentDto'] }) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <div className="font-semibold">
-            {s.nameKh} <span className="text-slate-500">· {s.nameLatin}</span>
+            {fullNameKh(s)} <span className="text-slate-500">· {fullNameEn(s)}</span>
           </div>
           <div className="text-xs text-slate-500">
-            <KhDate date={s.dateOfBirth} /> · {t(`common.sex_${s.sex}`)} · {t('school.grade')} {s.grade ?? '—'} {s.className && `· ${s.className}`}
+            <KhDate date={s.dob} /> · {t(`common.sex_${s.gender}`)} · {t('school.grade')} {s.grade ?? '—'} {s.className && `· ${s.className}`}
           </div>
         </div>
         {s.changes.length > 0 && (
@@ -122,7 +137,7 @@ function StudentRow({ s }: { s: I['StudentDto'] }) {
         <ul className="mt-2 space-y-1 rounded-lg bg-accent-soft p-2 text-sm">
           {s.changes.map((c) => (
             <li key={`${c.sourceEventId}-${c.field}`}>
-              <b>{t(`fields.${c.field}`)}</b>: <span className="text-red-700 line-through">{String(c.oldValue)}</span> →{' '}
+              <b>{label(c.field)}</b>: <span className="text-red-700 line-through">{String(c.oldValue)}</span> →{' '}
               <span className="font-semibold text-emerald-700">{String(c.newValue)}</span>{' '}
               <span className="text-xs text-slate-500">
                 ({t(`corrections.${c.correctionType}`)} · {time(c.createdAt)})
@@ -176,7 +191,7 @@ export default function School() {
               <p className="text-sm text-slate-600">{t('school.scanOrPaste')}</p>
               <QrInput
                 buttonLabel={t('school.request')}
-                placeholder="KH-120101-2020-000001"
+                placeholder="1760895687"
                 loading={request.isPending}
                 onCode={(raw) => {
                   const id = extractRootRecordId(raw);

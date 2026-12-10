@@ -3,9 +3,15 @@ import {
   ageInYears,
   canonicalRequest,
   generateEd25519KeyPair,
+  formatKhmerLongDate,
+  khmerDigits,
   levenshtein,
   parseClientId,
+  registrarTitle,
+  describePick,
+  intersectPaths,
   pickFields,
+  pickPaths,
   signEd25519,
   signJwt,
   verifyEd25519,
@@ -57,9 +63,46 @@ describe('helpers', () => {
     expect(addYears('2024-02-29', -1)).toBe('2023-02-28');
   });
 
+  it('formats a certificate date of birth in Khmer (weekday, day, solar month, year; Khmer numerals)', () => {
+    expect(formatKhmerLongDate('2020-10-23')).toBe('ថ្ងៃសុក្រ ទី២៣ ខែតុលា ឆ្នាំ២០២០');
+    expect(formatKhmerLongDate('2026-01-04')).toBe('ថ្ងៃអាទិត្យ ទី៤ ខែមករា ឆ្នាំ២០២៦');
+    expect(formatKhmerLongDate('2024-02-29')).toBe('ថ្ងៃព្រហស្បតិ៍ ទី២៩ ខែកុម្ភៈ ឆ្នាំ២០២៤');
+    expect(khmerDigits('01/2026')).toBe('០១/២០២៦');
+    expect(() => formatKhmerLongDate('23/10/2020')).toThrow();
+  });
+
+  it('registrar title follows the type of the issuing commune', () => {
+    expect(registrarTitle('COMMUNE')).toEqual({ kh: 'មេឃុំ', en: 'Commune/Sangkat chief' });
+    expect(registrarTitle('SANGKAT')).toEqual({ kh: 'ចៅសង្កាត់', en: 'Commune/Sangkat chief' });
+    expect(registrarTitle('COMMUNE', true).kh).toBe('មេឃុំស្តីទី');
+    expect(registrarTitle('SANGKAT', true)).toEqual({ kh: 'ចៅសង្កាត់ស្តីទី', en: 'Commune/Sangkat chief (acting)' });
+    expect(() => registrarTitle('VILLAGE')).toThrow();
+  });
+
   it('levenshtein works on Latin and Khmer', () => {
     expect(levenshtein('TEP CHANMONEY', 'TEP CHANMONY')).toBe(1);
     expect(levenshtein('សុខ', 'សុខា')).toBe(1);
+  });
+
+  it('pickPaths keeps whole fields or single keys of a parent', () => {
+    const rec = { kidc: '1', dob: 'd', father: { lastNameKh: 'ក', idNumber: '9' }, mother: null };
+    expect(pickPaths(rec, ['kidc', 'father.lastNameKh', 'mother.lastNameKh'])).toEqual({ kidc: '1', father: { lastNameKh: 'ក' }, mother: null });
+    expect(pickPaths(rec, ['father'])).toEqual({ father: { lastNameKh: 'ក', idNumber: '9' } });
+    expect(pickPaths(rec, ['nope', 'nope.x'])).toEqual({});
+  });
+
+  it('intersectPaths is a tree intersection', () => {
+    expect(intersectPaths(['father', 'dob'], ['father.idNumber', 'kidc'])).toEqual(['father.idNumber']);
+    expect(intersectPaths(['father.lastNameKh'], ['father', 'mother'])).toEqual(['father.lastNameKh']);
+    expect(intersectPaths(['dob'], ['dob'])).toEqual(['dob']);
+  });
+
+  it('describePick lists partly released parents by key', () => {
+    const rec = { kidc: '1', dob: 'd', father: { lastNameKh: 'ក', idNumber: '9' } };
+    expect(describePick(rec, pickPaths(rec, ['kidc', 'father.lastNameKh']))).toEqual({
+      returned: ['kidc', 'father.lastNameKh'],
+      stripped: ['dob', 'father.idNumber'],
+    });
   });
 
   it('pickFields keeps only listed keys', () => {

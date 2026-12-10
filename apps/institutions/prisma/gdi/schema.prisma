@@ -10,7 +10,7 @@ datasource db {
   schemas  = ["gdi"]
 }
 
-/// Pre-filled from the root record via the gateway. Status: AWAITING_BIOMETRICS -> ...
+/// Pre-filled from the root record via the gateway. Status: AWAITING_BIOMETRICS -> ISSUED
 model IdApplication {
   id           String   @id @default(uuid())
   rootRecordId String   @map("root_record_id")
@@ -20,6 +20,13 @@ model IdApplication {
   /// [{ field, oldValue, newValue, correctionType, sourceEventId, at }]
   changeLog    Json     @default("[]") @map("change_log")
   consentId    String?  @map("consent_id")
+  /// Taken at the counter with the photo and fingerprints; printed on the card.
+  heightCm            Int?      @map("height_cm")
+  distinguishingMarks String?   @map("distinguishing_marks")
+  /// Once issued: the number the national ID register assigned, and the card as it was registered.
+  nid                 String?   @unique
+  card                Json?
+  issuedAt            DateTime? @map("issued_at")
   createdAt    DateTime @default(now()) @map("created_at")
   updatedAt    DateTime @updatedAt @map("updated_at")
 

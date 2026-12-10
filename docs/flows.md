@@ -1,0 +1,268 @@
+# Root Record — system flows
+
+Root Record registers a child's birth once at the commune. Schools, the ID office and the passport office then read
+that birth record through CamDX, with the family's consent, instead of asking for paper copies. These diagrams show
+how the prototype works. See the [README](../README.md) for the data model and API details.
+
+1. [System overview](#1-system-overview)
+2. [Birth registration](#2-birth-registration)
+   - [Family book after birth (future plan)](#family-book-after-birth-future-plan)
+3. [Reusing the record (school, ID office, passport)](#3-reusing-the-record-school-id-office-passport)
+4. [Corrections](#4-corrections)
+5. [CamDigiKey KYC](#5-camdigikey-kyc)
+
+## 1. System overview
+
+Institutions only talk to each other through the CamDX gateway. Each one has its own database schema, and a direct
+call that skips the gateway is refused.
+
+```mermaid
+flowchart LR
+  subgraph Web["Web demo :5173"]
+    P[Presenter]
+    EX[CamDX exchange view]
+  end
+
+  subgraph GW["CamDX gateway :4000"]
+    direction TB
+    A1[Who is calling?<br/>member key] --> A2[Allowed?<br/>access rules]
+    A2 --> A3[Consent token valid?]
+    A3 --> A4[Forward to provider<br/>signed request]
+    A4 --> A5[Age rule]
+    A5 --> A6[Remove fields not allowed<br/>access rules ∩ consent]
+    A6 --> A7[Sign response + audit log]
+    EV[Events outbox<br/>push to record holders]
+  end
+
+  subgraph INST["Institutions :4100 (one schema each)"]
+    MOH[MoH hospital]
+    MOI[MoI commune registry<br/>owns the birth record]
+    CDK[CamDigiKey<br/>consent + KYC]
+    MOEYS[MoEYS school]
+    GDI[GDI ID office]
+    PASS[Passport office]
+    POL[Commune police<br/>family books<br/>future plan: FEATURE_FAMILY_BOOK]
+  end
+
+  MOH <--> GW
+  MOEYS <--> GW
+  GDI <--> GW
+  PASS <--> GW
+  POL <--> GW
+  CDK <--> GW
+  GW <--> MOI
+  MOEYS -. direct call refused 403 .-> MOI
+  Web --> INST
+  EX --> GW
+```
+
+## 2. Birth registration
+
+The hospital notifies the commune, the commune checks the draft, and a parent confirms in CamDigiKey. Only then does
+MoI issue the KIDC, the register entry and the signed QR.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant H as Hospital (MoH)
+  participant G as CamDX gateway
+  participant M as Commune (MoI)
+  participant C as CamDigiKey
+  participant P as Parent phone
+  participant V as Public verify
+
+  H->>G: createDraft (names Kh/Latin, gender, birth time, parent ID numbers)
+  Note over H: Birth weight and hospital name stay at MoH
+  G->>M: signed request
+  M->>M: Fill both parents from the ID register<br/>Residence from mother, lunar date computed
+  M->>M: Validate (names, gender, DOB, parent age, duplicates…)
+  M-->>H: Draft + issues
+
+  loop Clerk edits
+    M->>M: Re-validate. Errors block saving
+  end
+
+  M->>G: event registration.awaiting_parent
+  G->>C: deliver
+  C->>P: "Confirm your baby's birth registration"
+  P->>C: Confirm
+  C->>G: confirmRegistration
+  G->>M: signed request
+  M->>M: Issue KIDC + register book 01/2026, certificate 0001<br/>registrar, signed QR
+  M->>G: event record.created
+  G->>H: notification linked to the KIDC
+
+  V->>M: Scan certificate QR
+  M-->>V: valid · commune · issue date (no personal data)
+```
+
+### Family book after birth (future plan)
+
+> Prototype outside the MVP, off unless `FEATURE_FAMILY_BOOK=true`. Off, MoI does not make this call and the commune
+> police services do not exist on the gateway.
+
+With the flag on, right after the record is issued, MoI adds the child to the parents' family book at the commune police post
+(ប៉ុស្តិ៍នគរបាលរដ្ឋបាល). It sends only what the book needs. If neither parent holds a book (as head of family or
+spouse), the police post gets a task instead; the registration stands either way.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant M as Commune (MoI)
+  participant G as CamDX gateway
+  participant PO as Police post
+  participant C as CamDigiKey
+
+  M->>G: family-book-member-add<br/>record ref + version, KIDC, names, sex, DOB, parents' IDs
+  Note over M,G: No informant, no occupation, no place of birth (any other field → 400)
+  G->>PO: signed request (MoI only, per access rules)
+  alt a parent holds a family book
+    PO->>PO: Add the child as កូន<br/>evidence: certificate no., record version, CamDX request id
+    PO-->>M: ADDED (book no., line)
+  else no family book
+    PO->>PO: Task "ត្រូវបង្កើតសៀវភៅគ្រួសារ"
+    PO-->>M: PENDING_TASK
+  end
+  C->>G: family-book-get (the signed-in holder)
+  G->>PO: signed request (CamDigiKey only)
+  PO-->>C: the holder's family book
+```
+
+## 3. Reusing the record (school, ID office, passport)
+
+The institution asks for exact fields. A parent approves for a child under 15. From 15, the young person decides,
+but only once they have their own CamDigiKey account, and that needs a national ID card. Until then a parent still
+approves. The gateway releases only what the access rules allow **and** the family approved. The token is bound to the
+requester, the child, the purpose (one the access rules accept for that service) and the fields; it expires after 15
+minutes, and the family can withdraw it before that.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant I as School / GDI / Passport
+  participant G as CamDX gateway
+  participant C as CamDigiKey
+  participant A as Approver phone
+  participant M as Commune (MoI)
+
+  I->>G: createConsentRequest (purpose, exact fields, KIDC)
+  G->>C: forward (requester = calling institution)
+  C->>G: getGuardians
+  G->>M: signed request
+  M-->>C: guardians + date of birth
+
+  alt Under 15, or 15+ with no ID card (so no CamDigiKey account)
+    C->>A: Parent on the birth record approves
+  else 15+ with their own CamDigiKey account
+    C->>A: Only the young person approves
+  end
+  A->>C: Approve
+  C->>G: event consent.decided
+  G->>I: deliver
+
+  I->>G: getConsentToken (once, 15 min)
+  G->>C: forward
+  C-->>I: consent token
+
+  I->>G: getRecord/KIDC + consent token
+  G->>G: Check token (requester, child, purpose, fields, expiry),<br/>not withdrawn, access rules, age rule (GDI 15+, Passport 18+)
+  G->>M: signed request
+  M-->>G: full birth record
+  G->>G: Keep only access rules ∩ consent<br/>(down to mother.lastNameKh…)
+  G-->>I: filtered, signed record
+  Note over I: School gets parents' names only,<br/>not their ID numbers or DOB
+
+  opt The family changes its mind
+    A->>C: Withdraw
+    C->>G: event consent.revoked
+    G->>G: Record the withdrawal (before answering)
+    G->>I: deliver (only to the requester)
+    I->>G: getRecord/KIDC + the same token
+    G-->>I: 403 CONSENT_REVOKED
+  end
+```
+
+What each institution can receive:
+
+| Who | Receives |
+|---|---|
+| School | Child's names, date of birth, gender, and the parents' names only |
+| ID office (15+) | The whole record, both parents in full |
+| Passport (18+) | Names, date of birth, gender, place of birth, nationality, the parents' names and nationality |
+
+### First national ID card
+
+The teen has no ID card yet, so no CamDigiKey account: a parent approves the application. The teen comes in person;
+the ID office takes the photo and fingerprints, measures the height and notes any identifying marks. The national ID
+register (MoI) gives the new card number; nobody types the names or the date of birth again. With the new card the
+teen opens their own CamDigiKey account, and from then on only they approve requests about themself.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant D as ID office (GDI)
+  participant G as CamDX gateway
+  participant M as National ID register (MoI)
+  participant C as CamDigiKey
+  participant T as Teen's phone
+
+  Note over D: A parent approved the application
+  D->>G: registerNationalId/KIDC<br/>height, identifying marks
+  G->>M: signed request
+  M->>M: Check age 15+ and no card yet<br/>New 9-digit ID number<br/>Card filled from the birth record
+  M-->>D: card + machine-readable zone
+  M->>G: event national_id.issued
+  G->>C: deliver
+  C->>C: Add the card to the ID card table (KYC)
+  T->>C: Register: details printed on the card + selfie
+  C->>C: Check the details against the ID card table
+  C-->>T: Own account, linked to the birth record
+  Note over T: Digital ID card; from now on<br/>only the teen approves
+```
+
+## 4. Corrections
+
+The commune corrects a record once. Only institutions that already hold the record are told, and only about the fields
+they hold: the notice carries the field **names**, never the values. Each holder then pulls the new values through
+CamDX (`getRecordUpdate`), which only a holder may call and which returns only the fields it holds. A change only a
+court may order is refused until the clerk enters the court decision number.
+
+```mermaid
+flowchart TD
+  K[Clerk requests a correction] --> T{One of the 9 types?}
+  T -- No --> CN{Court decision<br/>number entered?}
+  T -- Yes --> S{Small, clerical change?<br/>e.g. ≤ 2 letters in a name,<br/>DOB within 31 days}
+  S -- No --> CN
+  CN -- No --> CO[422 COURT_ORDER_REQUIRED]
+  CN -- Yes --> V
+  S -- Yes --> V[Re-validate the whole record]
+  V --> R[Save version N+1 + history<br/>+ court decision number, if any]
+  R --> E[Notice record.corrected:<br/>version + changed field NAMES]
+  E --> F{Which institutions hold<br/>this person's record?}
+  F --> Sc[School: told the fields it holds]
+  F --> Gd[GDI: told the fields it holds]
+  F -. never received it .-> X[Passport: not told]
+  Sc --> P[getRecordUpdate via CamDX<br/>holders only, fields held only]
+  Gd --> P
+  P --> U[Update the copy + change log]
+```
+
+## 5. CamDigiKey KYC
+
+These endpoints copy the published CamDigiKey KYC API (paths, request fields, response format). The scoring and the
+ID card table are mock data.
+
+```mermaid
+sequenceDiagram
+  participant I as MoH / MoI / GDI
+  participant G as CamDX gateway
+  participant K as CamDigiKey KYC
+
+  I->>G: POST /r1/CAMBODIA/GOV/CAMDX-20201222/CAMDIGIKEY_KYC/info-v2.1<br/>idNumber, names Kh/En, gender, dob, issuedDate, expiredDate
+  G->>K: signed request
+  K->>K: Compare 8 fields with the ID card table
+  K-->>I: { error: 0, data: { score, incorrectFields } }
+  Note over I,G: A school calling this gets 403 ACCESS_DENIED
+```
+
+The same paths work for `info-face-v2.1` and `ocr-idcard-v2.1`.

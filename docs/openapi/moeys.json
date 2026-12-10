@@ -1,0 +1,872 @@
+{
+  "openapi": "3.0.0",
+  "paths": {
+    "/moeys/schools": {
+      "get": {
+        "operationId": "Moeys_schools",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SchoolDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "moeys-school"
+        ]
+      }
+    },
+    "/moeys/access-requests": {
+      "post": {
+        "operationId": "Moeys_requestAccess",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MoeysAccessRequestDtoIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessRequestDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Ask the family (CamDigiKey, via CamDX) for the fields a school needs",
+        "tags": [
+          "moeys-school"
+        ]
+      },
+      "get": {
+        "operationId": "Moeys_accessRequests",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AccessRequestDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "moeys-school"
+        ]
+      }
+    },
+    "/moeys/access-requests/{id}": {
+      "get": {
+        "operationId": "Moeys_accessRequest",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessRequestDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Status; READY includes the read-only preview received through CamDX",
+        "tags": [
+          "moeys-school"
+        ]
+      }
+    },
+    "/moeys/enrollments": {
+      "post": {
+        "operationId": "Moeys_enroll",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EnrollDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnrollResultDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Enrol from a READY access request (staff add only grade/class)",
+        "tags": [
+          "moeys-school"
+        ]
+      }
+    },
+    "/moeys/students": {
+      "get": {
+        "operationId": "Moeys_students",
+        "parameters": [
+          {
+            "name": "rootRecordId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/StudentDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "moeys-school"
+        ]
+      }
+    },
+    "/moeys/students/{id}": {
+      "get": {
+        "operationId": "Moeys_student",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudentDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "moeys-school"
+        ]
+      }
+    },
+    "/moeys/events": {
+      "post": {
+        "operationId": "Moeys_onEvent",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GatewayEventDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "[gateway only] Event delivery (consent.decided, record.corrected)",
+        "tags": [
+          "moeys-school"
+        ]
+      }
+    },
+    "/moeys/_probe/direct-moi/{rootRecordId}": {
+      "get": {
+        "operationId": "Moeys_probeDirect",
+        "parameters": [
+          {
+            "name": "rootRecordId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProbeDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "[demo] Prove isolation: direct call to MOI without the gateway (must fail)",
+        "tags": [
+          "moeys-school"
+        ]
+      }
+    },
+    "/moeys/_probe/no-consent/{rootRecordId}": {
+      "get": {
+        "operationId": "Moeys_probeNoConsent",
+        "parameters": [
+          {
+            "name": "rootRecordId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProbeDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "[demo] Prove consent enforcement: gateway call without consent (must fail)",
+        "tags": [
+          "moeys-school"
+        ]
+      }
+    }
+  },
+  "info": {
+    "title": "MoEYS school enrolment (mock)",
+    "description": "Assumed contract — to confirm with the ministry. This contract is what the Root Record prototype assumes; no public specification exists. Field names and paths may change once confirmed.",
+    "version": "0.3.0",
+    "contact": {},
+    "x-contract-status": "assumed"
+  },
+  "tags": [
+    {
+      "name": "moeys-school",
+      "description": "MoEYS school enrolment. Assumed contract — to confirm with the ministry."
+    }
+  ],
+  "servers": [],
+  "components": {
+    "securitySchemes": {
+      "bearer": {
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "type": "http"
+      },
+      "gateway-signature": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-Gateway-Signature"
+      }
+    },
+    "schemas": {
+      "AccessRequestDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "schoolId": {
+            "type": "string"
+          },
+          "rootRecordId": {
+            "type": "string"
+          },
+          "consentRequestId": {
+            "type": "string",
+            "nullable": true
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "REQUESTED",
+              "READY",
+              "REJECTED",
+              "REVOKED",
+              "FAILED",
+              "DONE"
+            ]
+          },
+          "preview": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PartialRecordDto"
+              }
+            ]
+          },
+          "fieldsReceived": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "errorCode": {
+            "type": "string",
+            "nullable": true
+          },
+          "errorMessage": {
+            "type": "string",
+            "nullable": true
+          },
+          "studentId": {
+            "type": "string",
+            "nullable": true
+          },
+          "consentId": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "schoolId",
+          "rootRecordId",
+          "consentRequestId",
+          "status",
+          "preview",
+          "fieldsReceived",
+          "errorCode",
+          "errorMessage",
+          "studentId",
+          "consentId",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "EnrollDto": {
+        "type": "object",
+        "properties": {
+          "accessRequestId": {
+            "type": "string",
+            "description": "Preferred: an access request in status READY"
+          },
+          "schoolId": {
+            "type": "string",
+            "example": "S-PP-001"
+          },
+          "rootRecordId": {
+            "type": "string",
+            "example": "1760895687",
+            "description": "KIDC (prototype, NSPI 2017–2026): 10 digits, reserved digit 1 or 9, 8 random digits, Mod 11 check digit"
+          },
+          "consentToken": {
+            "type": "string",
+            "description": "Legacy/API path: consent token collected by the school"
+          },
+          "grade": {
+            "type": "number",
+            "example": 1
+          },
+          "className": {
+            "type": "string",
+            "example": "1A"
+          }
+        }
+      },
+      "EnrollResultDto": {
+        "type": "object",
+        "properties": {
+          "student": {
+            "$ref": "#/components/schemas/StudentDto"
+          },
+          "fieldsReceived": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "gatewayRequestId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "student",
+          "fieldsReceived"
+        ]
+      },
+      "FieldChangeDto": {
+        "type": "object",
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "oldValue": {
+            "type": "object",
+            "nullable": true
+          },
+          "newValue": {
+            "type": "object",
+            "nullable": true
+          },
+          "correctionType": {
+            "type": "string"
+          },
+          "sourceEventId": {
+            "type": "string"
+          },
+          "at": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "field",
+          "oldValue",
+          "newValue",
+          "correctionType",
+          "sourceEventId"
+        ]
+      },
+      "GatewayEventDto": {
+        "type": "object",
+        "properties": {
+          "eventId": {
+            "type": "string"
+          },
+          "eventType": {
+            "type": "string",
+            "enum": [
+              "record.created",
+              "record.corrected",
+              "consent.decided",
+              "consent.revoked",
+              "registration.awaiting_parent",
+              "correction.rejected",
+              "national_id.issued"
+            ]
+          },
+          "publisher": {
+            "type": "string"
+          },
+          "subjectRootRecordId": {
+            "type": "string"
+          },
+          "occurredAt": {
+            "type": "string"
+          },
+          "data": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "eventId",
+          "eventType",
+          "publisher",
+          "subjectRootRecordId",
+          "occurredAt",
+          "data"
+        ]
+      },
+      "MoeysAccessRequestDtoIn": {
+        "type": "object",
+        "properties": {
+          "schoolId": {
+            "type": "string",
+            "example": "S-PP-001"
+          },
+          "rootRecordId": {
+            "type": "string",
+            "example": "1760895687",
+            "description": "KIDC (prototype, NSPI 2017–2026): 10 digits, reserved digit 1 or 9, 8 random digits, Mod 11 check digit"
+          }
+        },
+        "required": [
+          "schoolId",
+          "rootRecordId"
+        ]
+      },
+      "PartialParentDto": {
+        "type": "object",
+        "properties": {
+          "lastNameKh": {
+            "type": "string"
+          },
+          "firstNameKh": {
+            "type": "string"
+          },
+          "lastNameEn": {
+            "type": "string"
+          },
+          "firstNameEn": {
+            "type": "string"
+          },
+          "nationality": {
+            "type": "string"
+          },
+          "dob": {
+            "type": "string"
+          },
+          "placeOfBirth": {
+            "$ref": "#/components/schemas/PlaceDto"
+          },
+          "idNumber": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "PartialRecordDto": {
+        "type": "object",
+        "properties": {
+          "kidc": {
+            "type": "string",
+            "description": "KIDC (prototype)"
+          },
+          "lastNameKh": {
+            "type": "string"
+          },
+          "firstNameKh": {
+            "type": "string"
+          },
+          "lastNameEn": {
+            "type": "string"
+          },
+          "firstNameEn": {
+            "type": "string"
+          },
+          "gender": {
+            "type": "string",
+            "enum": [
+              "M",
+              "F"
+            ]
+          },
+          "dob": {
+            "type": "string",
+            "example": "2020-10-11"
+          },
+          "lunarDob": {
+            "type": "string",
+            "nullable": true
+          },
+          "nationality": {
+            "type": "string"
+          },
+          "placeOfBirth": {
+            "$ref": "#/components/schemas/PlaceDto"
+          },
+          "father": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PartialParentDto"
+              }
+            ]
+          },
+          "mother": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PartialParentDto"
+              }
+            ]
+          },
+          "residenceAtBirth": {
+            "$ref": "#/components/schemas/ResidenceDto"
+          },
+          "registerBookNo": {
+            "type": "string"
+          },
+          "certificateNo": {
+            "type": "string"
+          },
+          "registeredAt": {
+            "type": "string"
+          },
+          "issuedAtPlace": {
+            "type": "string"
+          },
+          "registrarName": {
+            "type": "string"
+          }
+        }
+      },
+      "PlaceDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "nullable": true,
+            "description": "Village code (Ministry of Planning 2023); null for a place abroad"
+          },
+          "village": {
+            "type": "string",
+            "example": "ភូមិ៣"
+          },
+          "commune": {
+            "type": "string",
+            "example": "សង្កាត់វត្តភ្នំ"
+          },
+          "district": {
+            "type": "string",
+            "example": "ខណ្ឌដូនពេញ"
+          },
+          "province": {
+            "type": "string",
+            "example": "រាជធានីភ្នំពេញ"
+          },
+          "country": {
+            "type": "string",
+            "example": "កម្ពុជា"
+          }
+        },
+        "required": [
+          "code",
+          "village",
+          "commune",
+          "district",
+          "province",
+          "country"
+        ]
+      },
+      "ProbeDto": {
+        "type": "object",
+        "properties": {
+          "attempted": {
+            "type": "string"
+          },
+          "status": {
+            "type": "number"
+          },
+          "body": {
+            "type": "object",
+            "nullable": true
+          }
+        },
+        "required": [
+          "attempted",
+          "status",
+          "body"
+        ]
+      },
+      "ResidenceDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "nullable": true,
+            "description": "Village code (Ministry of Planning 2023)"
+          },
+          "village": {
+            "type": "string",
+            "example": "ភូមិ៣"
+          },
+          "commune": {
+            "type": "string",
+            "example": "សង្កាត់ទន្លេបាសាក់"
+          },
+          "district": {
+            "type": "string",
+            "example": "ខណ្ឌចំការមន"
+          },
+          "province": {
+            "type": "string",
+            "example": "រាជធានីភ្នំពេញ"
+          }
+        },
+        "required": [
+          "code",
+          "village",
+          "commune",
+          "district",
+          "province"
+        ]
+      },
+      "SchoolDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "nameKh": {
+            "type": "string"
+          },
+          "communeCode": {
+            "type": "string"
+          },
+          "level": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "nameKh",
+          "communeCode",
+          "level"
+        ]
+      },
+      "StudentDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "schoolId": {
+            "type": "string"
+          },
+          "rootRecordId": {
+            "type": "string"
+          },
+          "lastNameKh": {
+            "type": "string"
+          },
+          "firstNameKh": {
+            "type": "string"
+          },
+          "lastNameEn": {
+            "type": "string"
+          },
+          "firstNameEn": {
+            "type": "string"
+          },
+          "dob": {
+            "type": "string"
+          },
+          "gender": {
+            "type": "string"
+          },
+          "father": {
+            "nullable": true,
+            "description": "Names only (school ACL)",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PartialParentDto"
+              }
+            ]
+          },
+          "mother": {
+            "nullable": true,
+            "description": "Names only (school ACL)",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PartialParentDto"
+              }
+            ]
+          },
+          "grade": {
+            "type": "number",
+            "nullable": true
+          },
+          "className": {
+            "type": "string",
+            "nullable": true
+          },
+          "consentId": {
+            "type": "string",
+            "nullable": true
+          },
+          "enrolledAt": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FieldChangeDto"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "schoolId",
+          "rootRecordId",
+          "lastNameKh",
+          "firstNameKh",
+          "lastNameEn",
+          "firstNameEn",
+          "dob",
+          "gender",
+          "father",
+          "mother",
+          "grade",
+          "className",
+          "consentId",
+          "enrolledAt",
+          "updatedAt",
+          "changes"
+        ]
+      }
+    }
+  }
+}

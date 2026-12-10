@@ -48,7 +48,7 @@
             "in": "query",
             "description": "Subject rootRecordId (family view)",
             "schema": {
-              "example": "KH-120101-2020-000001",
+              "example": "1760895687",
               "type": "string"
             }
           },
@@ -177,6 +177,28 @@
           }
         },
         "summary": "Drill-down: signed response headers and fields stripped by minimisation",
+        "tags": [
+          "exchange"
+        ]
+      }
+    },
+    "/exchange/chain": {
+      "get": {
+        "operationId": "Exchange_chain",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChainCheckDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Re-compute the audit hash chain (tamper evidence)",
         "tags": [
           "exchange"
         ]
@@ -1016,13 +1038,18 @@
           },
           "filterResponse": {
             "type": "boolean"
+          },
+          "holderOnly": {
+            "type": "boolean",
+            "description": "No consent token: only members that already hold the record, only the fields they hold"
           }
         },
         "required": [
           "route",
           "description",
           "returnsPersonalData",
-          "filterResponse"
+          "filterResponse",
+          "holderOnly"
         ]
       },
       "AclEntryDto": {
@@ -1043,13 +1070,21 @@
           "minSubjectAge": {
             "type": "number",
             "nullable": true
+          },
+          "purposes": {
+            "description": "Purposes a consent token must name to be used on this service",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [
           "client",
           "service",
           "allowedFields",
-          "minSubjectAge"
+          "minSubjectAge",
+          "purposes"
         ]
       },
       "SubscriptionEntryDto": {
@@ -1224,7 +1259,7 @@
           "subjectMasked": {
             "type": "string",
             "nullable": true,
-            "example": "KH-1201••-2020-••••01"
+            "example": "1••••••687"
           },
           "fieldsReturned": {
             "type": "array",
@@ -1237,6 +1272,17 @@
             "items": {
               "type": "string"
             }
+          },
+          "fieldsSent": {
+            "description": "Field names in the body the client sent (never values)",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "signed": {
+            "type": "boolean",
+            "description": "The gateway signed this message (its response, or the request it forwarded / delivered)"
           },
           "consentIdShort": {
             "type": "string",
@@ -1273,6 +1319,8 @@
           "subjectMasked",
           "fieldsReturned",
           "fieldsStripped",
+          "fieldsSent",
+          "signed",
           "consentIdShort",
           "purpose",
           "status",
@@ -1339,6 +1387,33 @@
           "X-Road-Signature"
         ]
       },
+      "ChainEntryDto": {
+        "type": "object",
+        "properties": {
+          "seq": {
+            "type": "number",
+            "description": "Position in the audit hash chain"
+          },
+          "prevHash": {
+            "type": "string",
+            "description": "Hash of the entry before (64 zeros for the first)"
+          },
+          "hash": {
+            "type": "string",
+            "description": "sha256(prevHash + this entry)"
+          },
+          "verified": {
+            "type": "boolean",
+            "description": "Re-computed now: this entry is unchanged and linked to the one before it"
+          }
+        },
+        "required": [
+          "seq",
+          "prevHash",
+          "hash",
+          "verified"
+        ]
+      },
       "RequestDetailDto": {
         "type": "object",
         "properties": {
@@ -1401,12 +1476,34 @@
               "type": "string"
             }
           },
+          "fieldsSent": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "requestHeaders": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The message as it crossed CamDX: X-Road-Client, X-Road-Service, X-Road-Request-Id, X-Consent-Token (id only), X-Gateway-Signature"
+          },
           "responseHeaders": {
             "nullable": true,
             "type": "object",
             "allOf": [
               {
                 "$ref": "#/components/schemas/SignedHeadersDto"
+              }
+            ]
+          },
+          "chain": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ChainEntryDto"
               }
             ]
           }
@@ -1427,7 +1524,40 @@
           "fieldsRequested",
           "fieldsReturned",
           "fieldsStripped",
-          "responseHeaders"
+          "fieldsSent",
+          "requestHeaders",
+          "responseHeaders",
+          "chain"
+        ]
+      },
+      "ChainCheckDto": {
+        "type": "object",
+        "properties": {
+          "entries": {
+            "type": "number"
+          },
+          "intact": {
+            "type": "boolean"
+          },
+          "brokenAtSeq": {
+            "type": "number",
+            "nullable": true
+          },
+          "headSeq": {
+            "type": "number",
+            "nullable": true
+          },
+          "headHash": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "entries",
+          "intact",
+          "brokenAtSeq",
+          "headSeq",
+          "headHash"
         ]
       },
       "PublishEventDto": {
@@ -1439,13 +1569,16 @@
               "record.created",
               "record.corrected",
               "consent.decided",
+              "consent.revoked",
               "registration.awaiting_parent",
-              "correction.rejected"
+              "correction.rejected",
+              "national_id.issued"
             ]
           },
           "subjectRootRecordId": {
             "type": "object",
-            "example": "KH-120101-2026-000001",
+            "example": "1760895687",
+            "description": "KIDC (prototype, NSPI 2017–2026): 10 digits, reserved digit 1 or 9, 8 random digits, Mod 11 check digit",
             "nullable": true
           },
           "data": {

@@ -88,7 +88,8 @@ model PendingConfirmation {
   childNameLatin String   @map("child_name_latin")
   childSex       String   @map("child_sex")
   childDob       String   @map("child_dob")
-  hospitalName   String?  @map("hospital_name")
+  /// Place of birth as on the certificate (the hospital name stays with MoH).
+  placeOfBirth   String?  @map("place_of_birth")
   /// PENDING | CONFIRMED
   status         String   @default("PENDING")
   rootRecordId   String?  @map("root_record_id")
@@ -97,5 +98,23 @@ model PendingConfirmation {
   updatedAt      DateTime @updatedAt @map("updated_at")
 
   @@map("pending_confirmation")
+  @@schema("camdigikey")
+}
+
+/// Identity data behind the CamDigiKey KYC API (mock of the verified national ID data).
+model KycIdentity {
+  idNumber     String  @id @map("id_number")
+  lastNameKh   String  @map("last_name_kh")
+  firstNameKh  String  @map("first_name_kh")
+  lastNameEn   String  @map("last_name_en")
+  firstNameEn  String  @map("first_name_en")
+  gender       String
+  dob          String
+  issuedDate   String  @map("issued_date")
+  expiredDate  String  @map("expired_date")
+  /// Set for a card issued through Root Record (national_id.issued): links a CamDigiKey registration to the birth record.
+  rootRecordId String? @unique @map("root_record_id")
+
+  @@map("kyc_identity")
   @@schema("camdigikey")
 }

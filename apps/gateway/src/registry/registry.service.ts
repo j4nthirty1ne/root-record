@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { ErrorCode, H, MEMBER_CLASS, XROAD_INSTANCE, formatClientId, parseClientId, safeEqual, sha256Hex } from '@rr/shared';
+import { ErrorCode, H, MEMBER_CLASS, MemberCode, XROAD_INSTANCE, familyBookEnabled, formatClientId, parseClientId, safeEqual, sha256Hex } from '@rr/shared';
 import { GatewayError } from '../common/gateway-error';
 import { PrismaService } from '../prisma.service';
 
@@ -35,7 +35,13 @@ export class RegistryService {
     return { member: parsed.member, subsystem: parsed.subsystem, clientId: formatClientId(parsed.member, parsed.subsystem) };
   }
 
-  findService(member: string, subsystem: string, code: string, method: string) {
+  /** A member whose services a feature flag switches off (prototype outside the MVP): its services do not exist. */
+  private switchedOff(member: string): boolean {
+    return member === MemberCode.COMMUNE_POLICE && !familyBookEnabled();
+  }
+
+  async findService(member: string, subsystem: string, code: string, method: string) {
+    if (this.switchedOff(member)) return null;
     return this.prisma.service.findFirst({
       where: { code, method: method.toUpperCase(), subsystem: { memberCode: member, code: subsystem } },
       include: { subsystem: true },
@@ -56,18 +62,24 @@ export class RegistryService {
       this.prisma.subscription.findMany({ orderBy: { id: 'asc' } }),
     ]);
     return {
-      members,
-      services: services.map((s) => ({
+      members: members.filter((m) => !this.switchedOff(m.code)),
+      services: services
+        .filter((s) => !this.switchedOff(s.subsystem.memberCode))
+        .map((s) => ({
         route: `${s.method} /r1/${XROAD_INSTANCE}/${MEMBER_CLASS}/${s.subsystem.memberCode}/${s.subsystem.code}/${s.code}`,
         description: s.description,
         returnsPersonalData: s.returnsPersonalData,
         filterResponse: s.filterResponse,
+        holderOnly: s.holderOnly,
       })),
-      acl: acl.map((a) => ({
+      acl: acl
+        .filter((a) => !this.switchedOff(a.service.subsystem.memberCode))
+        .map((a) => ({
         client: formatClientId(a.clientMember, a.clientSubsystem),
         service: `${a.service.subsystem.memberCode}/${a.service.subsystem.code}/${a.service.code}`,
         allowedFields: a.allowedFields,
         minSubjectAge: a.minSubjectAge,
+        purposes: a.purposes,
       })),
       subscriptions: subscriptions.map((s) => ({ eventType: s.eventType, member: s.memberCode, endpoint: s.endpoint })),
     };

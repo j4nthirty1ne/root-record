@@ -5,7 +5,7 @@ import base from '../../eslint.base.mjs';
  * (src/common, @rr/shared) — never another institution's module, service or Prisma client.
  * Cross-institution calls go over HTTP through the CamDX gateway.
  */
-const MODULES = ['moh', 'moi-registry', 'camdigikey', 'moeys-school', 'gdi-id', 'passport'];
+const MODULES = ['moh', 'moi-registry', 'camdigikey', 'moeys-school', 'gdi-id', 'passport', 'commune-police'];
 
 const restrict = (self) => ({
   files: [self ? `src/${self}/**/*.ts` : 'src/common/**/*.ts'],

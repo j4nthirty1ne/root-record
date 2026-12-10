@@ -28,11 +28,15 @@ model Student {
   id           String             @id @default(uuid())
   schoolId     String             @map("school_id")
   rootRecordId String             @map("root_record_id")
-  nameKh       String             @map("name_kh")
-  nameLatin    String             @map("name_latin")
-  dateOfBirth  DateTime           @map("date_of_birth") @db.Date
-  sex          String
-  parents      Json?
+  lastNameKh   String             @map("last_name_kh")
+  firstNameKh  String             @map("first_name_kh")
+  lastNameEn   String             @map("last_name_en")
+  firstNameEn  String             @map("first_name_en")
+  dob          DateTime           @db.Date
+  gender       String
+  /// Parent names only (what the school's ACL allows).
+  father       Json?
+  mother       Json?
   grade        Int?
   className    String?            @map("class_name")
   consentId    String?            @map("consent_id")

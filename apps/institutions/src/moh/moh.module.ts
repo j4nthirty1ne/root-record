@@ -2,13 +2,16 @@ import { Body, Controller, Get, HttpCode, Injectable, Logger, Module, OnModuleDe
 import { ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { OBJ } from '../common/api-docs';
 import { ErrorCode, EventType, MemberCode, ServiceCode } from '@rr/shared';
-import { IsIn, IsInt, IsISO8601, IsNotEmpty, IsOptional, IsString, Matches, Max, Min } from 'class-validator';
+import { Type } from 'class-transformer';
+import { IsIn, IsInt, IsISO8601, IsNotEmpty, IsOptional, IsString, Matches, Max, Min, ValidateNested } from 'class-validator';
+import { AdminCodesDto, ReceivingCommuneDto } from '../common/admin-codes.dto';
 import { apiError } from '../common/api-error';
 import { GatewayEventDto } from '../common/event.dto';
 import { GatewayClient } from '../common/gateway-client';
 import { GatewayRequestGuard } from '../common/gateway-request.guard';
 import { pgAdapter } from '../common/prisma-adapter';
-import { PrismaClient } from './generated/prisma/client';
+import { PrismaClient, type BirthNotification } from './generated/prisma/client';
+import { createDraftBody, parentsResidenceOf } from './notification-payload';
 
 @Injectable()
 export class MohPrisma extends PrismaClient implements OnModuleDestroy {
@@ -21,35 +24,53 @@ export class MohPrisma extends PrismaClient implements OnModuleDestroy {
 }
 
 export class CreateNotificationDto {
-  @ApiProperty({ example: 'H-PP-001' }) @IsString() @IsNotEmpty() hospitalId!: string;
+  @ApiProperty({ example: 'H-PP-001', description: 'The place of delivery (ទីកន្លែងសម្រាល) is this hospital’s village' }) @IsString() @IsNotEmpty() hospitalId!: string;
   @ApiProperty({ example: '100000001' }) @Matches(/^\d{9}$/) motherNid!: string;
   @ApiPropertyOptional({ example: '100000002' }) @IsOptional() @Matches(/^\d{9}$/) fatherNid?: string;
-  @ApiProperty({ enum: ['M', 'F'] }) @IsIn(['M', 'F']) childSex!: 'M' | 'F';
+  @ApiProperty({ enum: ['M', 'F'] }) @IsIn(['M', 'F']) childGender!: 'M' | 'F';
   @ApiProperty({ example: '2026-11-25T01:30:00.000Z' }) @IsISO8601() birthDatetime!: string;
-  @ApiProperty({ example: '120202', description: 'Commune code of the place of birth' }) @Matches(/^\d{6}$/) placeCode!: string;
+  @ApiProperty({
+    type: AdminCodesDto,
+    description:
+      'ទីលំនៅអចិន្ត្រៃយ៍របស់ឪពុកម្តាយ — the parents’ permanent residence. The notice goes to this commune/sangkat, and it becomes the child’s place of birth (MoI handbook).',
+  })
+  @ValidateNested()
+  @Type(() => AdminCodesDto)
+  parentsResidence!: AdminCodesDto;
   @ApiProperty({ example: 3200 }) @IsInt() @Min(300) @Max(7000) birthWeightGrams!: number;
-  @ApiProperty({ example: 'កែវ សុវណ្ណ' }) @IsString() @IsNotEmpty() proposedNameKh!: string;
-  @ApiProperty({ example: 'KEO SOVANN' }) @IsString() @IsNotEmpty() proposedNameLatin!: string;
+  @ApiProperty({ example: 'កែវ', description: 'Family name (Khmer)' }) @IsString() @IsNotEmpty() proposedLastNameKh!: string;
+  @ApiProperty({ example: 'សុវណ្ណ', description: 'Given name (Khmer)' }) @IsString() @IsNotEmpty() proposedFirstNameKh!: string;
+  @ApiProperty({ example: 'KEO' }) @IsString() @IsNotEmpty() proposedLastNameEn!: string;
+  @ApiProperty({ example: 'SOVANN' }) @IsString() @IsNotEmpty() proposedFirstNameEn!: string;
 }
 
 export class HospitalDto {
   @ApiProperty() id!: string;
   @ApiProperty() name!: string;
   @ApiProperty() nameKh!: string;
-  @ApiProperty() placeCode!: string;
+  @ApiProperty({ description: 'Village code of the hospital (= place of delivery of its births)' }) placeCode!: string;
+}
+
+export class PlaceOfDeliveryDto {
+  @ApiProperty({ example: 'H-PP-001' }) hospitalId!: string;
+  @ApiProperty({ example: '12020203', description: 'Village code of the hospital' }) villageCode!: string;
 }
 
 export class NotificationDto {
   @ApiProperty() id!: string;
   @ApiProperty() hospitalId!: string;
+  @ApiProperty({ description: 'Hospital name: kept by MoH only, never sent to the civil registry' }) hospitalName!: string;
   @ApiProperty() motherNid!: string;
   @ApiProperty({ type: String, nullable: true }) fatherNid!: string | null;
-  @ApiProperty() childSex!: string;
+  @ApiProperty() childGender!: string;
   @ApiProperty({ type: String, format: 'date-time' }) birthAt!: string;
-  @ApiProperty() placeCode!: string;
+  @ApiProperty({ description: 'ទីកន្លែងសម្រាល: village code of the hospital (MoH only — not the place of birth)' }) placeOfDeliveryCode!: string;
+  @ApiProperty({ type: AdminCodesDto, description: 'ទីលំនៅអចិន្ត្រៃយ៍របស់ឪពុកម្តាយ (decides the receiving commune)' }) parentsResidence!: AdminCodesDto;
   @ApiProperty() birthWeightGrams!: number;
-  @ApiProperty() proposedNameKh!: string;
-  @ApiProperty() proposedNameLatin!: string;
+  @ApiProperty() proposedLastNameKh!: string;
+  @ApiProperty() proposedFirstNameKh!: string;
+  @ApiProperty() proposedLastNameEn!: string;
+  @ApiProperty() proposedFirstNameEn!: string;
   @ApiProperty({ enum: ['RECEIVED', 'SENT_TO_MOI', 'MOI_UNREACHABLE', 'REGISTERED'] }) status!: string;
   @ApiProperty({ type: String, nullable: true }) moiRegistrationId!: string | null;
   @ApiProperty({ type: String, nullable: true }) rootRecordId!: string | null;
@@ -62,6 +83,7 @@ export class MoiDraftAnswerDto {
   @ApiProperty() registrationId!: string;
   @ApiProperty() status!: string;
   @ApiProperty({ type: 'array', items: OBJ }) issues!: Record<string, unknown>[];
+  @ApiProperty({ type: ReceivingCommuneDto, description: 'The commune/sangkat of the parents’ residence that received the notice' }) commune!: ReceivingCommuneDto;
 }
 
 export class CreateNotificationResultDto {
@@ -72,8 +94,25 @@ export class CreateNotificationResultDto {
 
 export class ParentLookupDto {
   @ApiProperty() nid!: string;
-  @ApiProperty() nameKh!: string;
-  @ApiProperty() nameLatin!: string;
+  @ApiProperty() lastNameKh!: string;
+  @ApiProperty() firstNameKh!: string;
+  @ApiProperty() lastNameEn!: string;
+  @ApiProperty() firstNameEn!: string;
+  @ApiProperty({ type: AdminCodesDto, nullable: true, description: 'Registered residence (pre-fills the parents’ residence on the notice)' })
+  residence!: AdminCodesDto | null;
+}
+
+/** The notification as MoH shows it (with the hospital name, which only MoH keeps). */
+function present(n: BirthNotification & { hospital?: unknown }, hospitalName: string) {
+  const {
+    hospital: _hospital,
+    parentsResidenceProvinceCode: _p,
+    parentsResidenceDistrictCode: _d,
+    parentsResidenceCommuneCode: _c,
+    parentsResidenceVillageCode: _v,
+    ...rest
+  } = n;
+  return { ...rest, parentsResidence: parentsResidenceOf(n), hospitalName };
 }
 
 @Injectable()
@@ -95,50 +134,48 @@ export class MohService {
         hospitalId: dto.hospitalId,
         motherNid: dto.motherNid,
         fatherNid: dto.fatherNid ?? null,
-        childSex: dto.childSex,
+        childGender: dto.childGender,
         birthAt: new Date(dto.birthDatetime),
-        placeCode: dto.placeCode,
+        // ទីកន្លែងសម្រាល = the hospital's own village; the place of birth is the parents' residence (decided by MOI).
+        placeOfDeliveryCode: hospital.placeCode,
+        parentsResidenceProvinceCode: dto.parentsResidence.provinceCode,
+        parentsResidenceDistrictCode: dto.parentsResidence.districtCode,
+        parentsResidenceCommuneCode: dto.parentsResidence.communeCode,
+        parentsResidenceVillageCode: dto.parentsResidence.villageCode,
         birthWeightGrams: dto.birthWeightGrams,
-        proposedNameKh: dto.proposedNameKh,
-        proposedNameLatin: dto.proposedNameLatin,
+        proposedLastNameKh: dto.proposedLastNameKh,
+        proposedFirstNameKh: dto.proposedFirstNameKh,
+        proposedLastNameEn: dto.proposedLastNameEn,
+        proposedFirstNameEn: dto.proposedFirstNameEn,
       },
     });
 
-    // Notify the commune through CamDX. Birth weight (clinical) is deliberately NOT sent.
+    // Notify the commune of the parents' residence through CamDX (birth weight and hospital name are not sent).
     try {
-      const res = await this.gateway.call<{ registrationId: string; issues: unknown[] }>({
+      const res = await this.gateway.call<{ registrationId: string; issues: unknown[]; commune: { code: string; nameKh: string; nameEn: string } }>({
         method: 'POST',
         member: MemberCode.MOI,
         service: ServiceCode.createDraft,
-        body: {
-          notificationId: n.id,
-          hospitalId: n.hospitalId,
-          motherNid: n.motherNid,
-          ...(n.fatherNid ? { fatherNid: n.fatherNid } : {}),
-          childSex: n.childSex,
-          birthAt: n.birthAt.toISOString(),
-          placeCode: n.placeCode,
-          proposedNameKh: n.proposedNameKh,
-          proposedNameLatin: n.proposedNameLatin,
-        },
+        body: createDraftBody(n),
       });
       const updated = await this.db.birthNotification.update({
         where: { id: n.id },
         data: { status: 'SENT_TO_MOI', moiRegistrationId: res.body.registrationId },
       });
-      return { notification: updated, moiDraft: res.body, gatewayRequestId: res.requestId };
+      return { notification: present(updated, hospital.name), moiDraft: res.body, gatewayRequestId: res.requestId };
     } catch (err) {
       this.log.warn(`MOI draft creation failed: ${String(err)}`);
       const updated = await this.db.birthNotification.update({
         where: { id: n.id },
         data: { status: 'MOI_UNREACHABLE', lastError: String(err).slice(0, 300) },
       });
-      return { notification: updated, moiDraft: null };
+      return { notification: present(updated, hospital.name), moiDraft: null };
     }
   }
 
-  list() {
-    return this.db.birthNotification.findMany({ orderBy: { createdAt: 'desc' }, take: 30 });
+  async list() {
+    const rows = await this.db.birthNotification.findMany({ orderBy: { createdAt: 'desc' }, take: 30, include: { hospital: true } });
+    return rows.map((n) => present(n, n.hospital.name));
   }
 
   /** Look up a parent in the national ID register through CamDX (names only — ACL-filtered). */
@@ -148,15 +185,16 @@ export class MohService {
   }
 
   async get(id: string) {
-    const n = await this.db.birthNotification.findUnique({ where: { id } });
+    const n = await this.db.birthNotification.findUnique({ where: { id }, include: { hospital: true } });
     if (!n) throw apiError(404, ErrorCode.NOT_FOUND, `Notification ${id} not found`);
-    return n;
+    return present(n, n.hospital.name);
   }
 
   /** record.created: link the notification to the new root record. */
   async onEvent(ev: GatewayEventDto) {
     if (ev.eventType !== EventType.RecordCreated) return { ignored: true };
     const ref = ev.data['notificationRef'];
+    // record.created carries { kidc, notificationRef }
     if (typeof ref !== 'string') return { ignored: true };
     const res = await this.db.birthNotification.updateMany({
       where: { id: ref },
@@ -186,7 +224,7 @@ export class MohController {
   }
 
   @Get('parents/:nid')
-  @ApiOperation({ summary: 'Mother/father NID lookup via CamDX (MOI lookupParent, names only)' })
+  @ApiOperation({ summary: 'Mother/father NID lookup via CamDX (MOI lookupParent: names + registered residence)' })
   @ApiOkResponse({ type: ParentLookupDto })
   lookup(@Param('nid') nid: string) {
     return this.moh.lookupParent(nid);

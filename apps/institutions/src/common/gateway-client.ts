@@ -19,6 +19,8 @@ export interface GatewayCall {
   service: string;
   /** Trailing path, e.g. the rootRecordId. */
   path?: string;
+  /** Query string parameters (e.g. `since` for getRecordUpdate). */
+  query?: Record<string, string | number>;
   body?: unknown;
   consentToken?: string;
 }
@@ -62,7 +64,8 @@ export class GatewayClient {
   async raw(c: GatewayCall): Promise<GatewayResult<unknown>> {
     const url =
       `${instConfig.gatewayUrl()}/r1/${XROAD_INSTANCE}/${MEMBER_CLASS}/${c.member}/${MEMBER_SUBSYSTEM[c.member]}/${c.service}` +
-      (c.path ? `/${encodeURIComponent(c.path)}` : '');
+      (c.path ? `/${encodeURIComponent(c.path)}` : '') +
+      (c.query ? `?${new URLSearchParams(Object.entries(c.query).map(([k, v]): [string, string] => [k, String(v)])).toString()}` : '');
     let res: Response;
     try {
       res = await fetch(url, {

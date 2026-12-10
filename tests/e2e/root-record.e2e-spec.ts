@@ -1,18 +1,28 @@
 import {
+  CAMDIGIKEY_KYC,
   H,
+  PARENT_NAME_PATHS,
   canonicalRequest,
   canonicalResponse,
   formatClientId,
+  isValidKidc,
+  nationalIdExpiry,
+  nationalIdMrz,
   requireEnv,
   signEd25519,
+  todayIct,
   verifyEd25519,
 } from '@rr/shared';
 import request from 'supertest';
-import { NID, scenarios } from '../../apps/institutions/prisma/fixtures';
+import { CITIZENS, FIRST_CARD_D, HOSPITALS, NID, VILLAGES, scenarios } from '../../apps/institutions/prisma/fixtures';
 import { waitFor } from '../../scripts/lib/http';
-import { GW, INST } from './env';
+import { GW, INST, isFuture } from './env';
 
 const S = scenarios();
+/** Calmette: the hospital is in សង្កាត់វត្តភ្នំ (Wat Phnom); family A and C live in សង្កាត់ទន្លេបាសាក់ (Tonle Basak). */
+const CALMETTE = HOSPITALS.find((h) => h.id === 'H-PP-001')!;
+const WAT_PHNOM = '120202';
+const TONLE_BASAK = '120101';
 const route = (member: string, subsystem: string, service: string, p = '') => `/r1/CAMBODIA/GOV/${member}/${subsystem}/${service}${p ? `/${p}` : ''}`;
 const RECORD = (id: string) => route('MOI', 'CIVIL_REGISTRY', 'getRecord', id);
 const as = (member: string, subsystem: string) => ({
@@ -20,11 +30,45 @@ const as = (member: string, subsystem: string) => ({
   authorization: `Bearer ${requireEnv(`MEMBER_KEY_${member}`)}`,
 });
 const MOEYS = as('MOEYS', 'SIS');
+const POLICE = (service: string, p = '') => route('COMMUNE_POLICE', 'HOUSEHOLD_REGISTRY', service, p);
+/** Family book: a prototype outside the MVP. Its tests run only in `pnpm test:future` (servers with FEATURE_FAMILY_BOOK=true). */
+const FUTURE = isFuture();
+const describeFuture = FUTURE ? describe : describe.skip;
+const describeMvp = FUTURE ? describe.skip : describe;
+
+/** Hospital notice → send to parents → a parent confirms in CamDigiKey; returns CamDigiKey's confirm answer. */
+async function registerBirth(notice: Record<string, unknown>, parentNid: string) {
+  const n = await request(INST)
+    .post('/moh/notifications')
+    .send({ ...notice, birthDatetime: new Date(Date.now() - 60_000).toISOString() })
+    .expect(201);
+  const regId = n.body.moiDraft.registrationId;
+  await request(INST).post(`/moi/registrations/${regId}/send-to-parents`).expect(200);
+  const login = await request(INST).post('/camdigikey/login').send({ nid: parentNid }).expect(200);
+  const auth = { authorization: `Bearer ${login.body.sessionToken}` };
+  await waitFor(async () => (await request(INST).get('/camdigikey/me/inbox').set(auth)).body.registrations?.some((r: { registrationId: string }) => r.registrationId === regId));
+  return (await request(INST).post(`/camdigikey/me/registrations/${regId}/confirm`).set(auth).expect(200)).body;
+}
+
+/** A baby girl for family E (parents live in Wat Phnom; their family book is FB-120202-0064 when the feature is on). */
+const BIRTH_E = {
+  hospitalId: CALMETTE.id,
+  motherNid: NID.E_MOTHER,
+  fatherNid: NID.E_FATHER,
+  childGender: 'F',
+  parentsResidence: { provinceCode: '12', districtCode: '1202', communeCode: WAT_PHNOM, villageCode: VILLAGES[WAT_PHNOM] },
+  birthWeightGrams: 3050,
+  proposedLastNameKh: 'ទេព',
+  proposedFirstNameKh: 'វិច្ឆិកា',
+  proposedLastNameEn: 'TEP',
+  proposedFirstNameEn: 'VICHHEKA',
+};
 
 const SUBSYS: Record<string, string> = { MOEYS: 'SIS', GDI: 'ID_REGISTRY', PASSPORT: 'PASSPORT_REGISTRY' };
 
 /** Institution asks (via gateway) → family member approves in CamDigiKey → institution collects the token. */
-async function consent(member: string, purpose: string, fields: string[], subject: string, approver: { nid?: string; rootRecordId?: string }) {
+/** Ask for consent as an institution, approve on the phone of `approver` (by national ID number), collect the token. */
+async function consent(member: string, purpose: string, fields: string[], subject: string, approver: { nid: string }) {
   const cr = await request(GW)
     .post(route('CAMDIGIKEY', 'CONSENT', 'createConsentRequest'))
     .set(as(member, SUBSYS[member]!))
@@ -34,18 +78,26 @@ async function consent(member: string, purpose: string, fields: string[], subjec
   const res = await request(INST).post(`/camdigikey/consent-requests/${cr.body.id}/approve`).set('authorization', `Bearer ${login.body.sessionToken}`);
   if (res.status !== 200) return { status: res.status, body: res.body };
   const tok = await request(GW).get(route('CAMDIGIKEY', 'CONSENT', 'getConsentToken', cr.body.id)).set(as(member, SUBSYS[member]!)).expect(200);
-  return { status: res.status, body: { ...res.body, consentToken: tok.body.consentToken as string } };
+  return { status: res.status, body: { ...res.body, consentToken: tok.body.consentToken as string, consentRequestId: cr.body.id as string } };
 }
+
+/** A CamDigiKey session for a citizen (by national ID number). */
+async function phone(nid: string) {
+  const login = await request(INST).post('/camdigikey/login').send({ nid }).expect(200);
+  return { authorization: `Bearer ${login.body.sessionToken}` };
+}
+
+type AuditRow = { client: string; service: string; status: string; providerMember: string | null; fieldsReturned: string[]; fieldsSent: string[] };
 
 describe('isolation', () => {
   it('school cannot call MOI records directly (no gateway signature)', async () => {
-    const res = await request(INST).get(`/moi/records/${S.C.rootRecordId}`).set(MOEYS);
+    const res = await request(INST).get(`/moi/records/${S.C.kidc}`).set(MOEYS);
     expect(res.status).toBe(403);
     expect(res.body.error).toBe('GATEWAY_SIGNATURE_REQUIRED');
   });
 
   it('forged gateway signature is rejected', async () => {
-    const path = `/moi/records/${S.C.rootRecordId}`;
+    const path = `/moi/records/${S.C.kidc}`;
     const ts = new Date().toISOString();
     const forgedKey = requireEnv('CAMDIGIKEY_PRIVATE_KEY'); // any key that is not the gateway's
     const sig = signEd25519(forgedKey, canonicalRequest({ method: 'GET', path, requestId: 'x', timestamp: ts, client: 'CAMBODIA/GOV/MOEYS/SIS', body: '' }));
@@ -57,15 +109,23 @@ describe('isolation', () => {
   });
 
   it('school is not in the ACL for getGuardians; bad member key is refused', async () => {
-    const denied = await request(GW).get(route('MOI', 'CIVIL_REGISTRY', 'getGuardians', S.C.rootRecordId)).set(MOEYS);
+    const denied = await request(GW).get(route('MOI', 'CIVIL_REGISTRY', 'getGuardians', S.C.kidc)).set(MOEYS);
     expect(denied.status).toBe(403);
     expect(denied.body.error).toBe('ACCESS_DENIED');
-    const unauth = await request(GW).get(RECORD(S.C.rootRecordId)).set({ ...MOEYS, authorization: 'Bearer nope' });
+    const unauth = await request(GW).get(RECORD(S.C.kidc)).set({ ...MOEYS, authorization: 'Bearer nope' });
     expect(unauth.status).toBe(401);
   });
 
+  it('gateway refuses a subject that is not a valid KIDC (old format, wrong check digit)', async () => {
+    for (const bad of ['KH-120101-2020-000001', S.C.kidc.slice(0, 9) + ((Number(S.C.kidc[9]) + 1) % 10)]) {
+      const res = await request(GW).get(RECORD(bad)).set(MOEYS);
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBe('INVALID_SUBJECT');
+    }
+  });
+
   it('gateway responses are signed with request id + timestamp', async () => {
-    const res = await request(GW).get(RECORD(S.C.rootRecordId)).set(MOEYS);
+    const res = await request(GW).get(RECORD(S.C.kidc)).set(MOEYS);
     const ok = verifyEd25519(
       requireEnv('GATEWAY_PUBLIC_KEY'),
       canonicalResponse({ requestId: res.headers[H.requestId], timestamp: res.headers[H.timestamp], status: res.status, body: res.text }),
@@ -77,31 +137,78 @@ describe('isolation', () => {
 
 describe('consent', () => {
   it('personal data requires a consent token', async () => {
-    const res = await request(GW).get(RECORD(S.C.rootRecordId)).set(MOEYS);
+    const res = await request(GW).get(RECORD(S.C.kidc)).set(MOEYS);
     expect(res.status).toBe(403);
     expect(res.body.error).toBe('CONSENT_REQUIRED');
   });
 
+  it('a token is bound to its purpose: one given for another purpose is refused', async () => {
+    const t = (await consent('MOEYS', 'MARKETING', ['lastNameKh'], S.C.kidc, { nid: NID.C_MOTHER })).body.consentToken;
+    const res = await request(GW).get(RECORD(S.C.kidc)).set({ ...MOEYS, [H.consent]: t });
+    expect([res.status, res.body.error]).toEqual([403, 'CONSENT_INVALID']);
+    expect(res.body.message).toContain('WRONG_PURPOSE');
+    const acl = (await request(GW).get('/registry').expect(200)).body.acl as { client: string; service: string; purposes: string[] }[];
+    expect(acl.find((a) => a.client.includes('/MOEYS/') && a.service.endsWith('/getRecord'))?.purposes).toEqual(['SCHOOL_ENROLLMENT']);
+  });
+
+  it('the family can withdraw a consent: CamDX refuses its token from then on (before it expires), and the requester is told', async () => {
+    const c = await consent('MOEYS', 'SCHOOL_ENROLLMENT', ['lastNameKh'], S.C.kidc, { nid: NID.C_MOTHER });
+    const token = c.body.consentToken;
+    await request(GW).get(RECORD(S.C.kidc)).set({ ...MOEYS, [H.consent]: token }).expect(200);
+
+    // A stranger cannot withdraw it; the other parent can (they decide for a 6-year-old too).
+    const stranger = await request(INST).post(`/camdigikey/consent-requests/${c.body.consentRequestId}/revoke`).set(await phone(NID.STRANGER));
+    expect([stranger.status, stranger.body.error]).toEqual([403, 'NOT_A_GUARDIAN']);
+    const revoked = await request(INST).post(`/camdigikey/consent-requests/${c.body.consentRequestId}/revoke`).set(await phone(NID.C_FATHER)).expect(200);
+    expect(revoked.body.status).toBe('REVOKED');
+
+    // The same, unexpired token is now refused; withdrawing twice is not possible.
+    const after = await request(GW).get(RECORD(S.C.kidc)).set({ ...MOEYS, [H.consent]: token });
+    expect([after.status, after.body.error]).toEqual([403, 'CONSENT_REVOKED']);
+    expect(c.body.expiresAt > new Date().toISOString()).toBe(true);
+    await request(INST).post(`/camdigikey/consent-requests/${c.body.consentRequestId}/revoke`).set(await phone(NID.C_MOTHER)).expect(409);
+
+    // Through the school's own flow: approved → data received → the mother withdraws → the school is told and cannot enrol.
+    const ar = (await request(INST).post('/moeys/access-requests').send({ schoolId: 'S-SR-001', rootRecordId: S.C.kidc }).expect(201)).body;
+    const mother = await phone(NID.C_MOTHER);
+    await request(INST).post(`/camdigikey/consent-requests/${ar.consentRequestId}/approve`).set(mother).expect(200);
+    expect(await waitFor(async () => (await request(INST).get(`/moeys/access-requests/${ar.id}`)).body.status === 'READY')).toBe(true);
+    const inbox = (await request(INST).get('/camdigikey/me/inbox').set(mother).expect(200)).body;
+    expect(inbox.recentDecisions.find((r: { id: string }) => r.id === ar.consentRequestId)).toMatchObject({ status: 'APPROVED', canRevoke: true });
+    await request(INST).post(`/camdigikey/consent-requests/${ar.consentRequestId}/revoke`).set(mother).expect(200);
+    const told = await waitFor(async () => {
+      const x = (await request(INST).get(`/moeys/access-requests/${ar.id}`)).body;
+      return x.status === 'REVOKED' ? x : null;
+    });
+    expect(told).toMatchObject({ status: 'REVOKED', errorCode: 'CONSENT_REVOKED', preview: null });
+    const enrol = await request(INST).post('/moeys/enrollments').send({ accessRequestId: ar.id, grade: 1, className: '1A' });
+    expect([enrol.status, enrol.body.error]).toEqual([409, 'ACCESS_NOT_READY']);
+  });
+
   it('non-parent cannot approve for a child under 15', async () => {
-    const res = await consent('MOEYS', 'SCHOOL_ENROLLMENT', ['nameKh'], S.C.rootRecordId, { nid: NID.STRANGER });
+    const res = await consent('MOEYS', 'SCHOOL_ENROLLMENT', ['lastNameKh'], S.C.kidc, { nid: NID.STRANGER });
     expect(res.status).toBe(403);
     expect(res.body.error).toBe('NOT_A_GUARDIAN');
   });
 
-  it('a parent cannot approve for a 15+ teen; the teen can', async () => {
-    const parent = await consent('GDI', 'NATIONAL_ID_APPLICATION', ['nameKh'], S.D.rootRecordId, { nid: NID.D_MOTHER });
-    expect(parent.status).toBe(403);
-    expect(parent.body.error).toBe('SUBJECT_MUST_APPROVE');
-    const teen = await consent('GDI', 'NATIONAL_ID_APPLICATION', ['nameKh'], S.D.rootRecordId, { rootRecordId: S.D.rootRecordId });
-    expect(teen.status).toBe(200);
-    expect(teen.body.approverRole).toBe('SUBJECT');
+  it('a 15+ teen without an ID card has no CamDigiKey account: a parent on the birth record approves', async () => {
+    // Accounts are opened with a national ID card; there is no login by birth record number.
+    const byKidc = await request(INST).post('/camdigikey/login').send({ rootRecordId: S.D.kidc });
+    expect(byKidc.status).toBe(400);
+    const stranger = await consent('GDI', 'NATIONAL_ID_APPLICATION', ['lastNameKh'], S.D.kidc, { nid: NID.STRANGER });
+    expect(stranger.status).toBe(403);
+    expect(stranger.body.error).toBe('NOT_A_GUARDIAN');
+    expect(stranger.body.message).toContain('no CamDigiKey account yet');
+    const parent = await consent('GDI', 'NATIONAL_ID_APPLICATION', ['lastNameKh'], S.D.kidc, { nid: NID.D_MOTHER });
+    expect(parent.status).toBe(200);
+    expect(parent.body.approverRole).toBe('GUARDIAN');
   });
 
   it('the approving phone never receives the token; the requester collects it once', async () => {
     const cr = await request(GW)
       .post(route('CAMDIGIKEY', 'CONSENT', 'createConsentRequest'))
       .set(MOEYS)
-      .send({ purpose: 'SCHOOL_ENROLLMENT', fields: ['nameKh'], subjectRootRecordId: S.C.rootRecordId })
+      .send({ purpose: 'SCHOOL_ENROLLMENT', fields: ['lastNameKh'], subjectRootRecordId: S.C.kidc })
       .expect(201);
     const login = await request(INST).post('/camdigikey/login').send({ nid: NID.C_MOTHER }).expect(200);
     const ok = await request(INST).post(`/camdigikey/consent-requests/${cr.body.id}/approve`).set('authorization', `Bearer ${login.body.sessionToken}`).expect(200);
@@ -113,76 +220,135 @@ describe('consent', () => {
   });
 
   it('a token for one requester/subject cannot be reused by another', async () => {
-    const t = (await consent('MOEYS', 'SCHOOL_ENROLLMENT', ['nameKh'], S.C.rootRecordId, { nid: NID.C_FATHER })).body.consentToken;
-    const otherSubject = await request(GW).get(RECORD(S.E.rootRecordId)).set({ ...MOEYS, [H.consent]: t });
+    const t = (await consent('MOEYS', 'SCHOOL_ENROLLMENT', ['lastNameKh'], S.C.kidc, { nid: NID.C_FATHER })).body.consentToken;
+    const otherSubject = await request(GW).get(RECORD(S.E.kidc)).set({ ...MOEYS, [H.consent]: t });
     expect(otherSubject.body.message).toContain('WRONG_SUBJECT');
-    const otherRequester = await request(GW).get(RECORD(S.C.rootRecordId)).set({ ...as('GDI', 'ID_REGISTRY'), [H.consent]: t });
+    const otherRequester = await request(GW).get(RECORD(S.C.kidc)).set({ ...as('GDI', 'ID_REGISTRY'), [H.consent]: t });
     expect(otherRequester.body.message).toContain('WRONG_REQUESTER');
   });
 });
 
 describe('field minimisation', () => {
   it('returns ACL ∩ consent only', async () => {
-    const t = (await consent('MOEYS', 'SCHOOL_ENROLLMENT', ['nameKh', 'dateOfBirth', 'parentNids', 'placeOfBirth'], S.C.rootRecordId, { nid: NID.C_MOTHER })).body
-      .consentToken;
-    const res = await request(GW).get(RECORD(S.C.rootRecordId)).set({ ...MOEYS, [H.consent]: t }).expect(200);
-    expect(Object.keys(res.body).sort()).toEqual(['dateOfBirth', 'nameKh', 'rootRecordId']);
+    const t = (await consent('MOEYS', 'SCHOOL_ENROLLMENT', ['firstNameKh', 'dob', 'residenceAtBirth', 'placeOfBirth'], S.C.kidc, { nid: NID.C_MOTHER })).body.consentToken;
+    const res = await request(GW).get(RECORD(S.C.kidc)).set({ ...MOEYS, [H.consent]: t }).expect(200);
+    expect(Object.keys(res.body).sort()).toEqual(['dob', 'firstNameKh', 'kidc']);
+  });
+
+  it("a school gets the parents' names but not their ID numbers, DOB or place of birth", async () => {
+    const t = (await consent('MOEYS', 'SCHOOL_ENROLLMENT', ['lastNameKh', 'mother', 'father'], S.C.kidc, { nid: NID.C_MOTHER })).body.consentToken;
+    const res = await request(GW).get(RECORD(S.C.kidc)).set({ ...MOEYS, [H.consent]: t }).expect(200);
+    for (const p of ['mother', 'father']) expect(Object.keys(res.body[p]).sort()).toEqual(['firstNameEn', 'firstNameKh', 'lastNameEn', 'lastNameKh']);
+    const audit = await request(GW).get(`/audit?subject=${S.C.kidc}`).expect(200);
+    const row = audit.body.find((r: { requestId: string }) => r.requestId === res.headers[H.requestId]);
+    expect(row.fieldsReturned).toEqual(expect.arrayContaining(['lastNameKh', 'mother.lastNameKh', 'father.firstNameEn']));
+    expect(row.fieldsStripped).toEqual(expect.arrayContaining(['mother.idNumber', 'mother.dob', 'father.placeOfBirth', 'placeOfBirth']));
   });
 
   it('enrolment stores only what was released', async () => {
-    const t = (
-      await consent('MOEYS', 'SCHOOL_ENROLLMENT', ['nameKh', 'nameLatin', 'dateOfBirth', 'sex', 'parents', 'parentNids'], S.C.rootRecordId, { nid: NID.C_MOTHER })
-    ).body.consentToken;
-    const res = await request(INST).post('/moeys/enrollments').send({ schoolId: 'S-PP-001', rootRecordId: S.C.rootRecordId, consentToken: t }).expect(201);
-    expect(res.body.fieldsReceived.sort()).toEqual(['dateOfBirth', 'nameKh', 'nameLatin', 'parents', 'rootRecordId', 'sex']);
+    const fields = ['lastNameKh', 'firstNameKh', 'lastNameEn', 'firstNameEn', 'dob', 'gender', ...PARENT_NAME_PATHS, 'mother.idNumber'];
+    const t = (await consent('MOEYS', 'SCHOOL_ENROLLMENT', fields, S.C.kidc, { nid: NID.C_MOTHER })).body.consentToken;
+    const res = await request(INST).post('/moeys/enrollments').send({ schoolId: 'S-PP-001', rootRecordId: S.C.kidc, consentToken: t }).expect(201);
+    expect(res.body.fieldsReceived.sort()).toEqual(['dob', 'father', 'firstNameEn', 'firstNameKh', 'gender', 'kidc', 'lastNameEn', 'lastNameKh', 'mother']);
+    expect(res.body.student.mother.idNumber).toBeUndefined();
   });
 
   it('passport receives nothing for an under-18 subject', async () => {
-    const t = (await consent('PASSPORT', 'PASSPORT_APPLICATION', ['nameKh', 'dateOfBirth'], S.D.rootRecordId, { rootRecordId: S.D.rootRecordId })).body.consentToken;
-    const res = await request(GW).get(RECORD(S.D.rootRecordId)).set({ ...as('PASSPORT', 'PASSPORT_REGISTRY'), [H.consent]: t });
+    const t = (await consent('PASSPORT', 'PASSPORT_APPLICATION', ['lastNameKh', 'dob'], S.D.kidc, { nid: NID.D_FATHER })).body.consentToken;
+    const res = await request(GW).get(RECORD(S.D.kidc)).set({ ...as('PASSPORT', 'PASSPORT_REGISTRY'), [H.consent]: t });
     expect(res.status).toBe(403);
     expect(res.body.error).toBe('SUBJECT_TOO_YOUNG');
-    expect(res.body.nameKh).toBeUndefined();
+    expect(res.body.lastNameKh).toBeUndefined();
   });
 });
 
 describe('corrections', () => {
   it('propagate to every holder (school + GDI) and keep history', async () => {
-    const fields = ['nameKh', 'nameLatin', 'dateOfBirth', 'sex', 'parents'];
-    const t1 = (await consent('MOEYS', 'SCHOOL_ENROLLMENT', fields, S.E.rootRecordId, { rootRecordId: S.E.rootRecordId })).body.consentToken;
-    await request(INST).post('/moeys/enrollments').send({ schoolId: 'S-PP-002', rootRecordId: S.E.rootRecordId, consentToken: t1 }).expect(201);
-    const t2 = (await consent('GDI', 'NATIONAL_ID_APPLICATION', fields, S.E.rootRecordId, { rootRecordId: S.E.rootRecordId })).body.consentToken;
-    await request(INST).post('/gdi/id-applications').send({ rootRecordId: S.E.rootRecordId, consentToken: t2 }).expect(201);
+    const fields = ['lastNameKh', 'firstNameKh', 'lastNameEn', 'firstNameEn', 'dob', 'gender'];
+    const t1 = (await consent('MOEYS', 'SCHOOL_ENROLLMENT', fields, S.E.kidc, { nid: NID.E_MOTHER })).body.consentToken;
+    await request(INST).post('/moeys/enrollments').send({ schoolId: 'S-PP-002', rootRecordId: S.E.kidc, consentToken: t1 }).expect(201);
+    const t2 = (await consent('GDI', 'NATIONAL_ID_APPLICATION', fields, S.E.kidc, { nid: NID.E_MOTHER })).body.consentToken;
+    const g2 = await request(INST).post('/gdi/id-applications').send({ rootRecordId: S.E.kidc, consentToken: t2 });
+    expect(g2.status).toBe(201);
+
+    // The copy printed before the correction (v1); E's sangkat chief is acting → ចៅសង្កាត់ស្តីទី
+    const certV1 = await request(INST).get(`/moi/clerk/records/${S.E.kidc}/certificate`).expect(200);
+    expect(certV1.body.registrar).toMatchObject({ titleKh: 'ចៅសង្កាត់ស្តីទី', acting: true });
+    expect(certV1.body.record.placeOfBirth).toMatchObject(certV1.body.record.residenceAtBirth); // seed: place of birth = residence
 
     const corr = await request(INST)
-      .post(`/moi/records/${S.E.rootRecordId}/corrections`)
-      .send({ type: 'NAME_LATIN_SPELLING', changes: { nameLatin: 'TEP CHANMONY' }, reason: 'typo', requestedBy: 'clerk' })
+      .post(`/moi/records/${S.E.kidc}/corrections`)
+      .send({ type: 'NAME_LATIN_SPELLING', changes: { firstNameEn: 'CHANMONY' }, reason: 'typo', requestedBy: 'clerk' })
       .expect(201);
-    expect(corr.body.changedFields).toEqual(['nameLatin']);
+    expect(corr.body.changedFields).toEqual(['firstNameEn']);
 
     const synced = await waitFor(async () => {
       const [s, g] = await Promise.all([
-        request(INST).get(`/moeys/students?rootRecordId=${S.E.rootRecordId}`),
-        request(INST).get(`/gdi/id-applications?rootRecordId=${S.E.rootRecordId}`),
+        request(INST).get(`/moeys/students?rootRecordId=${S.E.kidc}`),
+        request(INST).get(`/gdi/id-applications?rootRecordId=${S.E.kidc}`),
       ]);
-      return s.body[0]?.nameLatin === 'TEP CHANMONY' && g.body[0]?.prefilled.nameLatin === 'TEP CHANMONY' ? { s: s.body[0], g: g.body[0] } : null;
+      return s.body[0]?.firstNameEn === 'CHANMONY' && g.body[0]?.prefilled.firstNameEn === 'CHANMONY' ? { s: s.body[0], g: g.body[0] } : null;
     });
     expect(synced).not.toBeNull();
-    expect(synced!.s.changes).toEqual([expect.objectContaining({ field: 'nameLatin', oldValue: 'TEP CHANMONEY', newValue: 'TEP CHANMONY' })]);
+    expect(synced!.s.changes).toEqual([expect.objectContaining({ field: 'firstNameEn', oldValue: 'CHANMONEY', newValue: 'CHANMONY' })]);
 
-    const hist = await request(INST).get(`/moi/records/${S.E.rootRecordId}/corrections`).expect(200);
+    // The notice named the changed field only (no values), and only past holders got it; each holder then pulled
+    // the value through CamDX (getRecordUpdate), receiving only what it holds.
+    const audit = (await request(GW).get('/audit').query({ subject: S.E.kidc, limit: 1000 }).expect(200)).body as AuditRow[];
+    const notices = audit.filter((a) => a.service === 'EVENT record.corrected (delivery)' && a.status === 'DELIVERED');
+    expect(notices.map((a) => a.providerMember).sort()).toEqual(['GDI', 'MOEYS']);
+    for (const n of notices) {
+      expect(n.fieldsReturned).toEqual([]);
+      expect(n.fieldsSent).toEqual(expect.arrayContaining(['data.changedFields', 'data.version', 'data.legalBasis']));
+      expect(n.fieldsSent.filter((f) => f.startsWith('data.') && !['data.version', 'data.correctionType', 'data.legalBasis'].includes(f) && !f.startsWith('data.changedFields'))).toEqual([]);
+    }
+    const pulls = audit.filter((a) => a.service === 'MOI/CIVIL_REGISTRY/getRecordUpdate');
+    expect(pulls.map((a) => [a.client.split('/')[2], a.status, [...a.fieldsReturned].sort()]).sort()).toEqual([
+      ['GDI', 'OK', ['firstNameEn', 'kidc']],
+      ['MOEYS', 'OK', ['firstNameEn', 'kidc']],
+    ]);
+    // A member that never received the record cannot pull it.
+    const outsider = await request(GW).get(`${route('MOI', 'CIVIL_REGISTRY', 'getRecordUpdate', S.E.kidc)}?since=0`).set(as('PASSPORT', 'PASSPORT_REGISTRY'));
+    expect([outsider.status, outsider.body.error]).toEqual([403, 'NOT_A_HOLDER']);
+
+    const hist = await request(INST).get(`/moi/records/${S.E.kidc}/corrections`).expect(200);
     expect(hist.body.revisions[0]).toMatchObject({ version: 2, correctionType: 'NAME_LATIN_SPELLING' });
+
+    // The old printed copy is now superseded; the reprint (v2) verifies as valid.
+    const old = await request(INST).get(`/moi/verify/${certV1.body.qrToken}`).expect(200);
+    expect(old.body).toMatchObject({ status: 'superseded', childNameEn: 'TEP CHANMONY' });
+    const certV2 = await request(INST).get(`/moi/clerk/records/${S.E.kidc}/certificate`).expect(200);
+    expect(certV2.body.qrToken).not.toBe(certV1.body.qrToken);
+    expect((await request(INST).get(`/moi/verify/${certV2.body.qrToken}`).expect(200)).body.status).toBe('valid');
   });
 
-  it('a completely different name requires a court order', async () => {
+  it('a completely different name is refused until a court decision number is entered; then it applies and reaches the holders', async () => {
+    const NEW_NAME = { lastNameKh: 'សៅ', firstNameKh: 'វិច្ឆិកា', lastNameEn: 'SAO', firstNameEn: 'VICHEKA' };
+    const send = (body: object) => request(INST).post(`/moi/records/${S.E.kidc}/corrections`).send({ ...body, reason: 'Court decision', requestedBy: 'clerk' });
     for (const body of [
-      { type: 'NAME_LATIN_SPELLING', changes: { nameLatin: 'SAO VICHEKA' } },
-      { type: 'NAME_CHANGE', changes: { nameLatin: 'SAO VICHEKA' } },
+      { type: 'NAME_LATIN_SPELLING', changes: { lastNameEn: 'SAO', firstNameEn: 'VICHEKA' } },
+      { type: 'NAME_CHANGE', changes: NEW_NAME },
+      { type: 'NAME_CHANGE', changes: NEW_NAME, courtDecisionNo: '   ' },
     ]) {
-      const res = await request(INST).post(`/moi/records/${S.C.rootRecordId}/corrections`).send({ ...body, reason: 'x', requestedBy: 'clerk' });
-      expect(res.status).toBe(422);
-      expect(res.body.error).toBe('COURT_ORDER_REQUIRED');
+      const res = await send(body);
+      expect([res.status, res.body.error]).toEqual([422, 'COURT_ORDER_REQUIRED']);
     }
+    const notANumber = await send({ type: 'NAME_CHANGE', changes: NEW_NAME, courtDecisionNo: 'see the court' });
+    expect([notANumber.status, notANumber.body.error]).toEqual([422, 'VALIDATION_FAILED']);
+    expect((await request(INST).get(`/moi/records/${S.E.kidc}/corrections`).expect(200)).body.currentVersion).toBe(2); // nothing applied
+
+    const ordered = await send({ type: 'NAME_CHANGE', changes: NEW_NAME, courtDecisionNo: '១២៣/២០២៦' }).expect(201);
+    expect(ordered.body).toMatchObject({ version: 3, correctionType: 'NAME_CHANGE', legalBasis: 'COURT_DECISION', courtDecisionNo: '១២៣/២០២៦' });
+    expect([...ordered.body.changedFields].sort()).toEqual(['firstNameEn', 'firstNameKh', 'lastNameEn', 'lastNameKh']);
+    const hist = (await request(INST).get(`/moi/records/${S.E.kidc}/corrections`).expect(200)).body;
+    expect(hist.revisions.at(-1)).toMatchObject({ version: 3, correctionType: 'NAME_CHANGE', courtDecisionNo: '១២៣/២០២៦' });
+    expect(hist.revisions[0].courtDecisionNo).toBeNull();
+    // The holders pull the new name like any correction.
+    const student = await waitFor(async () => {
+      const s = (await request(INST).get(`/moeys/students?rootRecordId=${S.E.kidc}`)).body[0];
+      return s?.lastNameEn === 'SAO' && s.firstNameKh === 'វិច្ឆិកា' ? s : null;
+    });
+    expect(student).not.toBeNull();
   });
 });
 
@@ -206,12 +372,105 @@ describe('birth registration + QR', () => {
     });
     expect(arrived).toBe(true);
     const c = await request(INST).post(`/camdigikey/me/registrations/${regId}/confirm`).set(auth).expect(200);
-    expect(c.body.rootRecordId).toMatch(/^KH-120101-\d{4}-\d{6}$/);
+    expect(c.body.kidc).toMatch(/^1\d{9}$/); // KIDC (prototype): citizen digit + 8 random + check digit
+    expect(isValidKidc(c.body.kidc)).toBe(true);
+    const cert = await request(INST).get(`/moi/clerk/records/${c.body.kidc}/certificate`).expect(200);
+    expect(cert.body.record).toMatchObject({
+      kidc: c.body.kidc,
+      lastNameKh: 'កែវ',
+      firstNameEn: 'SOVANN',
+      registerBookNo: expect.stringMatching(/^\d{2}\/\d{4}$/),
+      certificateNo: expect.stringMatching(/^\d{4}$/),
+      issuedAtPlace: expect.any(String),
+      registrarName: expect.any(String),
+      residenceAtBirth: expect.objectContaining({ commune: expect.any(String) }),
+      mother: expect.objectContaining({ idNumber: NID.A_MOTHER, placeOfBirth: expect.objectContaining({ country: 'កម្ពុជា' }) }),
+      father: expect.objectContaining({ idNumber: NID.A_FATHER }),
+    });
+    expect(JSON.stringify(cert.body)).not.toContain('Calmette'); // the hospital stays in MoH
+    // Place of birth = the parents' residence at birth (MoI handbook), not the hospital's village (12020203).
+    const rec = cert.body.record;
+    expect(rec.placeOfBirth.code).toBe(S.births.A.parentsResidence.villageCode);
+    expect(rec.placeOfBirth.code).not.toBe(CALMETTE.placeCode);
+    expect(rec.placeOfBirth).toMatchObject({ ...rec.residenceAtBirth, country: 'កម្ពុជា' });
+    // Date of birth as printed: Khmer solar date with Khmer numerals; the lunar date stays in the record only.
+    expect(cert.body.dobKh).toMatch(/^ថ្ងៃ\S+ ទី[០-៩]{1,2} ខែ\S+ ឆ្នាំ[០-៩]{4}$/);
+    expect(rec.lunarDob).toEqual(expect.any(String));
+    expect(cert.body.dobKh).not.toContain(rec.lunarDob);
+    // Signer: the mother's commune is a សង្កាត់ → ចៅសង្កាត់ (chief on file, not acting).
+    expect(cert.body.registrar).toEqual({ name: 'ជា សុខា', titleKh: 'ចៅសង្កាត់', titleEn: 'Commune/Sangkat chief', acting: false });
+
     const v = await request(INST).get(`/moi/verify/${c.body.qrToken}`).expect(200);
-    expect(Object.keys(v.body).sort()).toEqual(['document', 'issueDate', 'issuingCommune', 'valid']);
-    expect(v.body.valid).toBe(true);
+    expect(Object.keys(v.body).sort()).toEqual(['certificateNo', 'childNameEn', 'childNameKh', 'issueDate', 'issuingCommune', 'status']);
+    expect(v.body).toMatchObject({ status: 'valid', certificateNo: rec.certificateNo, childNameKh: 'កែវ សុវណ្ណ', childNameEn: 'KEO SOVANN' });
+    const answer = JSON.stringify(v.body);
+    for (const secret of [c.body.kidc, NID.A_MOTHER, NID.A_FATHER, rec.mother.lastNameEn, rec.mother.firstNameKh, rec.father.firstNameEn]) {
+      expect(answer).not.toContain(secret); // no KIDC, no parents' data
+    }
     const bad = await request(INST).get(`/moi/verify/${c.body.qrToken.slice(0, -2)}xx`).expect(200);
-    expect(bad.body.valid).toBe(false);
+    expect(bad.body).toEqual({ status: 'invalid', reason: 'SIGNATURE_INVALID' });
+  });
+
+  it('hospital in Wat Phnom + family in Tonle Basak → record issued by Tonle Basak with Tonle Basak as place of birth', async () => {
+    expect(CALMETTE.placeCode.slice(0, 6)).toBe(WAT_PHNOM);
+    // The midwife looks up the mother through CamDX: her registered residence pre-fills the parents' residence.
+    const mother = await request(INST).get(`/moh/parents/${NID.C_MOTHER}`).expect(200);
+    expect(mother.body.residence).toEqual({ provinceCode: '12', districtCode: '1201', communeCode: TONLE_BASAK, villageCode: '12010103' });
+    const parentsResidence = mother.body.residence;
+
+    const n = await request(INST)
+      .post('/moh/notifications')
+      .send({
+        hospitalId: CALMETTE.id,
+        motherNid: NID.C_MOTHER,
+        fatherNid: NID.C_FATHER,
+        childGender: 'M',
+        birthDatetime: new Date(Date.now() - 60_000).toISOString(),
+        parentsResidence,
+        birthWeightGrams: 3100,
+        proposedLastNameKh: 'ហេង',
+        proposedFirstNameKh: 'វិសាល',
+        proposedLastNameEn: 'HENG',
+        proposedFirstNameEn: 'VISAL',
+      })
+      .expect(201);
+    // MoH keeps the place of delivery (the hospital's village in Wat Phnom) …
+    expect(n.body.notification).toMatchObject({ placeOfDeliveryCode: CALMETTE.placeCode, parentsResidence });
+    // … and the notice is delivered to the parents' sangkat.
+    expect(n.body.moiDraft.commune).toEqual({ code: TONLE_BASAK, nameKh: 'សង្កាត់ទន្លេបាសាក់', nameEn: 'Tonle Basak' });
+    expect(n.body.moiDraft.issues).toEqual([]);
+    const regId = n.body.moiDraft.registrationId;
+
+    const inbox = async (commune: string) =>
+      (await request(INST).get('/moi/registrations').query({ commune }).expect(200)).body.map((r: { registrationId: string }) => r.registrationId);
+    expect(await inbox(TONLE_BASAK)).toContain(regId);
+    expect(await inbox(WAT_PHNOM)).not.toContain(regId);
+
+    const reg = await request(INST).get(`/moi/registrations/${regId}`).expect(200);
+    expect(reg.body.fields).toMatchObject({ placeOfBirthCode: '12010103', residenceVillageCode: '12010103', communeCode: TONLE_BASAK, districtCode: '1201', provinceCode: '12' });
+    expect(reg.body.placeOfBirth.commune).toBe('សង្កាត់ទន្លេបាសាក់');
+    expect(reg.body.notified.placeOfDeliveryCode).toBe(CALMETTE.placeCode); // shown to the clerk only
+
+    await request(INST).post(`/moi/registrations/${regId}/send-to-parents`).expect(200);
+    const login = await request(INST).post('/camdigikey/login').send({ nid: NID.C_MOTHER }).expect(200);
+    const auth = { authorization: `Bearer ${login.body.sessionToken}` };
+    const arrived = await waitFor(async () => {
+      const box = await request(INST).get('/camdigikey/me/inbox').set(auth);
+      return box.body.registrations?.some((r: { registrationId: string }) => r.registrationId === regId);
+    });
+    expect(arrived).toBe(true);
+    const c = await request(INST).post(`/camdigikey/me/registrations/${regId}/confirm`).set(auth).expect(200);
+
+    const cert = await request(INST).get(`/moi/clerk/records/${c.body.kidc}/certificate`).expect(200);
+    expect(cert.body.issuingCommune).toMatchObject({ code: TONLE_BASAK, nameKh: 'សង្កាត់ទន្លេបាសាក់', nameEn: 'Tonle Basak' });
+    const rec = cert.body.record;
+    expect(rec.placeOfBirth).toMatchObject({ code: '12010103', commune: 'សង្កាត់ទន្លេបាសាក់', district: 'ខណ្ឌចំការមន', province: 'រាជធានីភ្នំពេញ' });
+    expect(rec.placeOfBirth).toEqual({ ...rec.residenceAtBirth, country: 'កម្ពុជា' });
+    const printed = JSON.stringify(cert.body);
+    for (const hospital of [CALMETTE.name, CALMETTE.nameKh, CALMETTE.placeCode, 'សង្កាត់វត្តភ្នំ']) expect(printed).not.toContain(hospital);
+
+    const v = await request(INST).get(`/moi/verify/${c.body.qrToken}`).expect(200);
+    expect(v.body).toMatchObject({ status: 'valid', childNameEn: 'HENG VISAL', issuingCommune: { code: TONLE_BASAK } });
   });
 
   it('validation blocks an inconsistent clerk edit without saving', async () => {
@@ -220,19 +479,332 @@ describe('birth registration + QR', () => {
       .send({ ...S.births.B, birthDatetime: new Date(Date.now() - 60_000).toISOString() })
       .expect(201);
     const id = n.body.moiDraft.registrationId;
-    const bad = await request(INST).patch(`/moi/registrations/${id}`).send({ sex: 'M', nameLatin: 'KHAN SOPHEA' });
+    const bad = await request(INST).patch(`/moi/registrations/${id}`).send({ gender: 'M', lastNameEn: 'KHAN' });
     expect(bad.status).toBe(422);
-    expect(bad.body.details.issues.map((i: { code: string }) => i.code)).toEqual(expect.arrayContaining(['SEX_MISMATCH_HOSPITAL', 'NAME_ROMANISATION_MISMATCH']));
+    expect(bad.body.details.issues.map((i: { code: string }) => i.code)).toEqual(expect.arrayContaining(['GENDER_MISMATCH_HOSPITAL', 'NAME_ROMANISATION_MISMATCH']));
     const after = await request(INST).get(`/moi/registrations/${id}`).expect(200);
-    expect(after.body.fields).toMatchObject({ sex: 'F', nameLatin: 'CHAN SOPHEA' });
+    expect(after.body.fields).toMatchObject({ gender: 'F', lastNameEn: 'CHAN', firstNameEn: 'SOPHEA' });
+  });
+
+  it('parent age at the birth is checked against the register (warning, not a block)', async () => {
+    // Another child of mother B born today (a different name, so not a suspected duplicate)
+    const n = await request(INST)
+      .post('/moh/notifications')
+      .send({ ...S.births.B, proposedFirstNameKh: 'ដារា', proposedFirstNameEn: 'DARA', birthDatetime: new Date(Date.now() - 60_000).toISOString() })
+      .expect(201);
+    const id = n.body.moiDraft.registrationId;
+    const res = await request(INST).patch(`/moi/registrations/${id}`).send({ mother: { dob: '2014-01-01' } });
+    expect(res.status).toBe(200);
+    expect(res.body.issues).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ code: 'PARENT_AGE_IMPLAUSIBLE', field: 'mother.dob', severity: 'WARNING' }),
+        expect.objectContaining({ code: 'PARENT_DETAILS_MISMATCH_REGISTER', severity: 'WARNING' }),
+      ]),
+    );
+    const impossible = await request(INST).patch(`/moi/registrations/${id}`).send({ mother: { dob: '2020-01-01' } });
+    expect(impossible.status).toBe(422);
+    expect(impossible.body.details.issues.map((i: { code: string }) => i.code)).toContain('PARENT_AGE_IMPOSSIBLE');
+  });
+});
+
+describeMvp('MVP scope: the family book is switched off (FEATURE_FAMILY_BOOK=false)', () => {
+  it('MOI registers a birth without calling the commune police; its services and routes do not exist', async () => {
+    const health = (await request(INST).get('/health').expect(200)).body;
+    expect(health.features).toEqual({ familyBook: false });
+    expect(health.modules).not.toContain('commune-police');
+    expect((await request(GW).get('/health').expect(200)).body.features).toEqual({ familyBook: false });
+    const registry = (await request(GW).get('/registry').expect(200)).body;
+    expect(registry.members.map((m: { code: string }) => m.code)).not.toContain('COMMUNE_POLICE');
+    expect(JSON.stringify([registry.services, registry.acl])).not.toMatch(/COMMUNE_POLICE|family-book/);
+
+    // The birth is registered as before; MOI does not call family-book-member-add.
+    const c = await registerBirth(BIRTH_E, NID.E_MOTHER);
+    expect(isValidKidc(c.kidc)).toBe(true);
+    expect(c.familyBook).toBeNull();
+    await request(INST).get(`/moi/clerk/records/${c.kidc}/certificate`).expect(200);
+    const feed = (await request(GW).get('/exchange/feed').query({ limit: 500 }).expect(200)).body as { service: string; providerMember: string | null }[];
+    expect(feed.some((r) => r.service.includes('confirmRegistration'))).toBe(true);
+    expect(feed.filter((r) => r.providerMember === 'COMMUNE_POLICE' || r.service.includes('family-book'))).toEqual([]);
+
+    // Even MOI's own call finds no such service; the police post's routes are not registered; CamDigiKey has no book.
+    const refused = await request(GW).post(POLICE('family-book-member-add')).set(as('MOI', 'CIVIL_REGISTRY')).send({});
+    expect([refused.status, refused.body.error]).toEqual([404, 'SERVICE_NOT_FOUND']);
+    await request(INST).get('/commune-police/office/family-books').expect(404);
+    const holder = await request(INST).post('/camdigikey/login').send({ nid: NID.A_FATHER }).expect(200);
+    expect((await request(INST).get('/camdigikey/me/family-book').set('authorization', `Bearer ${holder.body.sessionToken}`).expect(200)).body).toEqual({ book: null });
+  });
+});
+
+describeFuture('family book after birth (commune police) [future plan: FEATURE_FAMILY_BOOK=true]', () => {
+  const MINIMAL_FIELDS = ['dob', 'fatherNid', 'firstNameEn', 'firstNameKh', 'gender', 'kidc', 'lastNameEn', 'lastNameKh', 'motherNid', 'recordRef'];
+
+  it("MOI adds the newborn to the parents' family book over CamDX, with the birth record version as evidence", async () => {
+    const c = await registerBirth(BIRTH_E, NID.E_MOTHER);
+    // Family E's book (seeded): 1 head, 2 wife, 3 TEP CHANMONEY → the baby is line 4.
+    expect(c.familyBook).toMatchObject({ status: 'ADDED', familyBookNo: 'FB-120202-0064', seq: 4, relationship: 'កូន', task: null, gatewayRequestId: expect.any(String) });
+
+    const book = (await request(INST).get('/commune-police/office/family-books/FB-120202-0064').expect(200)).body;
+    const cert = (await request(INST).get(`/moi/clerk/records/${c.kidc}/certificate`).expect(200)).body;
+    const line = book.members.find((m: { kidc: string | null }) => m.kidc === c.kidc);
+    expect(line).toMatchObject({ seq: 4, relationship: 'កូន', lastNameKh: 'ទេព', firstNameEn: 'VICHHEKA', gender: 'F', source: 'MOI', nid: null });
+    expect(line.evidence).toMatchObject({
+      service: 'family-book-member-add',
+      client: 'CAMBODIA/GOV/MOI/CIVIL_REGISTRY',
+      gatewayRequestId: c.familyBook.gatewayRequestId,
+      recordRef: { communeCode: WAT_PHNOM, registerBookNo: cert.record.registerBookNo, certificateNo: cert.record.certificateNo, version: 1 },
+    });
+
+    // Field minimisation: the gateway logged exactly these body fields (names only): no informant, no occupation,
+    // no place of birth, no parents' names.
+    const detail = (await request(GW).get(`/exchange/requests/${c.familyBook.gatewayRequestId}`).expect(200)).body;
+    const msg = detail.find((r: { service: string }) => r.service === 'COMMUNE_POLICE/HOUSEHOLD_REGISTRY/family-book-member-add');
+    expect(msg).toMatchObject({ client: 'CAMBODIA/GOV/MOI/CIVIL_REGISTRY', providerMember: 'COMMUNE_POLICE', status: 'OK' });
+    expect([...new Set((msg.fieldsSent as string[]).map((f) => f.split('.')[0]))].sort()).toEqual(MINIMAL_FIELDS);
+
+    // Sent again (e.g. a retry): still one line.
+    const again = await request(GW)
+      .post(POLICE('family-book-member-add'))
+      .set(as('MOI', 'CIVIL_REGISTRY'))
+      .send({ recordRef: line.evidence.recordRef, kidc: c.kidc, lastNameKh: 'ទេព', firstNameKh: 'វិច្ឆិកា', lastNameEn: 'TEP', firstNameEn: 'VICHHEKA', gender: 'F', dob: line.dob, motherNid: NID.E_MOTHER, fatherNid: NID.E_FATHER })
+      .expect(200);
+    expect(again.body).toMatchObject({ status: 'ALREADY_MEMBER', seq: 4 });
+  });
+
+  it('no family book: the birth is still registered and the police post gets "ត្រូវបង្កើតសៀវភៅគ្រួសារ"', async () => {
+    // Mother B (no family book of her own); a name not used by the drafts above, so not a suspected duplicate.
+    const c = await registerBirth({ ...S.births.B, proposedFirstNameKh: 'រតនា', proposedFirstNameEn: 'RATANA' }, NID.B_MOTHER);
+    expect(isValidKidc(c.kidc)).toBe(true);
+    expect(c.familyBook).toMatchObject({ status: 'PENDING_TASK', familyBookNo: null, seq: null, task: { type: 'CREATE_FAMILY_BOOK', titleKh: 'ត្រូវបង្កើតសៀវភៅគ្រួសារ' } });
+    await request(INST).get(`/moi/clerk/records/${c.kidc}/certificate`).expect(200);
+
+    const tasks = (await request(INST).get('/commune-police/office/tasks').query({ status: 'OPEN' }).expect(200)).body;
+    const task = tasks.find((x: { child: { kidc: string } }) => x.child.kidc === c.kidc);
+    expect(task).toMatchObject({
+      titleKh: 'ត្រូវបង្កើតសៀវភៅគ្រួសារ',
+      status: 'OPEN',
+      parentNids: [NID.B_MOTHER],
+      child: { lastNameKh: 'ចាន់', firstNameKh: 'រតនា', firstNameEn: 'RATANA', gender: 'F' },
+      evidence: { client: 'CAMBODIA/GOV/MOI/CIVIL_REGISTRY', recordRef: { version: 1 } },
+    });
+    const books = (await request(INST).get('/commune-police/office/family-books').query({ q: c.kidc }).expect(200)).body;
+    expect(books).toEqual([]);
+  });
+
+  it('only MOI may add a child, with nothing beyond the minimal fields; only CamDigiKey reads a book, for its holder', async () => {
+    const body = {
+      recordRef: { communeCode: TONLE_BASAK, registerBookNo: '01/2026', certificateNo: '0999', version: 1 },
+      kidc: S.C.kidc,
+      lastNameKh: 'ហេង',
+      firstNameKh: 'ដាលីន',
+      lastNameEn: 'HENG',
+      firstNameEn: 'DALIN',
+      gender: 'F',
+      dob: S.C.dob,
+      motherNid: NID.C_MOTHER,
+      fatherNid: NID.C_FATHER,
+    };
+    // A school is not on the ACL; a direct call skips CamDX and has no gateway signature.
+    expect((await request(GW).post(POLICE('family-book-member-add')).set(MOEYS).send(body)).body.error).toBe('ACCESS_DENIED');
+    expect((await request(INST).post('/commune-police/family-books/members').send(body)).body.error).toBe('GATEWAY_SIGNATURE_REQUIRED');
+    // MOI itself cannot slip in more than the book needs.
+    for (const extra of [{ informant: { name: 'X' } }, { occupation: 'farmer' }]) {
+      const res = await request(GW).post(POLICE('family-book-member-add')).set(as('MOI', 'CIVIL_REGISTRY')).send({ ...body, ...extra });
+      expect(res.status).toBe(400);
+    }
+    // family-book-get: CamDigiKey only, and it shows the signed-in holder their own book.
+    expect((await request(GW).get(POLICE('family-book-get', NID.A_FATHER)).set(as('MOI', 'CIVIL_REGISTRY'))).body.error).toBe('ACCESS_DENIED');
+    const holder = await request(INST).post('/camdigikey/login').send({ nid: NID.A_FATHER }).expect(200);
+    const mine = await request(INST).get('/camdigikey/me/family-book').set('authorization', `Bearer ${holder.body.sessionToken}`).expect(200);
+    expect(mine.body.book).toMatchObject({ bookNo: 'FB-120101-0035', household: { communeCode: TONLE_BASAK } });
+    expect(mine.body.book.members.slice(0, 2).map((m: { relationship: string; nid: string }) => [m.relationship, m.nid])).toEqual([
+      ['មេគ្រួសារ', NID.A_FATHER],
+      ['ប្រពន្ធ', NID.A_MOTHER],
+    ]);
+    const none = await request(INST).post('/camdigikey/login').send({ nid: NID.B_MOTHER }).expect(200);
+    expect((await request(INST).get('/camdigikey/me/family-book').set('authorization', `Bearer ${none.body.sessionToken}`).expect(200)).body).toEqual({ book: null });
+  });
+});
+
+describe('CamDigiKey KYC (mirrors the published API)', () => {
+  const KYC = (endpoint: string) => route(CAMDIGIKEY_KYC.member, CAMDIGIKEY_KYC.subsystem, endpoint);
+  const c = CITIZENS.find((x) => x.nid === NID.C_MOTHER)!;
+  const card = {
+    idNumber: c.nid,
+    firstNameKh: c.firstNameKh,
+    lastNameKh: c.lastNameKh,
+    firstNameEn: c.firstNameEn,
+    lastNameEn: c.lastNameEn,
+    gender: c.gender,
+    dob: c.dob,
+    issuedDate: c.issuedDate,
+    expiredDate: c.expiredDate,
+  };
+  const MOH = as('MOH', 'BIRTH_NOTIFY');
+
+  it('match → error 0, score 100, no incorrect fields (all three endpoints)', async () => {
+    for (const endpoint of ['info-v2.1', 'info-face-v2.1', 'ocr-idcard-v2.1']) {
+      const res = await request(GW).post(KYC(endpoint)).set(MOH).send(card).expect(200);
+      expect(res.body).toEqual({ error: 0, message: 'Success', data: { idNumber: c.nid, score: 100, incorrectFields: [] } });
+    }
+  });
+
+  it('mismatch → incorrectFields; unknown ID → error ≠ 0; bad request keeps the wrapper', async () => {
+    const res = await request(GW).post(KYC('info-v2.1')).set(MOH).send({ ...card, gender: c.gender === 'F' ? 'M' : 'F', expiredDate: '2000-01-01' }).expect(200);
+    expect(res.body.error).toBe(0);
+    expect(res.body.data.incorrectFields.sort()).toEqual(['expiredDate', 'gender']);
+    expect(res.body.data.score).toBe(75);
+    const unknown = await request(GW).post(KYC('info-v2.1')).set(MOH).send({ ...card, idNumber: '999999999' }).expect(200);
+    expect(unknown.body).toMatchObject({ error: expect.any(Number), data: null });
+    expect(unknown.body.error).not.toBe(0);
+    const bad = await request(GW).post(KYC('info-v2.1')).set(MOH).send({ idNumber: c.nid });
+    expect(bad.status).toBe(400);
+    expect(bad.body).toMatchObject({ error: expect.any(Number), data: null });
+  });
+
+  it('only members on the KYC ACL may call it', async () => {
+    const res = await request(GW).post(KYC('info-v2.1')).set(MOEYS).send(card);
+    expect(res.status).toBe(403);
+    expect(res.body.error).toBe('ACCESS_DENIED');
+  });
+});
+
+describe('first national ID card', () => {
+  const GDI = as('GDI', 'ID_REGISTRY');
+  const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
+
+  it('GDI issues it (a parent approved); the teen then opens CamDigiKey with the card, and from then on only the teen decides', async () => {
+    const fields = ['kidc', 'lastNameKh', 'firstNameKh', 'lastNameEn', 'firstNameEn', 'gender', 'dob', 'placeOfBirth', 'residenceAtBirth'];
+    const t = (await consent('GDI', 'NATIONAL_ID_APPLICATION', fields, S.D.kidc, { nid: NID.D_FATHER })).body.consentToken;
+    const app = (await request(INST).post('/gdi/id-applications').send({ rootRecordId: S.D.kidc, consentToken: t }).expect(201)).body.application;
+    expect(app.status).toBe('AWAITING_BIOMETRICS');
+    await request(INST).post(`/gdi/id-applications/${app.id}/issue`).send({ heightCm: 40 }).expect(400);
+
+    const issued = (await request(INST).post(`/gdi/id-applications/${app.id}/issue`).send(FIRST_CARD_D).expect(201)).body.application;
+    expect(issued.status).toBe('ISSUED');
+    const card = issued.card;
+    expect(card.nid).toMatch(/^\d{9}$/);
+    expect(issued.nid).toBe(card.nid);
+    const today = todayIct();
+    expect(card).toMatchObject({
+      lastNameKh: S.D.lastNameKh,
+      firstNameKh: S.D.firstNameKh,
+      lastNameEn: S.D.lastNameEn,
+      firstNameEn: S.D.firstNameEn,
+      gender: S.D.gender,
+      dob: S.D.dob,
+      heightCm: FIRST_CARD_D.heightCm,
+      distinguishingMarks: FIRST_CARD_D.distinguishingMarks,
+      issuedDate: today,
+      expiredDate: nationalIdExpiry(today),
+    });
+    expect(card.address.code).toBe(VILLAGES[S.D.communeCode]);
+    expect(card.mrz).toEqual(nationalIdMrz(card));
+    // One card per person.
+    const again = await request(INST).post(`/gdi/id-applications/${app.id}/issue`).send(FIRST_CARD_D);
+    expect(again.status).toBe(409);
+
+    // national_id.issued: the KYC check knows the new card.
+    const details = {
+      idNumber: card.nid,
+      firstNameKh: card.firstNameKh,
+      lastNameKh: card.lastNameKh,
+      firstNameEn: card.firstNameEn,
+      lastNameEn: card.lastNameEn,
+      gender: card.gender,
+      dob: card.dob,
+      issuedDate: card.issuedDate,
+      expiredDate: card.expiredDate,
+    };
+    const kyc = await waitFor(async () => {
+      const r = await request(GW).post(route(CAMDIGIKEY_KYC.member, CAMDIGIKEY_KYC.subsystem, 'info-v2.1')).set(GDI).send(details);
+      return r.body.data?.score === 100 ? r.body : null;
+    });
+    expect(kyc?.data).toEqual({ idNumber: card.nid, score: 100, incorrectFields: [] });
+
+    // He opens CamDigiKey with the card: wrong details are refused; the account is linked to his birth record.
+    const wrong = await request(INST).post('/camdigikey/register').send({ ...details, dob: '2000-01-01' });
+    expect(wrong.status).toBe(422);
+    expect(wrong.body).toMatchObject({ error: 'IDENTITY_NOT_VERIFIED', details: { incorrectFields: ['dob'] } });
+    const reg = (await request(INST).post('/camdigikey/register').send(details).expect(201)).body;
+    expect(reg.user).toMatchObject({ id: `U-${card.nid}`, nid: card.nid, rootRecordId: S.D.kidc, kind: 'YOUNG_PERSON' });
+    await request(INST).post('/camdigikey/register').send(details).expect(409);
+    const mine = await request(INST).get('/camdigikey/me/id-card').set(bearer(reg.sessionToken)).expect(200);
+    expect(mine.body.card).toEqual(card);
+
+    // From now on only he decides: his father is refused, he approves himself.
+    const father = await consent('GDI', 'NATIONAL_ID_APPLICATION', ['lastNameKh'], S.D.kidc, { nid: NID.D_FATHER });
+    expect(father.status).toBe(403);
+    expect(father.body.error).toBe('SUBJECT_MUST_APPROVE');
+    const teen = await consent('GDI', 'NATIONAL_ID_APPLICATION', ['lastNameKh'], S.D.kidc, { nid: card.nid });
+    expect(teen.status).toBe(200);
+    expect(teen.body.approverRole).toBe('SUBJECT');
+    // And he is in the register the hospital checks (he can be named as a parent one day).
+    const found = await request(INST).get(`/moh/parents/${card.nid}`).expect(200);
+    expect(found.body.firstNameEn).toBe(S.D.firstNameEn);
+  });
+
+  it('a card in the register carries height, marks, validity and machine-readable lines (CamDigiKey shows it to its holder)', async () => {
+    const c = CITIZENS.find((x) => x.nid === NID.C_MOTHER)!;
+    const login = (await request(INST).post('/camdigikey/login').send({ nid: c.nid }).expect(200)).body;
+    const { card } = (await request(INST).get('/camdigikey/me/id-card').set(bearer(login.sessionToken)).expect(200)).body;
+    expect(card).toMatchObject({ nid: c.nid, heightCm: c.heightCm, distinguishingMarks: c.distinguishingMarks, issuedDate: c.issuedDate, expiredDate: c.expiredDate });
+    expect(card.mrz.map((l: string) => l.length)).toEqual([30, 30, 30]);
+    expect(card.mrz[0]).toMatch(new RegExp(`^IDKHM${c.nid}\\d<{15}$`));
+  });
+
+  it('CamDigiKey opens an account only with a known ID card that has none yet', async () => {
+    const c = CITIZENS.find((x) => x.nid === NID.A_MOTHER)!;
+    const details = { idNumber: c.nid, firstNameKh: c.firstNameKh, lastNameKh: c.lastNameKh, firstNameEn: c.firstNameEn, lastNameEn: c.lastNameEn, gender: c.gender, dob: c.dob, issuedDate: c.issuedDate, expiredDate: c.expiredDate };
+    const again = await request(INST).post('/camdigikey/register').send(details);
+    expect(again.status).toBe(409);
+    expect(again.body.error).toBe('ALREADY_EXISTS');
+    const unknown = await request(INST).post('/camdigikey/register').send({ ...details, idNumber: '999999999' });
+    expect(unknown.status).toBe(422);
+    expect(unknown.body).toMatchObject({ error: 'IDENTITY_NOT_VERIFIED', details: { incorrectFields: ['idNumber'] } });
+  });
+
+  it('only GDI may register a card, and only for a 15+ subject; only CamDigiKey may read one', async () => {
+    const register = (kidc: string) => route('MOI', 'CIVIL_REGISTRY', 'registerNationalId', kidc);
+    const school = await request(GW).post(register(S.E.kidc)).set(MOEYS).send({ heightCm: 160 });
+    expect(school.status).toBe(403);
+    expect(school.body.error).toBe('ACCESS_DENIED');
+    const child = await request(GW).post(register(S.C.kidc)).set(GDI).send({ heightCm: 120 });
+    expect(child.status).toBe(422);
+    expect(child.body.error).toBe('SUBJECT_TOO_YOUNG');
+    const read = await request(GW).get(route('MOI', 'CIVIL_REGISTRY', 'getIdCard', NID.C_MOTHER)).set(GDI);
+    expect(read.status).toBe(403);
+    const direct = await request(INST).post(`/moi/records/${S.E.kidc}/national-id`).send({ heightCm: 160 });
+    expect(direct.status).toBe(403);
+    expect(direct.body.error).toBe('GATEWAY_SIGNATURE_REQUIRED');
   });
 });
 
 describe('audit', () => {
   it('records every access for the family view', async () => {
-    const res = await request(GW).get(`/audit?subject=${S.C.rootRecordId}`).expect(200);
+    const res = await request(GW).get(`/audit?subject=${S.C.kidc}`).expect(200);
     const statuses = res.body.map((r: { status: string; detail: string | null }) => `${r.status}:${r.detail ?? ''}`);
     expect(statuses).toEqual(expect.arrayContaining(['DENIED:CONSENT_REQUIRED', 'OK:']));
     expect(res.body.every((r: { requestId: string }) => !!r.requestId)).toBe(true);
+  });
+
+  it('is a hash chain: every entry links to the one before, and each message shows its X-Road headers', async () => {
+    const chain = await request(GW).get('/exchange/chain').expect(200);
+    expect(chain.body).toMatchObject({ intact: true, brokenAtSeq: null });
+    expect(chain.body.entries).toBeGreaterThan(10);
+    expect(chain.body.headHash).toMatch(/^[0-9a-f]{64}$/);
+
+    const feed = await request(GW).get('/exchange/feed?limit=50').expect(200);
+    const read = feed.body.find((r: { service: string; status: string }) => r.service.endsWith('/getRecord') && r.status === 'OK');
+    expect(read).toBeDefined();
+    expect(read.signed).toBe(true);
+    const detail = await request(GW).get(`/exchange/requests/${read.requestId}`).expect(200);
+    const d = detail.body[0];
+    expect(d.requestHeaders['X-Road-Client']).toMatch(/^CAMBODIA\/GOV\/[A-Z]+\//);
+    expect(d.requestHeaders['X-Road-Service']).toBe('CAMBODIA/GOV/MOI/CIVIL_REGISTRY/getRecord');
+    expect(d.requestHeaders['X-Consent-Token']).toMatch(/^jti=[0-9a-f-]{8}… \(CamDigiKey\)$/);
+    expect(d.chain).toMatchObject({ verified: true });
+    expect(d.chain.hash).toMatch(/^[0-9a-f]{64}$/);
+    // Values never leave the private log: the detail carries field names only.
+    expect(JSON.stringify(d)).not.toContain(S.C.kidc);
   });
 });

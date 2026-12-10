@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
+import { FEATURES } from '../lib/features';
 import { Shell, THEMES, type Institution } from '../ui/Shell';
 
 const SCREENS: { path: string; key: Institution }[] = [
@@ -10,6 +11,7 @@ const SCREENS: { path: string; key: Institution }[] = [
   { path: '/citizen', key: 'citizen' },
   { path: '/school', key: 'school' },
   { path: '/id-office', key: 'idOffice' },
+  { path: '/police', key: 'police' },
   { path: '/verify', key: 'verify' },
 ];
 
@@ -18,7 +20,7 @@ export default function Home() {
   return (
     <Shell inst="home" title={t('screens.home')}>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {SCREENS.map(({ path, key }) => {
+        {SCREENS.filter((s) => s.key !== 'police' || FEATURES.familyBook).map(({ path, key }) => {
           const Icon = THEMES[key].icon;
           return (
             <Link key={path} to={path} className="group rounded-xl border border-slate-200 bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md">

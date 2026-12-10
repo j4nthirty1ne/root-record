@@ -1,67 +1,118 @@
 import { MemberCode } from './constants';
 
-/** Every field of a root record that can be released through the gateway. */
+/**
+ * Top-level fields of a birth (root) record that can be released through the gateway.
+ * Shape follows the Cambodian birth certificate ("សេចក្តីចម្លងសំបុត្រកំណើត"): child, father, mother,
+ * residence at birth and the registration entry. Field-level minimisation can also use dotted
+ * paths into the parents, e.g. `father.lastNameKh` (see RECORD_PATHS).
+ */
 export enum RecordField {
-  rootRecordId = 'rootRecordId',
-  nameKh = 'nameKh',
-  nameLatin = 'nameLatin',
-  dateOfBirth = 'dateOfBirth',
-  sex = 'sex',
-  lunarDateOfBirth = 'lunarDateOfBirth',
-  placeOfBirth = 'placeOfBirth',
-  /** Parent names + relationship (no identifiers). */
-  parents = 'parents',
-  /** Parent national ID numbers — more sensitive than names. */
-  parentNids = 'parentNids',
+  kidc = 'kidc',
+  lastNameKh = 'lastNameKh',
+  firstNameKh = 'firstNameKh',
+  lastNameEn = 'lastNameEn',
+  firstNameEn = 'firstNameEn',
+  gender = 'gender',
+  dob = 'dob',
+  lunarDob = 'lunarDob',
   nationality = 'nationality',
+  placeOfBirth = 'placeOfBirth',
+  father = 'father',
+  mother = 'mother',
+  residenceAtBirth = 'residenceAtBirth',
+  registerBookNo = 'registerBookNo',
+  certificateNo = 'certificateNo',
+  registeredAt = 'registeredAt',
+  issuedAtPlace = 'issuedAtPlace',
+  registrarName = 'registrarName',
 }
 
 export const ALL_RECORD_FIELDS: RecordField[] = Object.values(RecordField);
 
-export type Sex = 'M' | 'F';
+/** Fields of each parent on the record. idNumber is the most sensitive one. */
+export const PARENT_FIELDS = ['lastNameKh', 'firstNameKh', 'lastNameEn', 'firstNameEn', 'nationality', 'dob', 'placeOfBirth', 'idNumber'] as const;
+export type ParentField = (typeof PARENT_FIELDS)[number];
+
+/** Every path the ACL and consent may name: top-level fields plus `father.<field>` / `mother.<field>`. */
+export const RECORD_PATHS: string[] = [
+  ...ALL_RECORD_FIELDS,
+  ...(['father', 'mother'] as const).flatMap((p) => PARENT_FIELDS.map((f) => `${p}.${f}`)),
+];
+
+/** The four name fields of a person, as on the certificate (family name first). */
+export const NAME_FIELDS = ['lastNameKh', 'firstNameKh', 'lastNameEn', 'firstNameEn'] as const;
+export const PARENT_NAME_PATHS = (['father', 'mother'] as const).flatMap((p) => NAME_FIELDS.map((f) => `${p}.${f}`));
+
+export type Gender = 'M' | 'F';
 export type ParentRelationship = 'MOTHER' | 'FATHER';
 
-export interface PlaceOfBirth {
-  provinceCode: string;
-  districtCode: string;
-  communeCode: string;
-  hospitalId: string | null;
-  label: string;
+/**
+ * Place names as written on the certificate (Khmer). In Cambodia `code` is the village code from the
+ * Ministry of Planning list and the names come from that list; abroad `code` is null and the names are free text.
+ */
+export interface Place {
+  code: string | null;
+  village: string;
+  commune: string;
+  district: string;
+  province: string;
+  country: string;
 }
 
-export interface ParentName {
-  relationship: ParentRelationship;
-  nameKh: string;
-  nameLatin: string;
+export type Residence = Omit<Place, 'country'>;
+
+export interface PersonNames {
+  lastNameKh: string;
+  firstNameKh: string;
+  lastNameEn: string;
+  firstNameEn: string;
 }
 
-export interface ParentNid {
-  relationship: ParentRelationship;
-  nid: string;
-}
-
-/** Canonical shape MOI returns; the gateway strips keys per ACL ∩ consent. */
-export interface RootRecordView {
-  rootRecordId: string;
-  nameKh: string;
-  nameLatin: string;
-  /** ISO date YYYY-MM-DD (Cambodia local date). */
-  dateOfBirth: string;
-  sex: Sex;
-  lunarDateOfBirth: string;
-  placeOfBirth: PlaceOfBirth;
-  parents: ParentName[];
-  parentNids: ParentNid[];
+export interface ParentRecord extends PersonNames {
   nationality: string;
+  /** yyyy-MM-dd */
+  dob: string;
+  placeOfBirth: Place;
+  /** National ID number (optional: not every parent has one). */
+  idNumber: string | null;
 }
 
-export interface GuardiansView {
-  rootRecordId: string;
-  nameKh: string;
-  nameLatin: string;
-  dateOfBirth: string;
-  parentNids: ParentNid[];
+/** Canonical birth record MOI returns; the gateway strips paths per ACL ∩ consent. */
+export interface RootRecordView extends PersonNames {
+  /** KIDC (prototype, NSPI 2017–2026). */
+  kidc: string;
+  gender: Gender;
+  /** yyyy-MM-dd (Cambodia local date). */
+  dob: string;
+  lunarDob: string | null;
+  nationality: string;
+  placeOfBirth: Place;
+  father: ParentRecord | null;
+  mother: ParentRecord | null;
+  residenceAtBirth: Residence;
+  registerBookNo: string;
+  certificateNo: string;
+  /** ISO date-time of the registration. */
+  registeredAt: string;
+  issuedAtPlace: string;
+  registrarName: string;
 }
+
+export interface GuardianRef {
+  relationship: ParentRelationship;
+  idNumber: string;
+}
+
+/** What CamDigiKey needs to decide who may approve consent. */
+export interface GuardiansView extends PersonNames {
+  kidc: string;
+  dob: string;
+  guardians: GuardianRef[];
+}
+
+/** "LAST FIRST" — for display only. */
+export const fullNameKh = (p: Pick<PersonNames, 'lastNameKh' | 'firstNameKh'>) => `${p.lastNameKh} ${p.firstNameKh}`.trim();
+export const fullNameEn = (p: Pick<PersonNames, 'lastNameEn' | 'firstNameEn'>) => `${p.lastNameEn} ${p.firstNameEn}`.trim();
 
 /** Keep only the listed top-level keys (always keeps nothing else). */
 export function pickFields<T extends object>(obj: T, fields: readonly string[]): Partial<T> {
@@ -74,6 +125,71 @@ export function pickFields<T extends object>(obj: T, fields: readonly string[]):
   return out;
 }
 
+const isPlainObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+
+/** `a` covers `b` when they are equal or `b` is inside `a` (`father` covers `father.dob`). */
+export const pathCovers = (a: string, b: string): boolean => a === b || b.startsWith(`${a}.`);
+
+/**
+ * Keep only the given paths. A top-level path keeps the whole value; `father.lastNameKh` keeps that one
+ * key of `father` (a null parent stays null).
+ */
+export function pickPaths(obj: Record<string, unknown>, paths: readonly string[]): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const path of paths) {
+    const [head, ...rest] = path.split('.');
+    if (!head || !Object.prototype.hasOwnProperty.call(obj, head)) continue;
+    const value = obj[head];
+    if (rest.length === 0) {
+      out[head] = value;
+      continue;
+    }
+    if (!isPlainObject(value)) {
+      if (value === null) out[head] = null; // e.g. no father on the record
+      continue;
+    }
+    const sub = pickPaths(value, [rest.join('.')]);
+    const prev = out[head];
+    out[head] = isPlainObject(prev) ? { ...prev, ...sub } : sub;
+  }
+  return out;
+}
+
+/** Tree intersection of two path lists (`father` ∩ `father.dob` = `father.dob`). */
+export function intersectPaths(a: readonly string[], b: readonly string[]): string[] {
+  const out: string[] = [];
+  for (const p of a) {
+    for (const q of b) {
+      if (pathCovers(q, p)) out.push(p);
+      else if (pathCovers(p, q)) out.push(q);
+    }
+  }
+  return [...new Set(out)];
+}
+
+/**
+ * Paths returned and stripped by a pickPaths call, for the audit log: whole top-level keys, or
+ * `parent.key` entries for an object that was only partly released.
+ */
+export function describePick(original: unknown, picked: Record<string, unknown>): { returned: string[]; stripped: string[] } {
+  const returned: string[] = [];
+  const stripped: string[] = [];
+  if (!isPlainObject(original)) return { returned, stripped };
+  for (const [k, v] of Object.entries(original)) {
+    if (!(k in picked)) {
+      stripped.push(k);
+      continue;
+    }
+    const got = picked[k];
+    if (isPlainObject(v) && isPlainObject(got) && Object.keys(got).length < Object.keys(v).length) {
+      for (const sub of Object.keys(v)) (sub in got ? returned : stripped).push(`${k}.${sub}`);
+    } else {
+      returned.push(k);
+    }
+  }
+  return { returned, stripped };
+}
+
 /**
  * The nine correctable (administrative, commune-level) error types. Each MOI
  * validation rule reports one of these, so whatever validation can catch, a clerk
@@ -84,30 +200,46 @@ export function pickFields<T extends object>(obj: T, fields: readonly string[]):
 export enum CorrectionType {
   NAME_KH_SPELLING = 'NAME_KH_SPELLING',
   NAME_LATIN_SPELLING = 'NAME_LATIN_SPELLING',
-  SEX = 'SEX',
+  GENDER = 'GENDER',
   DATE_OF_BIRTH = 'DATE_OF_BIRTH',
   LUNAR_DATE_OF_BIRTH = 'LUNAR_DATE_OF_BIRTH',
   PLACE_OF_BIRTH = 'PLACE_OF_BIRTH',
   REGISTRATION_ADDRESS = 'REGISTRATION_ADDRESS',
   PARENT_DETAILS = 'PARENT_DETAILS',
   DUPLICATE_REGISTRATION = 'DUPLICATE_REGISTRATION',
+  /** Court only: a change of name (Khmer and Latin together), applied by the commune with the court decision number. */
+  NAME_CHANGE = 'NAME_CHANGE',
 }
 
-export const ALL_CORRECTION_TYPES = Object.values(CorrectionType);
+/** Changes only a court may order. The commune applies them when the clerk enters the court decision number. */
+export const COURT_ONLY_CORRECTION_TYPES: readonly CorrectionType[] = [CorrectionType.NAME_CHANGE];
+
+/** The 9 administrative corrections a commune may make on its own. */
+export const ALL_CORRECTION_TYPES = Object.values(CorrectionType).filter((t) => !COURT_ONLY_CORRECTION_TYPES.includes(t));
+
+/**
+ * A court decision number as written on the decision (e.g. `១២៣/២០២៦` or `123/2026`): 3–40 characters with at least
+ * one digit (Latin or Khmer). Anything else is not a number → null.
+ */
+export function normaliseCourtDecisionNo(v: unknown): string | null {
+  if (typeof v !== 'string') return null;
+  const s = v.trim().replace(/\s+/g, ' ');
+  return s.length >= 3 && s.length <= 40 && /[0-9០-៩]/.test(s) ? s : null;
+}
 
 /** Released record fields each correction type can change (drives event payloads). */
 export const CORRECTION_FIELDS: Record<CorrectionType, RecordField[]> = {
-  [CorrectionType.NAME_KH_SPELLING]: [RecordField.nameKh],
-  [CorrectionType.NAME_LATIN_SPELLING]: [RecordField.nameLatin],
-  [CorrectionType.SEX]: [RecordField.sex],
-  [CorrectionType.DATE_OF_BIRTH]: [RecordField.dateOfBirth, RecordField.lunarDateOfBirth],
-  [CorrectionType.LUNAR_DATE_OF_BIRTH]: [RecordField.lunarDateOfBirth],
+  [CorrectionType.NAME_KH_SPELLING]: [RecordField.lastNameKh, RecordField.firstNameKh],
+  [CorrectionType.NAME_LATIN_SPELLING]: [RecordField.lastNameEn, RecordField.firstNameEn],
+  [CorrectionType.GENDER]: [RecordField.gender],
+  [CorrectionType.DATE_OF_BIRTH]: [RecordField.dob, RecordField.lunarDob],
+  [CorrectionType.LUNAR_DATE_OF_BIRTH]: [RecordField.lunarDob],
   [CorrectionType.PLACE_OF_BIRTH]: [RecordField.placeOfBirth],
-  // Registration commune is internal (encoded in rootRecordId) — not released.
-  [CorrectionType.REGISTRATION_ADDRESS]: [],
-  [CorrectionType.PARENT_DETAILS]: [RecordField.parents, RecordField.parentNids],
+  [CorrectionType.REGISTRATION_ADDRESS]: [RecordField.residenceAtBirth],
+  [CorrectionType.PARENT_DETAILS]: [RecordField.father, RecordField.mother],
   // Cancelling a duplicate record does not change released fields of the surviving one.
   [CorrectionType.DUPLICATE_REGISTRATION]: [],
+  [CorrectionType.NAME_CHANGE]: [RecordField.lastNameKh, RecordField.firstNameKh, RecordField.lastNameEn, RecordField.firstNameEn],
 };
 
 export enum EventType {
@@ -115,10 +247,24 @@ export enum EventType {
   RecordCorrected = 'record.corrected',
   /** CamDigiKey → the requesting institution only. */
   ConsentDecided = 'consent.decided',
+  /** CamDigiKey → the gateway (which refuses the token from then on) and the requesting institution. */
+  ConsentRevoked = 'consent.revoked',
   /** MOI → CamDigiKey: ask the parents to confirm a draft registration. */
   RegistrationAwaitingParent = 'registration.awaiting_parent',
   /** MOI → audit/exchange only: a correction was refused (court order required). */
   CorrectionRejected = 'correction.rejected',
+  /** MOI → CamDigiKey: a first national ID was entered in the register (links the account, feeds KYC). */
+  NationalIdIssued = 'national_id.issued',
+}
+
+/** What CamDigiKey needs: the number for the account, and the fields its KYC check compares. */
+export interface NationalIdIssuedData extends PersonNames {
+  nid: string;
+  rootRecordId: string;
+  gender: Gender;
+  dob: string;
+  issuedDate: string;
+  expiredDate: string;
 }
 
 export interface ConsentDecidedData {
@@ -127,19 +273,28 @@ export interface ConsentDecidedData {
   status: 'APPROVED' | 'REJECTED';
 }
 
+/** The family withdrew a consent. `consentId` is the token's `jti`. */
+export interface ConsentRevokedData {
+  consentId: string;
+  consentRequestId: string;
+  requesterMember: string;
+  revokedAt: string;
+}
+
 export interface RegistrationAwaitingParentData {
   registrationId: string;
-  parentNids: string[];
-  child: { nameKh: string; nameLatin: string; sex: string; dateOfBirth: string };
-  hospitalName: string | null;
+  /** ID numbers of the parents who may confirm (in CamDigiKey). */
+  parentIdNumbers: string[];
+  child: PersonNames & { gender: string; dob: string };
+  /** Place of birth as on the certificate (no hospital name: that stays with MoH). */
+  placeOfBirth: Place;
   communeCode: string;
 }
 
-/** KH-120101-2020-000001 → KH-1201••-2020-••••01 (for public dashboards). */
+/** KIDC 1760895687 → 1••••••687 (for public dashboards: reserved digit + last 3 only). */
 export function maskRootRecordId(id: string | null | undefined): string | null {
   if (!id) return null;
-  const m = /^KH-(\d{4})\d{2}-(\d{4})-\d{4}(\d{2})$/.exec(id);
-  return m ? `KH-${m[1]}••-${m[2]}-••••${m[3]}` : `${id.slice(0, 4)}••••`;
+  return /^\d{10}$/.test(id) ? `${id[0]}••••••${id.slice(-3)}` : `${id.slice(0, 2)}••••`;
 }
 
 export interface GatewayEvent<T = unknown> {
@@ -152,17 +307,24 @@ export interface GatewayEvent<T = unknown> {
 }
 
 export interface RecordCreatedData {
-  rootRecordId: string;
+  kidc: string;
   /** MOH notification id the record originated from (if any). */
   notificationRef: string | null;
 }
 
+/** ADMINISTRATIVE: one of the 9 commune corrections. COURT_DECISION: a change only a court may order, with its decision number. */
+export type CorrectionLegalBasis = 'ADMINISTRATIVE' | 'COURT_DECISION';
+
+/**
+ * A notice, not the data: the version and the NAMES of the changed fields (filtered per holder by the gateway).
+ * A holder pulls the new values itself through CamDX (getRecordUpdate), and gets only the fields it holds.
+ */
 export interface RecordCorrectedData {
   version: number;
   correctionType: CorrectionType;
-  changedFields: RecordField[];
-  /** New values of the changed fields (filtered per subscriber by the gateway). */
-  record: Partial<RootRecordView>;
+  legalBasis: CorrectionLegalBasis;
+  /** Changed record paths (top-level fields, or `father.x` once filtered for a holder). */
+  changedFields: string[];
 }
 
 export type ConsentApproverRole = 'GUARDIAN' | 'SUBJECT';
@@ -175,7 +337,8 @@ export interface ConsentClaims {
   /** Requesting member code. */
   aud: MemberCode | string;
   purpose: string;
-  fields: RecordField[];
+  /** Record paths the subject agreed to release (see RECORD_PATHS). */
+  fields: string[];
   /** Consent id. */
   jti: string;
   iat: number;
@@ -184,4 +347,8 @@ export interface ConsentClaims {
 }
 
 export const CONSENT_TTL_SECONDS = 15 * 60;
+/**
+ * From this age a young person decides about their own data — but only once they can sign in to CamDigiKey, which
+ * needs a national ID card. Until they have their own account, a parent on the birth record approves.
+ */
 export const AGE_OF_SELF_CONSENT = 15;

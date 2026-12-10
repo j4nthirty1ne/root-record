@@ -2,17 +2,27 @@ import 'reflect-metadata';
 import { Logger, ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { SwaggerModule } from '@nestjs/swagger';
-import { writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { AppModule } from './app.module';
 import { instConfig } from './common/config';
-import { buildOpenApi } from './openapi';
+import { buildOpenApi, SPLIT, splitOpenApi } from './openapi';
 
 async function bootstrap(): Promise<void> {
   // `node dist/main.js --openapi <file>`: write the spec for the typed frontend client and exit (no DB needed).
+  // `--openapi-split <dir>`: one file per mock service (docs/openapi), each marked with its contract status.
   const outIdx = process.argv.indexOf('--openapi');
-  if (outIdx > 0) {
+  const splitIdx = process.argv.indexOf('--openapi-split');
+  if (outIdx > 0 || splitIdx > 0) {
     const app = await NestFactory.create(AppModule, { logger: false, abortOnError: false });
-    writeFileSync(process.argv[outIdx + 1]!, JSON.stringify(buildOpenApi(app), null, 2));
+    const doc = buildOpenApi(app);
+    if (outIdx > 0) writeFileSync(process.argv[outIdx + 1]!, JSON.stringify(doc, null, 2));
+    if (splitIdx > 0) {
+      const dir = process.argv[splitIdx + 1]!;
+      mkdirSync(dir, { recursive: true });
+      for (const part of SPLIT) writeFileSync(join(dir, part.file), `${JSON.stringify(splitOpenApi(doc, part), null, 2)}
+`);
+    }
     await app.close();
     return;
   }

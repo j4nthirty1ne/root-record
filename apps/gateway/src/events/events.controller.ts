@@ -1,11 +1,13 @@
 import { Body, Controller, Headers, HttpCode, Post, Res } from '@nestjs/common';
 import { ApiHeader, ApiOperation, ApiProperty, ApiTags } from '@nestjs/swagger';
-import { ErrorCode, EventType, MemberCode } from '@rr/shared';
+import { ConsentRevokedData, ErrorCode, EventType, H, MemberCode } from '@rr/shared';
 import type { Response } from 'express';
-import { IsEnum, IsObject, IsOptional, IsString, Matches } from 'class-validator';
+import { IsEnum, IsObject, IsOptional } from 'class-validator';
 import { randomUUID } from 'node:crypto';
 import { AuditService } from '../audit/audit.service';
+import { bodyFieldPaths } from '../audit/hash-chain';
 import { GatewayError } from '../common/gateway-error';
+import { IsKidc, KIDC_DESCRIPTION, KIDC_EXAMPLE } from '../common/is-kidc';
 import { PrismaService } from '../prisma.service';
 import { ProxyService } from '../proxy/proxy.service';
 import { RegistryService } from '../registry/registry.service';
@@ -15,10 +17,9 @@ class PublishEventDto {
   @IsEnum(EventType)
   eventType!: EventType;
 
-  @ApiProperty({ example: 'KH-120101-2026-000001', required: false, nullable: true })
+  @ApiProperty({ example: KIDC_EXAMPLE, description: KIDC_DESCRIPTION, required: false, nullable: true })
   @IsOptional()
-  @IsString()
-  @Matches(/^KH-\d{6}-\d{4}-\d{6}$/)
+  @IsKidc()
   subjectRootRecordId?: string | null;
 
   @ApiProperty({ type: Object })
@@ -32,7 +33,9 @@ const PUBLISHERS: Record<EventType, string[]> = {
   [EventType.RecordCorrected]: [MemberCode.MOI],
   [EventType.RegistrationAwaitingParent]: [MemberCode.MOI],
   [EventType.CorrectionRejected]: [MemberCode.MOI],
+  [EventType.NationalIdIssued]: [MemberCode.MOI],
   [EventType.ConsentDecided]: [MemberCode.CAMDIGIKEY],
+  [EventType.ConsentRevoked]: [MemberCode.CAMDIGIKEY],
 };
 
 @ApiTags('events')
@@ -64,6 +67,7 @@ export class EventsController {
       if (!PUBLISHERS[dto.eventType].includes(auth.member)) {
         throw new GatewayError(403, ErrorCode.ACCESS_DENIED, `${auth.member} may not publish ${dto.eventType}`);
       }
+      if (dto.eventType === EventType.ConsentRevoked) await this.revoke(dto.data, dto.subjectRootRecordId ?? null);
       const event = await this.prisma.outboxEvent.create({
         data: {
           eventType: dto.eventType,
@@ -72,21 +76,25 @@ export class EventsController {
           payload: dto.data as object,
         },
       });
+      out = this.proxy.respond(202, { eventId: event.id, requestId }, requestId);
       await this.audit.write({
         requestId,
         client,
         service: `EVENT ${dto.eventType} (publish)`,
         subjectRootRecordId: dto.subjectRootRecordId,
         fieldsReturned: [],
+        fieldsSent: bodyFieldPaths(dto.data),
         status: 'ACCEPTED',
         httpStatus: 202,
         kind: 'EVENT_PUBLISH',
         providerMember: 'GATEWAY',
         detail: dto.eventType === EventType.CorrectionRejected ? 'COURT_ORDER_REQUIRED' : null,
+        responseTimestamp: out.headers[H.timestamp] ?? null,
+        responseSignature: out.headers[H.responseSignature] ?? null,
       });
-      out = this.proxy.respond(202, { eventId: event.id, requestId }, requestId);
     } catch (err) {
       const e = err instanceof GatewayError ? err : new GatewayError(500, ErrorCode.UPSTREAM_UNREACHABLE, String(err), 'ERROR');
+      out = this.proxy.respond(e.status, { error: e.code, message: e.message, requestId }, requestId);
       await this.audit.write({
         requestId,
         client,
@@ -97,9 +105,27 @@ export class EventsController {
         detail: e.code,
         kind: 'EVENT_PUBLISH',
         providerMember: 'GATEWAY',
+        responseTimestamp: out.headers[H.timestamp] ?? null,
+        responseSignature: out.headers[H.responseSignature] ?? null,
       });
-      out = this.proxy.respond(e.status, { error: e.code, message: e.message, requestId }, requestId);
     }
     res.status(out.status).set(out.headers).send(out.body);
+  }
+
+  /**
+   * consent.revoked: from this moment the gateway refuses the token (before CamDigiKey's revoke call returns), and
+   * the outbox tells the requesting institution.
+   */
+  private async revoke(data: Record<string, unknown>, subject: string | null): Promise<void> {
+    const d = data as Partial<ConsentRevokedData>;
+    if (typeof d.consentId !== 'string' || typeof d.consentRequestId !== 'string' || typeof d.requesterMember !== 'string') {
+      throw new GatewayError(400, ErrorCode.VALIDATION_FAILED, 'consent.revoked needs consentId, consentRequestId and requesterMember', 'BAD_REQUEST');
+    }
+    const revokedAt = typeof d.revokedAt === 'string' && !Number.isNaN(Date.parse(d.revokedAt)) ? new Date(d.revokedAt) : new Date();
+    await this.prisma.revokedConsent.upsert({
+      where: { consentId: d.consentId },
+      create: { consentId: d.consentId, consentRequestId: d.consentRequestId, requesterMember: d.requesterMember, subjectRootRecordId: subject, revokedAt },
+      update: {},
+    });
   }
 }

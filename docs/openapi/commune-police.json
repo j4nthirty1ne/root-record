@@ -1,0 +1,717 @@
+{
+  "openapi": "3.0.0",
+  "paths": {
+    "/commune-police/family-books/members": {
+      "post": {
+        "description": "No family book for the parents → a pending task \"ត្រូវបង្កើតសៀវភៅគ្រួសារ\" for the police post (status PENDING_TASK), not an error.",
+        "operationId": "FamilyBookGateway_addMember",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FamilyBookMemberAddDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FamilyBookAddResultDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
+        "summary": "[gateway only, MOI] family-book-member-add: add a newly registered child to the family book the parents hold",
+        "tags": [
+          "commune-police"
+        ]
+      }
+    },
+    "/commune-police/family-books/holder/{nid}": {
+      "get": {
+        "operationId": "FamilyBookGateway_holderBook",
+        "parameters": [
+          {
+            "name": "nid",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FamilyBookDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
+        "summary": "[gateway only, CamDigiKey] family-book-get: the family book the signed-in holder keeps (head of family or spouse)",
+        "tags": [
+          "commune-police"
+        ]
+      }
+    },
+    "/commune-police/office/family-books": {
+      "get": {
+        "operationId": "CommunePoliceOffice_list",
+        "parameters": [
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "description": "Book number, ID number, KIDC or a name (Khmer or Latin)",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FamilyBookSummaryDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "summary": "Family books at the police post, most recently changed first; q = book no., ID number, KIDC or name",
+        "tags": [
+          "commune-police"
+        ]
+      }
+    },
+    "/commune-police/office/family-books/{bookNo}": {
+      "get": {
+        "operationId": "CommunePoliceOffice_book",
+        "parameters": [
+          {
+            "name": "bookNo",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FamilyBookDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "One family book with every line and where it came from",
+        "tags": [
+          "commune-police"
+        ]
+      }
+    },
+    "/commune-police/office/tasks": {
+      "get": {
+        "operationId": "CommunePoliceOffice_tasks",
+        "parameters": [
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "OPEN",
+                "DONE"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PendingTaskDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "summary": "Pending work, e.g. \"ត្រូវបង្កើតសៀវភៅគ្រួសារ\" when a newborn’s parents have no family book",
+        "tags": [
+          "commune-police"
+        ]
+      }
+    }
+  },
+  "info": {
+    "title": "Commune police family books (mock)",
+    "description": "Assumed contract — to confirm with the ministry. This contract is what the Root Record prototype assumes; no public specification exists. Field names and paths may change once confirmed.",
+    "version": "0.3.0",
+    "contact": {},
+    "x-contract-status": "assumed"
+  },
+  "tags": [
+    {
+      "name": "commune-police",
+      "description": "Commune administrative police post (ប៉ុស្តិ៍នគរបាលរដ្ឋបាល): family books and residence books. Assumed contract — to confirm with the ministry."
+    }
+  ],
+  "servers": [],
+  "components": {
+    "securitySchemes": {
+      "bearer": {
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "type": "http"
+      },
+      "gateway-signature": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-Gateway-Signature"
+      }
+    },
+    "schemas": {
+      "BirthRecordRefDto": {
+        "type": "object",
+        "properties": {
+          "communeCode": {
+            "type": "string",
+            "example": "120101"
+          },
+          "registerBookNo": {
+            "type": "string",
+            "example": "01/2026"
+          },
+          "certificateNo": {
+            "type": "string",
+            "example": "0001"
+          },
+          "version": {
+            "type": "number",
+            "example": 1,
+            "description": "Birth record version the line was copied from"
+          }
+        },
+        "required": [
+          "communeCode",
+          "registerBookNo",
+          "certificateNo",
+          "version"
+        ]
+      },
+      "BirthRecordRefInDto": {
+        "type": "object",
+        "properties": {
+          "communeCode": {
+            "type": "string",
+            "example": "120101"
+          },
+          "registerBookNo": {
+            "type": "string",
+            "example": "01/2026"
+          },
+          "certificateNo": {
+            "type": "string",
+            "example": "0001"
+          },
+          "version": {
+            "type": "number",
+            "example": 1,
+            "description": "Birth record version (kept as evidence)"
+          }
+        },
+        "required": [
+          "communeCode",
+          "registerBookNo",
+          "certificateNo",
+          "version"
+        ]
+      },
+      "FamilyBookAddResultDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ADDED",
+              "ALREADY_MEMBER",
+              "PENDING_TASK"
+            ]
+          },
+          "familyBookNo": {
+            "type": "string",
+            "nullable": true,
+            "example": "FB-120101-0035"
+          },
+          "seq": {
+            "type": "number",
+            "nullable": true,
+            "example": 3
+          },
+          "relationship": {
+            "type": "string",
+            "nullable": true,
+            "example": "កូន"
+          },
+          "task": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FamilyBookTaskRefDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "status",
+          "familyBookNo",
+          "seq",
+          "relationship",
+          "task"
+        ]
+      },
+      "FamilyBookDto": {
+        "type": "object",
+        "properties": {
+          "bookNo": {
+            "type": "string",
+            "example": "FB-120101-0035"
+          },
+          "issuedAt": {
+            "type": "string",
+            "example": "2021-11-15"
+          },
+          "issuedBy": {
+            "type": "string",
+            "example": "ប៉ុស្តិ៍នគរបាលរដ្ឋបាលសង្កាត់ទន្លេបាសាក់"
+          },
+          "updatedAt": {
+            "type": "string"
+          },
+          "household": {
+            "$ref": "#/components/schemas/HouseholdDto"
+          },
+          "residenceBookNo": {
+            "type": "string",
+            "nullable": true,
+            "example": "RB-120101-0035",
+            "description": "Residence book (សៀវភៅស្នាក់នៅ) of the same household"
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FamilyBookMemberDto"
+            }
+          }
+        },
+        "required": [
+          "bookNo",
+          "issuedAt",
+          "issuedBy",
+          "updatedAt",
+          "household",
+          "residenceBookNo",
+          "members"
+        ]
+      },
+      "FamilyBookEvidenceDto": {
+        "type": "object",
+        "properties": {
+          "service": {
+            "type": "string",
+            "example": "family-book-member-add"
+          },
+          "client": {
+            "type": "string",
+            "example": "CAMBODIA/GOV/MOI/CIVIL_REGISTRY"
+          },
+          "gatewayRequestId": {
+            "type": "string"
+          },
+          "recordRef": {
+            "$ref": "#/components/schemas/BirthRecordRefDto"
+          },
+          "receivedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "service",
+          "client",
+          "gatewayRequestId",
+          "recordRef",
+          "receivedAt"
+        ]
+      },
+      "FamilyBookMemberAddDto": {
+        "type": "object",
+        "properties": {
+          "recordRef": {
+            "$ref": "#/components/schemas/BirthRecordRefInDto"
+          },
+          "kidc": {
+            "type": "string",
+            "example": "1760895687",
+            "description": "KIDC (prototype, NSPI 2017–2026): 10 digits, reserved digit 1 or 9, 8 random digits, Mod 11 check digit"
+          },
+          "lastNameKh": {
+            "type": "string",
+            "example": "កែវ"
+          },
+          "firstNameKh": {
+            "type": "string",
+            "example": "សុវណ្ណ"
+          },
+          "lastNameEn": {
+            "type": "string",
+            "example": "KEO"
+          },
+          "firstNameEn": {
+            "type": "string",
+            "example": "SOVANN"
+          },
+          "gender": {
+            "type": "string",
+            "enum": [
+              "M",
+              "F"
+            ]
+          },
+          "dob": {
+            "type": "string",
+            "example": "2026-12-10"
+          },
+          "motherNid": {
+            "type": "string",
+            "nullable": true,
+            "example": "100000001"
+          },
+          "fatherNid": {
+            "type": "string",
+            "nullable": true,
+            "example": "100000002"
+          }
+        },
+        "required": [
+          "recordRef",
+          "kidc",
+          "lastNameKh",
+          "firstNameKh",
+          "lastNameEn",
+          "firstNameEn",
+          "gender",
+          "dob"
+        ]
+      },
+      "FamilyBookMemberDto": {
+        "type": "object",
+        "properties": {
+          "seq": {
+            "type": "number",
+            "example": 3
+          },
+          "relationship": {
+            "type": "string",
+            "example": "កូន",
+            "description": "មេគ្រួសារ, ប្រពន្ធ, ប្តី or កូន"
+          },
+          "nid": {
+            "type": "string",
+            "nullable": true,
+            "example": "100000002"
+          },
+          "kidc": {
+            "type": "string",
+            "nullable": true,
+            "description": "KIDC (prototype)"
+          },
+          "lastNameKh": {
+            "type": "string",
+            "example": "កែវ"
+          },
+          "firstNameKh": {
+            "type": "string",
+            "example": "សុវណ្ណ"
+          },
+          "lastNameEn": {
+            "type": "string",
+            "example": "KEO"
+          },
+          "firstNameEn": {
+            "type": "string",
+            "example": "SOVANN"
+          },
+          "gender": {
+            "type": "string",
+            "enum": [
+              "M",
+              "F"
+            ]
+          },
+          "dob": {
+            "type": "string",
+            "example": "2026-12-10"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "COUNTER",
+              "MOI"
+            ],
+            "description": "COUNTER: written at the police post; MOI: added from a birth record over CamDX"
+          },
+          "evidence": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FamilyBookEvidenceDto"
+              }
+            ]
+          },
+          "addedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "seq",
+          "relationship",
+          "nid",
+          "kidc",
+          "lastNameKh",
+          "firstNameKh",
+          "lastNameEn",
+          "firstNameEn",
+          "gender",
+          "dob",
+          "source",
+          "evidence",
+          "addedAt"
+        ]
+      },
+      "FamilyBookSummaryDto": {
+        "type": "object",
+        "properties": {
+          "bookNo": {
+            "type": "string",
+            "example": "FB-120101-0035"
+          },
+          "headNameKh": {
+            "type": "string",
+            "example": "កែវ រិទ្ធី"
+          },
+          "headNameEn": {
+            "type": "string",
+            "example": "KEO RITHY"
+          },
+          "addressKh": {
+            "type": "string"
+          },
+          "communeCode": {
+            "type": "string",
+            "example": "120101"
+          },
+          "memberCount": {
+            "type": "number"
+          },
+          "lastMoiAddAt": {
+            "type": "string",
+            "nullable": true,
+            "description": "When a line was last added from MOI over CamDX"
+          }
+        },
+        "required": [
+          "bookNo",
+          "headNameKh",
+          "headNameEn",
+          "addressKh",
+          "communeCode",
+          "memberCount",
+          "lastMoiAddAt"
+        ]
+      },
+      "FamilyBookTaskRefDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "CREATE_FAMILY_BOOK",
+              "CHOOSE_FAMILY_BOOK"
+            ]
+          },
+          "titleKh": {
+            "type": "string",
+            "example": "ត្រូវបង្កើតសៀវភៅគ្រួសារ"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "titleKh"
+        ]
+      },
+      "HouseholdDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "HH-120101-0035"
+          },
+          "communeCode": {
+            "type": "string",
+            "example": "120101"
+          },
+          "villageCode": {
+            "type": "string",
+            "example": "12010103"
+          },
+          "addressKh": {
+            "type": "string",
+            "example": "ផ្ទះលេខ ១២ ផ្លូវ ៣០៨ ភូមិ៣ សង្កាត់ទន្លេបាសាក់ ខណ្ឌចំការមន រាជធានីភ្នំពេញ"
+          }
+        },
+        "required": [
+          "id",
+          "communeCode",
+          "villageCode",
+          "addressKh"
+        ]
+      },
+      "PendingTaskDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "CREATE_FAMILY_BOOK",
+              "CHOOSE_FAMILY_BOOK"
+            ]
+          },
+          "titleKh": {
+            "type": "string",
+            "example": "ត្រូវបង្កើតសៀវភៅគ្រួសារ"
+          },
+          "child": {
+            "$ref": "#/components/schemas/TaskChildDto"
+          },
+          "parentNids": {
+            "example": [
+              "100000003"
+            ],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "evidence": {
+            "$ref": "#/components/schemas/FamilyBookEvidenceDto"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "OPEN",
+              "DONE"
+            ]
+          },
+          "createdAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "titleKh",
+          "child",
+          "parentNids",
+          "evidence",
+          "status",
+          "createdAt"
+        ]
+      },
+      "TaskChildDto": {
+        "type": "object",
+        "properties": {
+          "kidc": {
+            "type": "string"
+          },
+          "lastNameKh": {
+            "type": "string"
+          },
+          "firstNameKh": {
+            "type": "string"
+          },
+          "lastNameEn": {
+            "type": "string"
+          },
+          "firstNameEn": {
+            "type": "string"
+          },
+          "gender": {
+            "type": "string",
+            "enum": [
+              "M",
+              "F"
+            ]
+          },
+          "dob": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kidc",
+          "lastNameKh",
+          "firstNameKh",
+          "lastNameEn",
+          "firstNameEn",
+          "gender",
+          "dob"
+        ]
+      }
+    }
+  }
+}

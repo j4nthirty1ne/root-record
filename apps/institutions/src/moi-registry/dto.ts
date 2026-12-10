@@ -1,34 +1,83 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { ALL_CORRECTION_TYPES } from '@rr/shared';
-import { IsIn, IsISO8601, IsNotEmpty, IsObject, IsOptional, IsString, Matches } from 'class-validator';
+import { ALL_CORRECTION_TYPES, COURT_ONLY_CORRECTION_TYPES, HEIGHT_CM_RANGE } from '@rr/shared';
+import { Type } from 'class-transformer';
+import { IsIn, IsInt, IsISO8601, IsNotEmpty, IsObject, IsOptional, IsString, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator';
+import { AdminCodesDto } from '../common/admin-codes.dto';
 
 const NID = /^\d{9}$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
+/** Admin-area code (Ministry of Planning 2023 list); whether it exists is checked by validation. */
+const AREA = /^\d{1,12}$/;
 
-/** Sent by MOH (through the gateway) for each hospital birth. */
+/** ទីកន្លែងសម្រាល: where the baby was delivered. Shown to the clerk only — never copied into the birth record. */
+export class PlaceOfDeliveryInDto {
+  @ApiProperty({ example: 'H-PP-001' }) @IsString() @IsNotEmpty() hospitalId!: string;
+  @ApiProperty({ example: '12020203', description: 'Village code of the hospital' }) @Matches(AREA) villageCode!: string;
+}
+
+/** Sent by MOH (through the gateway) for each hospital birth. The hospital name is not sent. */
 export class CreateDraftDto {
   @ApiProperty({ description: 'MOH notification id' }) @IsString() @IsNotEmpty() notificationId!: string;
-  @ApiProperty({ example: 'H-PP-001' }) @IsString() @IsNotEmpty() hospitalId!: string;
-  @ApiProperty({ example: '100000001' }) @Matches(NID) motherNid!: string;
-  @ApiPropertyOptional({ example: '100000002' }) @IsOptional() @Matches(NID) fatherNid?: string;
-  @ApiProperty({ enum: ['M', 'F'] }) @IsIn(['M', 'F']) childSex!: 'M' | 'F';
+  @ApiProperty({ example: '100000001' }) @Matches(NID) motherIdNumber!: string;
+  @ApiPropertyOptional({ example: '100000002' }) @IsOptional() @Matches(NID) fatherIdNumber?: string;
+  @ApiProperty({ enum: ['M', 'F'] }) @IsIn(['M', 'F']) gender!: 'M' | 'F';
   @ApiProperty({ example: '2026-11-25T01:30:00.000Z' }) @IsISO8601() birthAt!: string;
-  @ApiProperty({ example: '120202', description: 'Commune code of the place of birth' }) @Matches(/^\d{6}$/) placeCode!: string;
-  @ApiProperty({ example: 'កែវ សុវណ្ណ' }) @IsString() @IsNotEmpty() proposedNameKh!: string;
-  @ApiProperty({ example: 'KEO SOVANN' }) @IsString() @IsNotEmpty() proposedNameLatin!: string;
+  @ApiProperty({
+    type: AdminCodesDto,
+    description:
+      'ទីលំនៅអចិន្ត្រៃយ៍របស់ឪពុកម្តាយ. The draft goes to this commune/sangkat (which issues the record); it becomes the place of birth and the residence at birth.',
+  })
+  @ValidateNested()
+  @Type(() => AdminCodesDto)
+  parentsResidence!: AdminCodesDto;
+  @ApiProperty({ type: PlaceOfDeliveryInDto }) @ValidateNested() @Type(() => PlaceOfDeliveryInDto) placeOfDelivery!: PlaceOfDeliveryInDto;
+  @ApiProperty({ example: 'កែវ' }) @IsString() @IsNotEmpty() lastNameKh!: string;
+  @ApiProperty({ example: 'សុវណ្ណ' }) @IsString() @IsNotEmpty() firstNameKh!: string;
+  @ApiProperty({ example: 'KEO' }) @IsString() @IsNotEmpty() lastNameEn!: string;
+  @ApiProperty({ example: 'SOVANN' }) @IsString() @IsNotEmpty() firstNameEn!: string;
+}
+
+/** In Cambodia send `code` (village code; names are filled from the list). Abroad send `country` + free-text names and `code: null`. */
+export class PlaceInputDto {
+  @ApiPropertyOptional({ type: String, nullable: true, example: '12020203' }) @IsOptional() @Matches(AREA) code?: string | null;
+  @ApiPropertyOptional() @IsOptional() @IsString() village?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() commune?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() district?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() province?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() country?: string;
+}
+
+/** Clerk edits to one parent (merged into what is on the draft). */
+export class ParentPatchDto {
+  @ApiPropertyOptional() @IsOptional() @IsString() lastNameKh?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() firstNameKh?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() lastNameEn?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() firstNameEn?: string;
+  @ApiPropertyOptional({ example: 'KHM' }) @IsOptional() @IsString() nationality?: string;
+  @ApiPropertyOptional({ example: '1995-03-12' }) @IsOptional() @Matches(DATE) dob?: string;
+  @ApiPropertyOptional({ type: PlaceInputDto }) @IsOptional() @ValidateNested() @Type(() => PlaceInputDto) placeOfBirth?: PlaceInputDto;
+  @ApiPropertyOptional({ description: 'Setting a new ID number re-fills the parent from the national ID register' })
+  @IsOptional()
+  @Matches(NID)
+  idNumber?: string;
 }
 
 /** Clerk edits to a draft. Every edit is validated; errors block the save. */
 export class UpdateDraftDto {
-  @ApiPropertyOptional() @IsOptional() @IsString() nameKh?: string;
-  @ApiPropertyOptional() @IsOptional() @IsString() nameLatin?: string;
-  @ApiPropertyOptional({ enum: ['M', 'F'] }) @IsOptional() @IsString() sex?: string;
-  @ApiPropertyOptional({ example: '2026-11-25' }) @IsOptional() @Matches(DATE) dateOfBirth?: string;
-  @ApiPropertyOptional({ example: '12' }) @IsOptional() @Matches(/^\d{2}$/) provinceCode?: string;
-  @ApiPropertyOptional({ example: '1201' }) @IsOptional() @Matches(/^\d{4}$/) districtCode?: string;
-  @ApiPropertyOptional({ example: '120101' }) @IsOptional() @Matches(/^\d{6}$/) communeCode?: string;
-  @ApiPropertyOptional({ example: '120202' }) @IsOptional() @Matches(/^\d{6}$/) placeOfBirthCode?: string;
-  @ApiPropertyOptional() @IsOptional() @Matches(NID) fatherNid?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() lastNameKh?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() firstNameKh?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() lastNameEn?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() firstNameEn?: string;
+  @ApiPropertyOptional({ enum: ['M', 'F'] }) @IsOptional() @IsString() gender?: string;
+  @ApiPropertyOptional({ example: '2026-11-25' }) @IsOptional() @Matches(DATE) dob?: string;
+  @ApiPropertyOptional({ example: 'KHM' }) @IsOptional() @IsString() nationality?: string;
+  @ApiPropertyOptional({ example: '12' }) @IsOptional() @Matches(AREA) provinceCode?: string;
+  @ApiPropertyOptional({ example: '1201' }) @IsOptional() @Matches(AREA) districtCode?: string;
+  @ApiPropertyOptional({ example: '120101' }) @IsOptional() @Matches(AREA) communeCode?: string;
+  @ApiPropertyOptional({ example: '12010101', description: 'Village code of the residence at birth' }) @IsOptional() @Matches(AREA) residenceVillageCode?: string;
+  @ApiPropertyOptional({ example: '12020203', description: 'Village code of the place of birth' }) @IsOptional() @Matches(AREA) placeOfBirthCode?: string;
+  @ApiPropertyOptional({ type: ParentPatchDto }) @IsOptional() @ValidateNested() @Type(() => ParentPatchDto) mother?: ParentPatchDto;
+  @ApiPropertyOptional({ type: ParentPatchDto }) @IsOptional() @ValidateNested() @Type(() => ParentPatchDto) father?: ParentPatchDto;
 }
 
 export class ParentConfirmDto {
@@ -37,19 +86,52 @@ export class ParentConfirmDto {
   confirmedByNid!: string;
 }
 
+/**
+ * Sent by GDI (through the gateway) once the photo and fingerprints are taken: only what was measured at the counter.
+ * Names, date and place of birth come from the root record, and the address from the registered residence.
+ */
+export class RegisterNationalIdDto {
+  @ApiProperty({ example: 168, minimum: HEIGHT_CM_RANGE.min, maximum: HEIGHT_CM_RANGE.max, description: 'កំពស់, in cm' })
+  @IsInt()
+  @Min(HEIGHT_CM_RANGE.min)
+  @Max(HEIGHT_CM_RANGE.max)
+  heightCm!: number;
+
+  @ApiPropertyOptional({ example: 'ប្រជ្រុយ ០,២ស.ម ក្រោមត្រចៀកស្តាំ', maxLength: 120, description: 'ភិនភាគ: visible marks (mole, scar…), if any' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  distinguishingMarks?: string;
+}
+
 export class CorrectionDto {
   @ApiProperty({
-    description: `One of: ${ALL_CORRECTION_TYPES.join(', ')}. Anything else → COURT_ORDER_REQUIRED.`,
+    description:
+      `One of the 9 administrative types: ${ALL_CORRECTION_TYPES.join(', ')}; or, with courtDecisionNo, a court-only type: ` +
+      `${COURT_ONLY_CORRECTION_TYPES.join(', ')}. Anything else, or a change beyond a type's limits without courtDecisionNo → COURT_ORDER_REQUIRED.`,
     example: 'NAME_LATIN_SPELLING',
   })
   @IsString()
   @IsNotEmpty()
   type!: string;
 
-  @ApiPropertyOptional({ type: 'object', additionalProperties: { type: 'string', nullable: true }, example: { nameLatin: 'TEP CHANMONY' } })
+  @ApiPropertyOptional({ type: 'object', additionalProperties: { type: 'string', nullable: true }, example: { firstNameEn: 'CHANMONY' } })
   @IsOptional()
   @IsObject()
   changes?: Record<string, unknown>;
+
+  @ApiPropertyOptional({
+    example: '១២៣/២០២៦',
+    maxLength: 60,
+    description:
+      'Number of the court decision that orders this change. Needed for a change beyond what a commune may correct (a new name, ' +
+      'a date of birth moved by more than 31 days, another parent): without it that change is refused with COURT_ORDER_REQUIRED. ' +
+      '3–40 characters with at least one digit.',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(60)
+  courtDecisionNo?: string;
 
   @ApiProperty({ example: 'Spelling error on the original certificate' }) @IsString() @IsNotEmpty() reason!: string;
   @ApiProperty({ example: 'CLERK-120202-01' }) @IsString() @IsNotEmpty() requestedBy!: string;

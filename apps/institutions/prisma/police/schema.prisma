@@ -1,0 +1,133 @@
+// Owns ONLY the "police" Postgres schema: the commune administrative police post (ប៉ុស្តិ៍នគរបាលរដ្ឋបាល),
+// which keeps each household's family book (សៀវភៅគ្រួសារ) and residence book (សៀវភៅស្នាក់នៅ).
+generator client {
+  provider     = "prisma-client"
+  output       = "../../src/commune-police/generated/prisma"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "postgresql"
+  schemas  = ["police"]
+}
+
+/// A dwelling at an address. One household has one family book and one residence book here.
+model Household {
+  id             String          @id
+  communeCode    String          @map("commune_code")
+  villageCode    String          @map("village_code")
+  houseNo        String          @map("house_no")
+  street         String?
+  /// The full address as written in the books (Khmer).
+  addressKh      String          @map("address_kh")
+  createdAt      DateTime        @default(now()) @map("created_at")
+  familyBooks    FamilyBook[]
+  residenceBooks ResidenceBook[]
+
+  @@index([communeCode])
+  @@map("household")
+  @@schema("police")
+}
+
+model FamilyBook {
+  id          String             @id @default(uuid())
+  /// Book number as printed on the cover.
+  bookNo      String             @unique @map("book_no")
+  householdId String             @map("household_id")
+  household   Household          @relation(fields: [householdId], references: [id])
+  issuedAt    DateTime           @map("issued_at") @db.Date
+  /// The police post that issued the book (Khmer).
+  issuedBy    String             @map("issued_by")
+  updatedAt   DateTime           @updatedAt @map("updated_at")
+  members     FamilyBookMember[]
+
+  @@map("family_book")
+  @@schema("police")
+}
+
+/// One line in a family book: the head, the spouse, the children.
+model FamilyBookMember {
+  id           Int        @id @default(autoincrement())
+  familyBookId String     @map("family_book_id")
+  familyBook   FamilyBook @relation(fields: [familyBookId], references: [id])
+  /// Line number in the book (1 = head of family).
+  seq          Int
+  /// Khmer, as written in the book: មេគ្រួសារ, ប្រពន្ធ, ប្តី, កូន.
+  relationship String
+  /// National ID number (adults with a card).
+  nid          String?
+  /// KIDC of the birth record (people registered at birth).
+  kidc         String?
+  lastNameKh   String     @map("last_name_kh")
+  firstNameKh  String     @map("first_name_kh")
+  lastNameEn   String     @map("last_name_en")
+  firstNameEn  String     @map("first_name_en")
+  gender       String
+  dob          DateTime   @db.Date
+  /// COUNTER (written at the police post) or MOI (added from a birth record over CamDX).
+  source       String
+  /// When source = MOI: { service, client, gatewayRequestId, recordRef: { kidc, communeCode, registerBookNo, certificateNo, version }, receivedAt }.
+  evidence     Json?
+  addedAt      DateTime   @default(now()) @map("added_at")
+
+  @@unique([familyBookId, seq])
+  @@unique([familyBookId, kidc])
+  @@index([nid])
+  @@map("family_book_member")
+  @@schema("police")
+}
+
+model ResidenceBook {
+  id          String                @id @default(uuid())
+  bookNo      String                @unique @map("book_no")
+  householdId String                @map("household_id")
+  household   Household             @relation(fields: [householdId], references: [id])
+  issuedAt    DateTime              @map("issued_at") @db.Date
+  issuedBy    String                @map("issued_by")
+  members     ResidenceBookMember[]
+
+  @@map("residence_book")
+  @@schema("police")
+}
+
+/// A person living at the address (may include relatives outside the family book).
+model ResidenceBookMember {
+  id              Int           @id @default(autoincrement())
+  residenceBookId String        @map("residence_book_id")
+  residenceBook   ResidenceBook @relation(fields: [residenceBookId], references: [id])
+  seq             Int
+  relationship    String
+  nid             String?
+  kidc            String?
+  lastNameKh      String        @map("last_name_kh")
+  firstNameKh     String        @map("first_name_kh")
+  gender          String
+  dob             DateTime      @db.Date
+  movedInAt       DateTime      @map("moved_in_at") @db.Date
+
+  @@unique([residenceBookId, seq])
+  @@index([nid])
+  @@map("residence_book_member")
+  @@schema("police")
+}
+
+/// Work for the police post that a CamDX call could not finish on its own, e.g. "ត្រូវបង្កើតសៀវភៅគ្រួសារ".
+model PendingTask {
+  id          String    @id @default(uuid())
+  /// CREATE_FAMILY_BOOK
+  type        String
+  titleKh     String    @map("title_kh")
+  /// The child the task is about, and what the birth record said (same fields as family-book-member-add).
+  kidc        String
+  request     Json
+  parentNids  String[]  @map("parent_nids")
+  /// { service, client, gatewayRequestId, recordRef, receivedAt }
+  evidence    Json
+  status      String    @default("OPEN")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  doneAt      DateTime? @map("done_at")
+
+  @@unique([type, kidc])
+  @@map("pending_task")
+  @@schema("police")
+}

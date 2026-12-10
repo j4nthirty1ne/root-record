@@ -105,6 +105,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/exchange/chain": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Re-compute the audit hash chain (tamper evidence) */
+        get: operations["Exchange_chain"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/exchange/stream": {
         parameters: {
             query?: never;
@@ -218,12 +235,16 @@ export interface components {
             description: string;
             returnsPersonalData: boolean;
             filterResponse: boolean;
+            /** @description No consent token: only members that already hold the record, only the fields they hold */
+            holderOnly: boolean;
         };
         AclEntryDto: {
             client: string;
             service: string;
             allowedFields: string[];
             minSubjectAge: number | null;
+            /** @description Purposes a consent token must name to be used on this service */
+            purposes: string[];
         };
         SubscriptionEntryDto: {
             eventType: string;
@@ -266,10 +287,14 @@ export interface components {
             providerMember: string;
             /** @example MOI/CIVIL_REGISTRY/getRecord */
             service: string;
-            /** @example KH-1201••-2020-••••01 */
+            /** @example 1••••••687 */
             subjectMasked: string | null;
             fieldsReturned: string[];
             fieldsStripped: string[];
+            /** @description Field names in the body the client sent (never values) */
+            fieldsSent: string[];
+            /** @description The gateway signed this message (its response, or the request it forwarded / delivered) */
+            signed: boolean;
             consentIdShort: string | null;
             purpose: string | null;
             /** @example OK */
@@ -295,6 +320,16 @@ export interface components {
             "X-Road-Timestamp": string;
             "X-Road-Signature": string;
         };
+        ChainEntryDto: {
+            /** @description Position in the audit hash chain */
+            seq: number;
+            /** @description Hash of the entry before (64 zeros for the first) */
+            prevHash: string;
+            /** @description sha256(prevHash + this entry) */
+            hash: string;
+            /** @description Re-computed now: this entry is unchanged and linked to the one before it */
+            verified: boolean;
+        };
         RequestDetailDto: {
             requestId: string;
             createdAt: string;
@@ -311,12 +346,28 @@ export interface components {
             fieldsRequested: string[];
             fieldsReturned: string[];
             fieldsStripped: string[];
+            fieldsSent: string[];
+            /** @description The message as it crossed CamDX: X-Road-Client, X-Road-Service, X-Road-Request-Id, X-Consent-Token (id only), X-Gateway-Signature */
+            requestHeaders: {
+                [key: string]: string;
+            };
             responseHeaders: components["schemas"]["SignedHeadersDto"] | null;
+            chain: components["schemas"]["ChainEntryDto"] | null;
+        };
+        ChainCheckDto: {
+            entries: number;
+            intact: boolean;
+            brokenAtSeq: number | null;
+            headSeq: number | null;
+            headHash: string | null;
         };
         PublishEventDto: {
             /** @enum {string} */
-            eventType: "record.created" | "record.corrected" | "consent.decided" | "registration.awaiting_parent" | "correction.rejected";
-            /** @example KH-120101-2026-000001 */
+            eventType: "record.created" | "record.corrected" | "consent.decided" | "consent.revoked" | "registration.awaiting_parent" | "correction.rejected" | "national_id.issued";
+            /**
+             * @description KIDC (prototype, NSPI 2017–2026): 10 digits, reserved digit 1 or 9, 8 random digits, Mod 11 check digit
+             * @example 1760895687
+             */
             subjectRootRecordId?: Record<string, never> | null;
             data: Record<string, never>;
         };
@@ -447,6 +498,25 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RequestDetailDto"][];
+                };
+            };
+        };
+    };
+    Exchange_chain: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChainCheckDto"];
                 };
             };
         };

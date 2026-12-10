@@ -20,6 +20,27 @@ export function parseDateOnly(value: string): Date {
   return new Date(`${value}T00:00:00.000Z`);
 }
 
+const KH_DIGITS = ['០', '១', '២', '៣', '៤', '៥', '៦', '៧', '៨', '៩'];
+/** Sunday first, like Date.getUTCDay(). */
+const KH_WEEKDAYS = ['អាទិត្យ', 'ច័ន្ទ', 'អង្គារ', 'ពុធ', 'ព្រហស្បតិ៍', 'សុក្រ', 'សៅរ៍'];
+const KH_SOLAR_MONTHS = ['មករា', 'កុម្ភៈ', 'មីនា', 'មេសា', 'ឧសភា', 'មិថុនា', 'កក្កដា', 'សីហា', 'កញ្ញា', 'តុលា', 'វិច្ឆិកា', 'ធ្នូ'];
+
+/** Western digits → Khmer numerals (other characters unchanged). */
+export function khmerDigits(value: string | number): string {
+  return String(value).replace(/[0-9]/g, (d) => KH_DIGITS[Number(d)]!);
+}
+
+/**
+ * A solar date as written on the certificate copy, with Khmer numerals:
+ * 2020-10-23 → "ថ្ងៃសុក្រ ទី២៣ ខែតុលា ឆ្នាំ២០២០". The lunar date is never part of it.
+ */
+export function formatKhmerLongDate(isoDate: string): string {
+  if (!isIsoDate(isoDate)) throw new Error(`formatKhmerLongDate: "${isoDate}" is not YYYY-MM-DD`);
+  const [y, m, d] = isoDate.split('-').map(Number) as [number, number, number];
+  const weekday = KH_WEEKDAYS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]!;
+  return `ថ្ងៃ${weekday} ទី${khmerDigits(d)} ខែ${KH_SOLAR_MONTHS[m - 1]!} ឆ្នាំ${khmerDigits(y)}`;
+}
+
 export function isIsoDate(value: string): boolean {
   return /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`));
 }

@@ -9,6 +9,8 @@ export enum MemberCode {
   MOEYS = 'MOEYS',
   GDI = 'GDI',
   PASSPORT = 'PASSPORT',
+  /** Commune administrative police post (ប៉ុស្តិ៍នគរបាលរដ្ឋបាល): family books and residence books. */
+  COMMUNE_POLICE = 'COMMUNE_POLICE',
 }
 
 export const ALL_MEMBER_CODES = Object.values(MemberCode);
@@ -21,6 +23,7 @@ export const MEMBER_SUBSYSTEM: Record<MemberCode, string> = {
   [MemberCode.MOEYS]: 'SIS',
   [MemberCode.GDI]: 'ID_REGISTRY',
   [MemberCode.PASSPORT]: 'PASSPORT_REGISTRY',
+  [MemberCode.COMMUNE_POLICE]: 'HOUSEHOLD_REGISTRY',
 };
 
 /** Client identity the gateway uses when it pushes events to subscribers. */
@@ -35,7 +38,62 @@ export const ServiceCode = {
   confirmRegistration: 'confirmRegistration',
   createConsentRequest: 'createConsentRequest',
   getConsentToken: 'getConsentToken',
+  /**
+   * Holder → MOI: after a record.corrected notice (field names only), pull the new values. No consent token: the
+   * gateway lets only a member that already holds the record call it, and releases only the fields it holds.
+   */
+  getRecordUpdate: 'getRecordUpdate',
+  /** GDI → MOI: enter a newly issued card in the national ID register (the register assigns the number). */
+  registerNationalId: 'registerNationalId',
+  /** CamDigiKey → MOI: the signed-in holder's own card, for the digital ID card in the app. */
+  getIdCard: 'getIdCard',
+  /** MOI → commune police: add a newly registered child to the parents' family book (the birth record is the evidence). */
+  familyBookMemberAdd: 'family-book-member-add',
+  /** CamDigiKey → commune police: the signed-in holder's own family book. */
+  familyBookGet: 'family-book-get',
 } as const;
+
+/**
+ * The one purpose each requester's consent may name. The gateway's ACL for getRecord accepts a consent token only
+ * when it names this purpose, so a token given for school enrolment cannot be used for anything else.
+ */
+export const CONSENT_PURPOSE: Partial<Record<MemberCode, string>> = {
+  [MemberCode.MOEYS]: 'SCHOOL_ENROLLMENT',
+  [MemberCode.GDI]: 'NATIONAL_ID_APPLICATION',
+  [MemberCode.PASSPORT]: 'PASSPORT_APPLICATION',
+};
+
+/**
+ * The real CamDigiKey KYC API is published on CamDX under this member and subsystem:
+ * /r1/CAMBODIA/GOV/CAMDX-20201222/CAMDIGIKEY_KYC/{endpoint}. It is a provider only (it never calls).
+ */
+export const CAMDIGIKEY_KYC = { member: 'CAMDX-20201222', subsystem: 'CAMDIGIKEY_KYC' } as const;
+export const KYC_ENDPOINTS = ['info-v2.1', 'info-face-v2.1', 'ocr-idcard-v2.1'] as const;
+export type KycEndpoint = (typeof KYC_ENDPOINTS)[number];
+
+/** Request body of info-v2.1 / info-face-v2.1 / ocr-idcard-v2.1 (fields as published). */
+export interface KycRequest {
+  idNumber: string;
+  firstNameKh: string;
+  lastNameKh: string;
+  firstNameEn: string;
+  lastNameEn: string;
+  gender: 'M' | 'F';
+  /** yyyy-MM-dd */
+  dob: string;
+  /** yyyy-MM-dd: ID card issue date */
+  issuedDate: string;
+  /** yyyy-MM-dd: ID card expiry date */
+  expiredDate: string;
+}
+export const KYC_COMPARED_FIELDS = ['firstNameKh', 'lastNameKh', 'firstNameEn', 'lastNameEn', 'gender', 'dob', 'issuedDate', 'expiredDate'] as const;
+
+/** Response wrapper: error 0 = success. */
+export interface KycResponse {
+  error: number;
+  message: string;
+  data: { idNumber: string; score: number; incorrectFields: string[] } | null;
+}
 
 /** Display names (English) for dashboards and logs. */
 export const MEMBER_NAMES: Record<string, string> = {
@@ -45,6 +103,8 @@ export const MEMBER_NAMES: Record<string, string> = {
   MOEYS: 'Ministry of Education, Youth and Sport',
   GDI: 'General Department of Identification',
   PASSPORT: 'Passport Office',
+  COMMUNE_POLICE: 'Commune Administrative Police',
+  'CAMDX-20201222': 'CamDigiKey KYC',
   GATEWAY: 'CamDX Gateway',
 };
 

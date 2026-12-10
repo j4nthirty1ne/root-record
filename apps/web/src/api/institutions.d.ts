@@ -62,7 +62,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Mother/father NID lookup via CamDX (MOI lookupParent, names only) */
+        /** Mother/father NID lookup via CamDX (MOI lookupParent: names + registered residence) */
         get: operations["Moh_lookup"];
         put?: never;
         post?: never;
@@ -132,7 +132,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** [gateway only] Create a draft registration from a hospital birth notification (MOH → MOI) */
+        /** [gateway only] Create a draft registration from a hospital birth notification (MOH → MOI), addressed to the commune of the parents’ residence */
         post: operations["Registrations_createDraft"];
         delete?: never;
         options?: never;
@@ -201,7 +201,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** [gateway only, CamDigiKey] Parent confirms → CONFIRMED, rootRecordId assigned, signed QR issued */
+        /** [gateway only, CamDigiKey] Parent confirms → CONFIRMED, KIDC + register entry assigned, signed QR issued */
         post: operations["Registrations_confirm"];
         delete?: never;
         options?: never;
@@ -216,8 +216,28 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** [gateway only] Full root record — the gateway filters fields per ACL ∩ consent */
+        /** [gateway only] Full birth record — the gateway filters fields (dotted paths for parents) per ACL ∩ consent */
         get: operations["Records_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/moi/records/{rootRecordId}/update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * [gateway only] getRecordUpdate: after a record.corrected notice, a holder pulls the current values of the fields changed since a version
+         * @description No consent token: the gateway lets only a member that already holds this record call it, and releases only the fields it holds.
+         */
+        get: operations["Records_update"];
         put?: never;
         post?: never;
         delete?: never;
@@ -233,10 +253,30 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** [gateway only] Guardian NIDs, name + date of birth (used by CamDigiKey approval rules) */
+        /** [gateway only] Guardian ID numbers, name + date of birth (used by CamDigiKey approval rules) */
         get: operations["Records_guardians"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/moi/records/{rootRecordId}/national-id": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * [gateway only, GDI] Enter a first national ID card in the register; the register assigns the 9-digit number
+         * @description Names, sex, date and place of birth come from this root record and the address from the registered residence; GDI sends only height and visible marks. 15+ only (SUBJECT_TOO_YOUNG), one card per KIDC (ALREADY_EXISTS). Publishes national_id.issued to CamDigiKey.
+         */
+        post: operations["Records_registerNationalId"];
         delete?: never;
         options?: never;
         head?: never;
@@ -253,7 +293,7 @@ export interface paths {
         /** [clerk] Full correction history (before/after per version) */
         get: operations["Records_history"];
         put?: never;
-        /** [clerk] Apply one of the 9 administrative corrections; pushes record.corrected to holders */
+        /** [clerk] Apply one of the 9 administrative corrections, or a court-ordered change with its court decision number; tells holders (field names only) */
         post: operations["Records_correct"];
         delete?: never;
         options?: never;
@@ -318,7 +358,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** [clerk] Data for the printable A5 birth certificate incl. signed QR */
+        /** [clerk] Data for the printable certificate copy (សេចក្តីចម្លងសំបុត្រកំណើត) incl. signed QR */
         get: operations["ClerkRecords_certificate"];
         put?: never;
         post?: never;
@@ -335,8 +375,25 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** [gateway only] Parent lookup for the hospital — names only */
+        /** [gateway only] Parent lookup for the hospital — names and registered residence */
         get: operations["MoiPeople_citizen"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/moi/citizens/{nid}/id-card": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** [gateway only, CamDigiKey] The holder’s own national ID card (printed fields + machine-readable lines) */
+        get: operations["MoiPeople_idCard"];
         put?: never;
         post?: never;
         delete?: never;
@@ -369,7 +426,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** [public] Verify a birth-certificate QR: valid/invalid, issuing commune, issue date — no personal data */
+        /** [public] Verify a birth-certificate QR: status (valid / revoked / superseded / invalid), certificate no., child name (Khmer + Latin), issue date, issuing commune — no parents, no KIDC */
         get: operations["MoiPublic_verify"];
         put?: never;
         post?: never;
@@ -386,8 +443,28 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** [public] Province/district/commune code list (no free-text addresses) */
+        /**
+         * [public] Admin areas for cascading dropdowns (Ministry of Planning 2023)
+         * @description No parameters: the provinces. `parent`: the children of that area. `type`: a level (PROVINCE, DISTRICT, COMMUNE, VILLAGE) or a specific type (KHAN, KRONG, SANGKAT…); without `parent` it lists every area of that type.
+         */
         get: operations["MoiPublic_areas"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/moi/admin-areas/{code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** [public] One admin area with its parents (to pre-fill cascading dropdowns from a village code) */
+        get: operations["MoiPublic_area"];
         put?: never;
         post?: never;
         delete?: never;
@@ -405,8 +482,25 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Mock login → session token (no real authentication in this prototype) */
+        /** [Root Record extension, not part of the real CamDigiKey API] Mock login → session token (no real authentication in this prototype) */
         post: operations["Camdigikey_login"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/camdigikey/register": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** [Root Record extension, not part of the real CamDigiKey API] Open an account with a national ID card: the card details are checked against the ID card table (face match not modelled); a young person’s account is linked to their root record. Wrong details → 422 IDENTITY_NOT_VERIFIED (details.incorrectFields); card already registered → 409 */
+        post: operations["Camdigikey_register"];
         delete?: never;
         options?: never;
         head?: never;
@@ -420,7 +514,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** [demo] Seeded accounts for the login picker */
+        /** [Root Record extension, not part of the real CamDigiKey API] [demo] Seeded accounts for the login picker */
         get: operations["Camdigikey_demoUsers"];
         put?: never;
         post?: never;
@@ -453,7 +547,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Pending consent requests (with who may approve) and birth registrations to confirm */
+        /** [Root Record extension, not part of the real CamDigiKey API] Pending consent requests (with who may approve) and birth registrations to confirm */
         get: operations["Camdigikey_inbox"];
         put?: never;
         post?: never;
@@ -470,8 +564,42 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** My children (from MOI via CamDX) or, for a young person, my own record id */
+        /** [Root Record extension, not part of the real CamDigiKey API] My children (from MOI via CamDX) or, for a young person, my own record id */
         get: operations["Camdigikey_family"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/camdigikey/me/id-card": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** [Root Record extension, not part of the real CamDigiKey API] My national ID card, read from the national ID register (MOI getIdCard via CamDX); null before a first card */
+        get: operations["Camdigikey_idCard"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/camdigikey/me/family-book": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** [Root Record extension, not part of the real CamDigiKey API] The family book I hold (head of family or spouse), from the commune police (family-book-get via CamDX); null if none */
+        get: operations["Camdigikey_familyBook"];
         put?: never;
         post?: never;
         delete?: never;
@@ -489,7 +617,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Parent confirms a birth registration → MOI issues the root record (via CamDX) */
+        /** [Root Record extension, not part of the real CamDigiKey API] Parent confirms a birth registration → MOI issues the root record (via CamDX) */
         post: operations["Camdigikey_confirm"];
         delete?: never;
         options?: never;
@@ -506,7 +634,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** [gateway only] An institution asks for consent; the requester is the calling CamDX member */
+        /** [Root Record extension, not part of the real CamDigiKey API] [gateway only] An institution asks for consent; the requester is the calling CamDX member */
         post: operations["Camdigikey_create"];
         delete?: never;
         options?: never;
@@ -537,7 +665,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** [gateway only] Requester collects the approved consent token (once) */
+        /** [Root Record extension, not part of the real CamDigiKey API] [gateway only] Requester collects the approved consent token (once) */
         get: operations["Camdigikey_token"];
         put?: never;
         post?: never;
@@ -556,7 +684,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Approve. Under 15: a guardian on the birth record; 15+: only the subject. Token goes to the requester, not the phone */
+        /** [Root Record extension, not part of the real CamDigiKey API] Approve. Under 15: a guardian on the birth record; 15+: only the subject. Token goes to the requester, not the phone */
         post: operations["Camdigikey_approve"];
         delete?: never;
         options?: never;
@@ -580,6 +708,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/camdigikey/consent-requests/{id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** [Root Record extension, not part of the real CamDigiKey API] Withdraw an approved consent. CamDX refuses its token from then on (consent.revoked), even before it expires; the requester is told */
+        post: operations["Camdigikey_revoke"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/camdigikey/consents": {
         parameters: {
             query?: never;
@@ -587,7 +732,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Family view: consent requests and decisions for a subject (no tokens) */
+        /** [Root Record extension, not part of the real CamDigiKey API] Family view: consent requests and decisions for a subject (no tokens) */
         get: operations["Camdigikey_list"];
         put?: never;
         post?: never;
@@ -606,8 +751,28 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** [gateway only] Event delivery (registration.awaiting_parent) */
+        /** [Root Record extension, not part of the real CamDigiKey API] [gateway only] Event delivery (registration.awaiting_parent, national_id.issued) */
         post: operations["Camdigikey_onEvent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/camdigikey/kyc/{endpoint}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * [gateway only] CamDigiKey KYC: verify identity data (info-v2.1, info-face-v2.1, ocr-idcard-v2.1)
+         * @description Reached through CamDX at /r1/CAMBODIA/GOV/CAMDX-20201222/CAMDIGIKEY_KYC/{endpoint}. Mirrors the published CamDigiKey KYC API (path, request fields, response wrapper). The mock scores the text fields only; face and ID-card images are not modelled.
+         */
+        post: operations["Kyc_verify"];
         delete?: never;
         options?: never;
         head?: never;
@@ -830,6 +995,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/gdi/id-applications/{id}/issue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Photo and fingerprints taken: issue the card. The national ID register (MOI/CIVIL_REGISTRY/registerNationalId via CamDX) assigns the number */
+        post: operations["Gdi_issue"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/gdi/events": {
         parameters: {
             query?: never;
@@ -881,6 +1063,94 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/commune-police/family-books/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * [gateway only, MOI] family-book-member-add: add a newly registered child to the family book the parents hold
+         * @description No family book for the parents → a pending task "ត្រូវបង្កើតសៀវភៅគ្រួសារ" for the police post (status PENDING_TASK), not an error.
+         */
+        post: operations["FamilyBookGateway_addMember"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/commune-police/family-books/holder/{nid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** [gateway only, CamDigiKey] family-book-get: the family book the signed-in holder keeps (head of family or spouse) */
+        get: operations["FamilyBookGateway_holderBook"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/commune-police/office/family-books": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Family books at the police post, most recently changed first; q = book no., ID number, KIDC or name */
+        get: operations["CommunePoliceOffice_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/commune-police/office/family-books/{bookNo}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One family book with every line and where it came from */
+        get: operations["CommunePoliceOffice_book"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/commune-police/office/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Pending work, e.g. "ត្រូវបង្កើតសៀវភៅគ្រួសារ" when a newborn’s parents have no family book */
+        get: operations["CommunePoliceOffice_tasks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/reset": {
         parameters: {
             query?: never;
@@ -906,20 +1176,41 @@ export interface components {
             id: string;
             name: string;
             nameKh: string;
+            /** @description Village code of the hospital (= place of delivery of its births) */
             placeCode: string;
+        };
+        AdminCodesDto: {
+            /** @example 12 */
+            provinceCode: string;
+            /** @example 1201 */
+            districtCode: string;
+            /**
+             * @description Commune / sangkat
+             * @example 120101
+             */
+            communeCode: string;
+            /** @example 12010103 */
+            villageCode: string;
         };
         NotificationDto: {
             id: string;
             hospitalId: string;
+            /** @description Hospital name: kept by MoH only, never sent to the civil registry */
+            hospitalName: string;
             motherNid: string;
             fatherNid: string | null;
-            childSex: string;
+            childGender: string;
             /** Format: date-time */
             birthAt: string;
-            placeCode: string;
+            /** @description ទីកន្លែងសម្រាល: village code of the hospital (MoH only — not the place of birth) */
+            placeOfDeliveryCode: string;
+            /** @description ទីលំនៅអចិន្ត្រៃយ៍របស់ឪពុកម្តាយ (decides the receiving commune) */
+            parentsResidence: components["schemas"]["AdminCodesDto"];
             birthWeightGrams: number;
-            proposedNameKh: string;
-            proposedNameLatin: string;
+            proposedLastNameKh: string;
+            proposedFirstNameKh: string;
+            proposedLastNameEn: string;
+            proposedFirstNameEn: string;
             /** @enum {string} */
             status: "RECEIVED" | "SENT_TO_MOI" | "MOI_UNREACHABLE" | "REGISTERED";
             moiRegistrationId: string | null;
@@ -930,31 +1221,53 @@ export interface components {
         };
         ParentLookupDto: {
             nid: string;
-            nameKh: string;
-            nameLatin: string;
+            lastNameKh: string;
+            firstNameKh: string;
+            lastNameEn: string;
+            firstNameEn: string;
+            /** @description Registered residence (pre-fills the parents’ residence on the notice) */
+            residence: components["schemas"]["AdminCodesDto"] | null;
         };
         CreateNotificationDto: {
-            /** @example H-PP-001 */
+            /**
+             * @description The place of delivery (ទីកន្លែងសម្រាល) is this hospital’s village
+             * @example H-PP-001
+             */
             hospitalId: string;
             /** @example 100000001 */
             motherNid: string;
             /** @example 100000002 */
             fatherNid?: string;
             /** @enum {string} */
-            childSex: "M" | "F";
+            childGender: "M" | "F";
             /** @example 2026-11-25T01:30:00.000Z */
             birthDatetime: string;
-            /**
-             * @description Commune code of the place of birth
-             * @example 120202
-             */
-            placeCode: string;
+            /** @description ទីលំនៅអចិន្ត្រៃយ៍របស់ឪពុកម្តាយ — the parents’ permanent residence. The notice goes to this commune/sangkat, and it becomes the child’s place of birth (MoI handbook). */
+            parentsResidence: components["schemas"]["AdminCodesDto"];
             /** @example 3200 */
             birthWeightGrams: number;
-            /** @example កែវ សុវណ្ណ */
-            proposedNameKh: string;
-            /** @example KEO SOVANN */
-            proposedNameLatin: string;
+            /**
+             * @description Family name (Khmer)
+             * @example កែវ
+             */
+            proposedLastNameKh: string;
+            /**
+             * @description Given name (Khmer)
+             * @example សុវណ្ណ
+             */
+            proposedFirstNameKh: string;
+            /** @example KEO */
+            proposedLastNameEn: string;
+            /** @example SOVANN */
+            proposedFirstNameEn: string;
+        };
+        ReceivingCommuneDto: {
+            /** @example 120101 */
+            code: string;
+            /** @example សង្កាត់ទន្លេបាសាក់ */
+            nameKh: string;
+            /** @example Tonle Basak */
+            nameEn: string;
         };
         MoiDraftAnswerDto: {
             registrationId: string;
@@ -962,6 +1275,8 @@ export interface components {
             issues: {
                 [key: string]: unknown;
             }[];
+            /** @description The commune/sangkat of the parents’ residence that received the notice */
+            commune: components["schemas"]["ReceivingCommuneDto"];
         };
         CreateNotificationResultDto: {
             notification: components["schemas"]["NotificationDto"];
@@ -971,38 +1286,92 @@ export interface components {
         GatewayEventDto: {
             eventId: string;
             /** @enum {string} */
-            eventType: "record.created" | "record.corrected" | "consent.decided" | "registration.awaiting_parent" | "correction.rejected";
+            eventType: "record.created" | "record.corrected" | "consent.decided" | "consent.revoked" | "registration.awaiting_parent" | "correction.rejected" | "national_id.issued";
             publisher: string;
             subjectRootRecordId: string;
             occurredAt: string;
             data: Record<string, never>;
         };
+        PlaceDto: {
+            /** @description Village code (Ministry of Planning 2023); null for a place abroad */
+            code: string | null;
+            /** @example ភូមិ៣ */
+            village: string;
+            /** @example សង្កាត់វត្តភ្នំ */
+            commune: string;
+            /** @example ខណ្ឌដូនពេញ */
+            district: string;
+            /** @example រាជធានីភ្នំពេញ */
+            province: string;
+            /** @example កម្ពុជា */
+            country: string;
+        };
+        ParentRecordDto: {
+            /** @example សុខ */
+            lastNameKh: string;
+            /** @example ចន្ទនារី */
+            firstNameKh: string;
+            /** @example SOK */
+            lastNameEn: string;
+            /** @example CHANNARY */
+            firstNameEn: string;
+            /** @example KHM */
+            nationality: string;
+            /** @example 1995-03-12 */
+            dob: string;
+            placeOfBirth: components["schemas"]["PlaceDto"];
+            /** @example 100000001 */
+            idNumber: string | null;
+        };
         DraftFieldsDto: {
-            nameKh: string;
-            nameLatin: string;
-            sex: string;
-            dateOfBirth: string;
-            lunarDateOfBirth: string;
+            lastNameKh: string;
+            firstNameKh: string;
+            lastNameEn: string;
+            firstNameEn: string;
+            /** @enum {string} */
+            gender: "M" | "F";
+            dob: string;
+            lunarDob: string | null;
+            nationality: string;
+            /** @description Village code of the place of birth */
+            placeOfBirthCode: string;
             provinceCode: string;
             districtCode: string;
             communeCode: string;
-            placeOfBirthCode: string;
-            motherNid: string;
-            fatherNid: string | null;
+            /** @description Village code of the residence at birth */
+            residenceVillageCode: string;
+            mother: components["schemas"]["ParentRecordDto"];
+            father: components["schemas"]["ParentRecordDto"] | null;
+        };
+        ResidenceDto: {
+            /** @description Village code (Ministry of Planning 2023) */
+            code: string | null;
+            /** @example ភូមិ៣ */
+            village: string;
+            /** @example សង្កាត់ទន្លេបាសាក់ */
+            commune: string;
+            /** @example ខណ្ឌចំការមន */
+            district: string;
+            /** @example រាជធានីភ្នំពេញ */
+            province: string;
         };
         NotifiedDto: {
-            sex: string;
+            gender: string;
             birthDate: string;
-            placeCode: string;
+            /** @description ទីកន្លែងសម្រាល: village code of the hospital (shown to the clerk; never on the birth record) */
+            placeOfDeliveryCode: string;
         };
         ValidationIssueDto: {
-            /** @example SEX_MISMATCH_HOSPITAL */
+            /** @example GENDER_MISMATCH_HOSPITAL */
             code: string;
             /** @enum {string} */
             severity: "ERROR" | "WARNING";
-            /** @example sex */
+            /**
+             * @description Field path, e.g. firstNameEn or mother.dob
+             * @example gender
+             */
             field: string;
-            /** @example SEX */
+            /** @example GENDER */
             errorType: string;
             message: string;
             details?: Record<string, never> | null;
@@ -1012,53 +1381,103 @@ export interface components {
             /** @enum {string} */
             status: "DRAFT" | "AWAITING_PARENT" | "CONFIRMED";
             notificationRef: string | null;
-            hospitalId: string | null;
+            /** @description Commune/sangkat of the parents’ residence: receives the notice and issues the record */
+            commune: components["schemas"]["ReceivingCommuneDto"];
             fields: components["schemas"]["DraftFieldsDto"];
+            /** @description Place of birth resolved to names */
+            placeOfBirth: components["schemas"]["PlaceDto"];
+            /** @description Residence at birth resolved to names */
+            residenceAtBirth: components["schemas"]["ResidenceDto"];
             notified: components["schemas"]["NotifiedDto"] | null;
             issues: components["schemas"]["ValidationIssueDto"][];
-            rootRecordId: string | null;
+            /** @description KIDC, once confirmed */
+            kidc: string | null;
             createdAt: string;
             updatedAt: string;
+        };
+        PlaceOfDeliveryInDto: {
+            /** @example H-PP-001 */
+            hospitalId: string;
+            /**
+             * @description Village code of the hospital
+             * @example 12020203
+             */
+            villageCode: string;
         };
         CreateDraftDto: {
             /** @description MOH notification id */
             notificationId: string;
-            /** @example H-PP-001 */
-            hospitalId: string;
             /** @example 100000001 */
-            motherNid: string;
+            motherIdNumber: string;
             /** @example 100000002 */
-            fatherNid?: string;
+            fatherIdNumber?: string;
             /** @enum {string} */
-            childSex: "M" | "F";
+            gender: "M" | "F";
             /** @example 2026-11-25T01:30:00.000Z */
             birthAt: string;
-            /**
-             * @description Commune code of the place of birth
-             * @example 120202
-             */
-            placeCode: string;
-            /** @example កែវ សុវណ្ណ */
-            proposedNameKh: string;
-            /** @example KEO SOVANN */
-            proposedNameLatin: string;
+            /** @description ទីលំនៅអចិន្ត្រៃយ៍របស់ឪពុកម្តាយ. The draft goes to this commune/sangkat (which issues the record); it becomes the place of birth and the residence at birth. */
+            parentsResidence: components["schemas"]["AdminCodesDto"];
+            placeOfDelivery: components["schemas"]["PlaceOfDeliveryInDto"];
+            /** @example កែវ */
+            lastNameKh: string;
+            /** @example សុវណ្ណ */
+            firstNameKh: string;
+            /** @example KEO */
+            lastNameEn: string;
+            /** @example SOVANN */
+            firstNameEn: string;
+        };
+        PlaceInputDto: {
+            /** @example 12020203 */
+            code?: string | null;
+            village?: string;
+            commune?: string;
+            district?: string;
+            province?: string;
+            country?: string;
+        };
+        ParentPatchDto: {
+            lastNameKh?: string;
+            firstNameKh?: string;
+            lastNameEn?: string;
+            firstNameEn?: string;
+            /** @example KHM */
+            nationality?: string;
+            /** @example 1995-03-12 */
+            dob?: string;
+            placeOfBirth?: components["schemas"]["PlaceInputDto"];
+            /** @description Setting a new ID number re-fills the parent from the national ID register */
+            idNumber?: string;
         };
         UpdateDraftDto: {
-            nameKh?: string;
-            nameLatin?: string;
+            lastNameKh?: string;
+            firstNameKh?: string;
+            lastNameEn?: string;
+            firstNameEn?: string;
             /** @enum {string} */
-            sex?: "M" | "F";
+            gender?: "M" | "F";
             /** @example 2026-11-25 */
-            dateOfBirth?: string;
+            dob?: string;
+            /** @example KHM */
+            nationality?: string;
             /** @example 12 */
             provinceCode?: string;
             /** @example 1201 */
             districtCode?: string;
             /** @example 120101 */
             communeCode?: string;
-            /** @example 120202 */
+            /**
+             * @description Village code of the residence at birth
+             * @example 12010101
+             */
+            residenceVillageCode?: string;
+            /**
+             * @description Village code of the place of birth
+             * @example 12020203
+             */
             placeOfBirthCode?: string;
-            fatherNid?: string;
+            mother?: components["schemas"]["ParentPatchDto"];
+            father?: components["schemas"]["ParentPatchDto"];
         };
         ValidateResultDto: {
             valid: boolean;
@@ -1072,60 +1491,159 @@ export interface components {
              */
             confirmedByNid: string;
         };
-        PlaceOfBirthDto: {
-            provinceCode: string;
-            districtCode: string;
-            communeCode: string;
-            hospitalId: string | null;
-            label: string;
-        };
-        ParentNameDto: {
-            /** @enum {string} */
-            relationship: "MOTHER" | "FATHER";
-            nameKh: string;
-            nameLatin: string;
-        };
-        ParentNidDto: {
-            /** @enum {string} */
-            relationship: "MOTHER" | "FATHER";
-            nid: string;
-        };
         RootRecordDto: {
-            rootRecordId: string;
-            nameKh: string;
-            nameLatin: string;
-            dateOfBirth: string;
+            /**
+             * @description KIDC (prototype, NSPI 2017–2026)
+             * @example 1760895687
+             */
+            kidc: string;
+            /** @example ហេង */
+            lastNameKh: string;
+            /** @example ដាលីន */
+            firstNameKh: string;
+            /** @example HENG */
+            lastNameEn: string;
+            /** @example DALIN */
+            firstNameEn: string;
             /** @enum {string} */
-            sex: "M" | "F";
-            lunarDateOfBirth: string;
-            placeOfBirth: components["schemas"]["PlaceOfBirthDto"];
-            parents: components["schemas"]["ParentNameDto"][];
-            parentNids: components["schemas"]["ParentNidDto"][];
+            gender: "M" | "F";
+            /** @example 2020-10-11 */
+            dob: string;
+            lunarDob: string | null;
+            /** @example KHM */
             nationality: string;
+            placeOfBirth: components["schemas"]["PlaceDto"];
+            father: components["schemas"]["ParentRecordDto"] | null;
+            mother: components["schemas"]["ParentRecordDto"] | null;
+            residenceAtBirth: components["schemas"]["ResidenceDto"];
+            /** @example 01/2020 */
+            registerBookNo: string;
+            /** @example 0001 */
+            certificateNo: string;
+            /** Format: date-time */
+            registeredAt: string;
+            /** @example សង្កាត់ទន្លេបាសាក់ */
+            issuedAtPlace: string;
+            /** @example ជា សុខា */
+            registrarName: string;
+        };
+        FamilyBookTaskRefDto: {
+            id: string;
+            /** @enum {string} */
+            type: "CREATE_FAMILY_BOOK" | "CHOOSE_FAMILY_BOOK";
+            /** @example ត្រូវបង្កើតសៀវភៅគ្រួសារ */
+            titleKh: string;
+        };
+        FamilyBookOutcomeDto: {
+            /** @example FB-120101-0035 */
+            familyBookNo: string | null;
+            /** @example 3 */
+            seq: number | null;
+            /** @example កូន */
+            relationship: string | null;
+            task: components["schemas"]["FamilyBookTaskRefDto"] | null;
+            /** @enum {string} */
+            status: "ADDED" | "ALREADY_MEMBER" | "PENDING_TASK" | "FAILED";
+            /** @description CamDX request id of the call */
+            gatewayRequestId: string | null;
         };
         ConfirmResultDto: {
-            rootRecordId: string;
+            /** @description KIDC (prototype) */
+            kidc: string;
             status: string;
-            issuedAt: string;
+            registeredAt: string;
             qrToken: string;
             verifyUrl: string;
             warnings: components["schemas"]["ValidationIssueDto"][];
             record: components["schemas"]["RootRecordDto"];
+            /** @description family-book-member-add (commune police, via CamDX): the child added to the parents’ family book, or a pending task. null while FEATURE_FAMILY_BOOK is off (future plan). */
+            familyBook: components["schemas"]["FamilyBookOutcomeDto"] | null;
+        };
+        RegisterNationalIdDto: {
+            /**
+             * @description កំពស់, in cm
+             * @example 168
+             */
+            heightCm: number;
+            /**
+             * @description ភិនភាគ: visible marks (mole, scar…), if any
+             * @example ប្រជ្រុយ ០,២ស.ម ក្រោមត្រចៀកស្តាំ
+             */
+            distinguishingMarks?: string;
+        };
+        NationalIdCardDto: {
+            /**
+             * @description 9-digit national ID number
+             * @example 100000001
+             */
+            nid: string;
+            /** @example សុខ */
+            lastNameKh: string;
+            /** @example ចន្ទនារី */
+            firstNameKh: string;
+            /** @example SOK */
+            lastNameEn: string;
+            /** @example CHANNARY */
+            firstNameEn: string;
+            /** @enum {string} */
+            gender: "M" | "F";
+            /** @example 1995-03-12 */
+            dob: string;
+            /** @example KHM */
+            nationality: string;
+            /**
+             * @description កំពស់ (cm)
+             * @example 158
+             */
+            heightCm: number | null;
+            /** @description ទីកន្លែងកំណើត */
+            placeOfBirth: components["schemas"]["PlaceDto"];
+            /** @description អាសយដ្ឋាន: the registered residence */
+            address: components["schemas"]["PlaceDto"];
+            /**
+             * @description ភិនភាគ: visible marks
+             * @example ប្រជ្រុយ ០,៣ស.ម លើចិញ្ចើមស្តាំ
+             */
+            distinguishingMarks: string | null;
+            /**
+             * @description សុពលភាព from
+             * @example 2022-04-18
+             */
+            issuedDate: string;
+            /**
+             * @description សុពលភាព to (10 years)
+             * @example 2032-04-18
+             */
+            expiredDate: string;
+            /**
+             * @description Machine-readable zone (ICAO 9303 TD1, 3 × 30 characters)
+             * @example [
+             *       "IDKHM1000000018<<<<<<<<<<<<<<<",
+             *       "9503124F3204186KHM<<<<<<<<<<<0",
+             *       "SOK<<CHANNARY<<<<<<<<<<<<<<<<<"
+             *     ]
+             */
+            mrz: string[];
         };
         CorrectionDto: {
             /**
-             * @description One of: NAME_KH_SPELLING, NAME_LATIN_SPELLING, SEX, DATE_OF_BIRTH, LUNAR_DATE_OF_BIRTH, PLACE_OF_BIRTH, REGISTRATION_ADDRESS, PARENT_DETAILS, DUPLICATE_REGISTRATION. Anything else → COURT_ORDER_REQUIRED.
+             * @description One of the 9 administrative types: NAME_KH_SPELLING, NAME_LATIN_SPELLING, GENDER, DATE_OF_BIRTH, LUNAR_DATE_OF_BIRTH, PLACE_OF_BIRTH, REGISTRATION_ADDRESS, PARENT_DETAILS, DUPLICATE_REGISTRATION; or, with courtDecisionNo, a court-only type: NAME_CHANGE. Anything else, or a change beyond a type's limits without courtDecisionNo → COURT_ORDER_REQUIRED.
              * @example NAME_LATIN_SPELLING
              */
             type: string;
             /**
              * @example {
-             *       "nameLatin": "TEP CHANMONY"
+             *       "firstNameEn": "CHANMONY"
              *     }
              */
             changes?: {
                 [key: string]: string | null;
             };
+            /**
+             * @description Number of the court decision that orders this change. Needed for a change beyond what a commune may correct (a new name, a date of birth moved by more than 31 days, another parent): without it that change is refused with COURT_ORDER_REQUIRED. 3–40 characters with at least one digit.
+             * @example ១២៣/២០២៦
+             */
+            courtDecisionNo?: string;
             /** @example Spelling error on the original certificate */
             reason: string;
             /** @example CLERK-120202-01 */
@@ -1133,10 +1651,17 @@ export interface components {
         };
         CorrectionResultDto: {
             dryRun: boolean;
-            rootRecordId: string;
+            kidc: string;
             version: number;
             correctionType: string;
             changedFields: string[];
+            /**
+             * @description COURT_DECISION: a change only a court may order, applied with its decision number
+             * @enum {string}
+             */
+            legalBasis: "ADMINISTRATIVE" | "COURT_DECISION";
+            /** @example ១២៣/២០២៦ */
+            courtDecisionNo: string | null;
             before: {
                 [key: string]: unknown;
             };
@@ -1163,21 +1688,25 @@ export interface components {
             };
             reason: string;
             requestedBy: string;
+            /** @description The court decision that ordered this change, if any */
+            courtDecisionNo: string | null;
             eventId: string | null;
             createdAt: string;
         };
         HistoryDto: {
-            rootRecordId: string;
+            kidc: string;
             currentVersion: number;
             status: string;
             revisions: components["schemas"]["RevisionDto"][];
         };
         RecordSummaryDto: {
-            rootRecordId: string;
-            nameKh: string;
-            nameLatin: string;
-            sex: string;
-            dateOfBirth: string;
+            kidc: string;
+            lastNameKh: string;
+            firstNameKh: string;
+            lastNameEn: string;
+            firstNameEn: string;
+            gender: string;
+            dob: string;
             status: string;
             version: number;
             updatedAt: string;
@@ -1187,6 +1716,21 @@ export interface components {
             version: number;
             status: string;
             internal: components["schemas"]["DraftFieldsDto"];
+        };
+        CertificateSignerDto: {
+            /**
+             * @description Name of the chief who signs ("" when none is on file)
+             * @example ជា សុខា
+             */
+            name: string;
+            /**
+             * @description From the issuing commune type: ឃុំ → មេឃុំ, សង្កាត់ → ចៅសង្កាត់; + ស្តីទី when acting
+             * @example ចៅសង្កាត់
+             */
+            titleKh: string;
+            /** @example Commune/Sangkat chief */
+            titleEn: string;
+            acting: boolean;
         };
         IssuingCommuneDto: {
             code: string;
@@ -1200,27 +1744,38 @@ export interface components {
         CertificateDto: {
             record: components["schemas"]["RootRecordDto"];
             version: number;
-            issuedAt: string;
             issueDate: string;
+            /**
+             * @description Date of birth as printed: solar date in Khmer, Khmer numerals (no lunar date)
+             * @example ថ្ងៃសុក្រ ទី២៣ ខែតុលា ឆ្នាំ២០២០
+             */
+            dobKh: string;
+            registrar: components["schemas"]["CertificateSignerDto"];
             issuingCommune: components["schemas"]["IssuingCommuneDto"];
             qrToken: string;
             verifyUrl: string;
         };
         CitizenSummaryDto: {
             nid: string;
-            nameKh: string;
-            nameLatin: string;
+            lastNameKh: string;
+            firstNameKh: string;
+            lastNameEn: string;
+            firstNameEn: string;
+            /** @description Registered residence (null when not in the admin-area list) */
+            residence: components["schemas"]["AdminCodesDto"] | null;
         };
         ChildDto: {
-            rootRecordId: string;
-            nameKh: string;
-            nameLatin: string;
-            sex: string;
-            dateOfBirth: string;
-            lunarDateOfBirth: string;
+            kidc: string;
+            lastNameKh: string;
+            firstNameKh: string;
+            lastNameEn: string;
+            firstNameEn: string;
+            gender: string;
+            dob: string;
+            lunarDob: string | null;
             /** @enum {string} */
             relationship: "MOTHER" | "FATHER";
-            issuedAt: string;
+            registeredAt: string;
             qrToken: string;
         };
         ChildrenDto: {
@@ -1233,29 +1788,68 @@ export interface components {
             nameEn: string | null;
         };
         VerifyResultDto: {
-            valid: boolean;
-            /** @example SIGNATURE_INVALID */
+            /**
+             * @description valid; revoked = record cancelled; superseded = corrected after this copy was printed; invalid = forged or unknown code
+             * @enum {string}
+             */
+            status: "valid" | "revoked" | "superseded" | "invalid";
+            /**
+             * @description Only when invalid
+             * @example SIGNATURE_INVALID
+             */
             reason?: string;
-            document?: string;
-            issuingCommune?: components["schemas"]["VerifyCommuneDto"];
+            /** @example 0001 */
+            certificateNo?: string;
+            /** @example កែវ សុវណ្ណ */
+            childNameKh?: string;
+            /** @example KEO SOVANN */
+            childNameEn?: string;
+            /** @example 2026-12-07 */
             issueDate?: string;
+            issuingCommune?: components["schemas"]["VerifyCommuneDto"];
         };
         AdminAreaDto: {
             code: string;
+            /**
+             * @description Specific type: a district can be a KHAN or KRONG, a commune a SANGKAT
+             * @enum {string}
+             */
+            type: "PROVINCE" | "DISTRICT" | "KHAN" | "KRONG" | "COMMUNE" | "SANGKAT" | "VILLAGE";
             /** @enum {string} */
-            level: "PROVINCE" | "DISTRICT" | "COMMUNE";
+            level: "PROVINCE" | "DISTRICT" | "COMMUNE" | "VILLAGE";
+            /** @description Khmer name ("" when the source list has none) */
             nameKh: string;
+            /** @description Latin name ("" when the source list has none) */
             nameEn: string;
             parentCode: string | null;
+            registrarName: string | null;
+            registrarActing: boolean;
+        };
+        AdminAreaWithPathDto: {
+            code: string;
+            /**
+             * @description Specific type: a district can be a KHAN or KRONG, a commune a SANGKAT
+             * @enum {string}
+             */
+            type: "PROVINCE" | "DISTRICT" | "KHAN" | "KRONG" | "COMMUNE" | "SANGKAT" | "VILLAGE";
+            /** @enum {string} */
+            level: "PROVINCE" | "DISTRICT" | "COMMUNE" | "VILLAGE";
+            /** @description Khmer name ("" when the source list has none) */
+            nameKh: string;
+            /** @description Latin name ("" when the source list has none) */
+            nameEn: string;
+            parentCode: string | null;
+            registrarName: string | null;
+            registrarActing: boolean;
+            /** @description The area and its parents, province first */
+            path: components["schemas"]["AdminAreaDto"][];
         };
         LoginDto: {
-            /** @example 100000004 */
-            nid?: string;
             /**
-             * @description For a 15+ young person without an NID
-             * @example KH-171001-2011-000001
+             * @description National ID number (every CamDigiKey account is opened with an ID card)
+             * @example 100000004
              */
-            rootRecordId?: string;
+            nid?: string;
             /**
              * @description Demo login picker
              * @example U-100000004
@@ -1277,6 +1871,26 @@ export interface components {
             sessionToken: string;
             user: components["schemas"]["UserDto"];
         };
+        RegisterDto: {
+            /** @example 100000001 */
+            idNumber: string;
+            /** @example ចន្ទនារី */
+            firstNameKh: string;
+            /** @example សុខ */
+            lastNameKh: string;
+            /** @example CHANNARY */
+            firstNameEn: string;
+            /** @example SOK */
+            lastNameEn: string;
+            /** @enum {string} */
+            gender: "M" | "F";
+            /** @example 1995-03-12 */
+            dob: string;
+            /** @example 2022-04-18 */
+            issuedDate: string;
+            /** @example 2032-04-18 */
+            expiredDate: string;
+        };
         SubjectDto: {
             rootRecordId: string;
             nameKh: string | null;
@@ -1290,8 +1904,11 @@ export interface components {
             purpose: string;
             fields: string[];
             subjectRootRecordId: string;
-            /** @enum {string} */
-            status: "PENDING" | "APPROVED" | "REJECTED";
+            /**
+             * @description REVOKED: approved, then withdrawn by the family
+             * @enum {string}
+             */
+            status: "PENDING" | "APPROVED" | "REJECTED" | "REVOKED";
             approverRole: string | null;
             /** @enum {string|null} */
             approverRule: "GUARDIAN" | "SUBJECT" | null;
@@ -1299,23 +1916,29 @@ export interface components {
             createdAt: string;
             subject: components["schemas"]["SubjectDto"];
             canApprove: boolean;
+            /** @description An approved consent this user may withdraw (who approved it, or who decides for the person now) */
+            canRevoke: boolean;
             /** @enum {string|null} */
             blockedReason: "ONLY_SUBJECT" | "NOT_A_GUARDIAN" | null;
             validForMinutes: number;
         };
         ChildSummaryDto: {
+            /** @description Family + given name (Khmer) */
             nameKh: string;
-            nameLatin: string;
-            sex: string;
-            dateOfBirth: string;
+            /** @description Family + given name (Latin) */
+            nameEn: string;
+            gender: string;
+            dob: string;
         };
         InboxRegistrationDto: {
             registrationId: string;
             /** @enum {string} */
             status: "PENDING" | "CONFIRMED";
             child: components["schemas"]["ChildSummaryDto"];
-            hospitalName: string | null;
-            rootRecordId: string | null;
+            /** @description Place of birth (the hospital name stays with MoH) */
+            placeOfBirth: string | null;
+            /** @description KIDC once confirmed */
+            kidc: string | null;
             createdAt: string;
         };
         InboxDto: {
@@ -1330,31 +1953,135 @@ export interface components {
             dateOfBirth: string;
         };
         FamilyChildDto: {
-            rootRecordId: string;
-            nameKh: string;
-            nameLatin: string;
-            sex: string;
-            dateOfBirth: string;
-            lunarDateOfBirth: string;
+            kidc: string;
+            lastNameKh: string;
+            firstNameKh: string;
+            lastNameEn: string;
+            firstNameEn: string;
+            gender: string;
+            dob: string;
+            lunarDob: string | null;
             relationship: string;
-            issuedAt: string;
+            registeredAt: string;
             qrToken: string;
         };
         FamilyDto: {
             self: components["schemas"]["SelfDto"] | null;
             children: components["schemas"]["FamilyChildDto"][];
         };
+        MyIdCardDto: {
+            card: components["schemas"]["NationalIdCardDto"] | null;
+        };
+        HouseholdDto: {
+            /** @example HH-120101-0035 */
+            id: string;
+            /** @example 120101 */
+            communeCode: string;
+            /** @example 12010103 */
+            villageCode: string;
+            /** @example ផ្ទះលេខ ១២ ផ្លូវ ៣០៨ ភូមិ៣ សង្កាត់ទន្លេបាសាក់ ខណ្ឌចំការមន រាជធានីភ្នំពេញ */
+            addressKh: string;
+        };
+        BirthRecordRefDto: {
+            /** @example 120101 */
+            communeCode: string;
+            /** @example 01/2026 */
+            registerBookNo: string;
+            /** @example 0001 */
+            certificateNo: string;
+            /**
+             * @description Birth record version the line was copied from
+             * @example 1
+             */
+            version: number;
+        };
+        FamilyBookEvidenceDto: {
+            /** @example family-book-member-add */
+            service: string;
+            /** @example CAMBODIA/GOV/MOI/CIVIL_REGISTRY */
+            client: string;
+            gatewayRequestId: string;
+            recordRef: components["schemas"]["BirthRecordRefDto"];
+            receivedAt: string;
+        };
+        FamilyBookMemberDto: {
+            /** @example 3 */
+            seq: number;
+            /**
+             * @description មេគ្រួសារ, ប្រពន្ធ, ប្តី or កូន
+             * @example កូន
+             */
+            relationship: string;
+            /** @example 100000002 */
+            nid: string | null;
+            /** @description KIDC (prototype) */
+            kidc: string | null;
+            /** @example កែវ */
+            lastNameKh: string;
+            /** @example សុវណ្ណ */
+            firstNameKh: string;
+            /** @example KEO */
+            lastNameEn: string;
+            /** @example SOVANN */
+            firstNameEn: string;
+            /** @enum {string} */
+            gender: "M" | "F";
+            /** @example 2026-12-10 */
+            dob: string;
+            /**
+             * @description COUNTER: written at the police post; MOI: added from a birth record over CamDX
+             * @enum {string}
+             */
+            source: "COUNTER" | "MOI";
+            evidence: components["schemas"]["FamilyBookEvidenceDto"] | null;
+            addedAt: string;
+        };
+        FamilyBookDto: {
+            /** @example FB-120101-0035 */
+            bookNo: string;
+            /** @example 2021-11-15 */
+            issuedAt: string;
+            /** @example ប៉ុស្តិ៍នគរបាលរដ្ឋបាលសង្កាត់ទន្លេបាសាក់ */
+            issuedBy: string;
+            updatedAt: string;
+            household: components["schemas"]["HouseholdDto"];
+            /**
+             * @description Residence book (សៀវភៅស្នាក់នៅ) of the same household
+             * @example RB-120101-0035
+             */
+            residenceBookNo: string | null;
+            members: components["schemas"]["FamilyBookMemberDto"][];
+        };
+        MyFamilyBookDto: {
+            book: components["schemas"]["FamilyBookDto"] | null;
+        };
         ConfirmedDto: {
             registrationId: string;
-            rootRecordId: string;
+            /** @description KIDC (prototype) */
+            kidc: string;
             qrToken: string;
-            issuedAt: string;
+            registeredAt: string;
+            /** @description The commune police added the child to the family book (or opened a task); null while FEATURE_FAMILY_BOOK is off */
+            familyBook: components["schemas"]["FamilyBookOutcomeDto"] | null;
         };
         CreateConsentRequestDto: {
             /** @example SCHOOL_ENROLLMENT */
             purpose: string;
-            fields: ("rootRecordId" | "nameKh" | "nameLatin" | "dateOfBirth" | "sex" | "lunarDateOfBirth" | "placeOfBirth" | "parents" | "parentNids" | "nationality")[];
-            /** @example KH-120101-2020-000001 */
+            /**
+             * @description Record fields, or dotted paths into a parent such as father.lastNameKh
+             * @example [
+             *       "kidc",
+             *       "lastNameKh",
+             *       "firstNameKh",
+             *       "dob",
+             *       "mother.lastNameKh"
+             *     ]
+             */
+            fields: ("kidc" | "lastNameKh" | "firstNameKh" | "lastNameEn" | "firstNameEn" | "gender" | "dob" | "lunarDob" | "nationality" | "placeOfBirth" | "father" | "mother" | "residenceAtBirth" | "registerBookNo" | "certificateNo" | "registeredAt" | "issuedAtPlace" | "registrarName" | "father.lastNameKh" | "father.firstNameKh" | "father.lastNameEn" | "father.firstNameEn" | "father.nationality" | "father.dob" | "father.placeOfBirth" | "father.idNumber" | "mother.lastNameKh" | "mother.firstNameKh" | "mother.lastNameEn" | "mother.firstNameEn" | "mother.nationality" | "mother.dob" | "mother.placeOfBirth" | "mother.idNumber")[];
+            /**
+             * @description KIDC (prototype, NSPI 2017–2026): 10 digits, reserved digit 1 or 9, 8 random digits, Mod 11 check digit
+             * @example 1760895687
+             */
             subjectRootRecordId: string;
         };
         ConsentRequestDto: {
@@ -1363,8 +2090,11 @@ export interface components {
             purpose: string;
             fields: string[];
             subjectRootRecordId: string;
-            /** @enum {string} */
-            status: "PENDING" | "APPROVED" | "REJECTED";
+            /**
+             * @description REVOKED: approved, then withdrawn by the family
+             * @enum {string}
+             */
+            status: "PENDING" | "APPROVED" | "REJECTED" | "REVOKED";
             approverRole: string | null;
             /** @enum {string|null} */
             approverRule: "GUARDIAN" | "SUBJECT" | null;
@@ -1391,14 +2121,57 @@ export interface components {
             purpose: string;
             fields: string[];
             subjectRootRecordId: string;
-            /** @enum {string} */
-            status: "PENDING" | "APPROVED" | "REJECTED";
+            /**
+             * @description REVOKED: approved, then withdrawn by the family
+             * @enum {string}
+             */
+            status: "PENDING" | "APPROVED" | "REJECTED" | "REVOKED";
             approverRole: string | null;
             /** @enum {string|null} */
             approverRule: "GUARDIAN" | "SUBJECT" | null;
             decidedAt: string | null;
             createdAt: string;
             approverName: string | null;
+        };
+        KycRequestDto: {
+            /** @example 100000001 */
+            idNumber: string;
+            /** @example ចន្ទនារី */
+            firstNameKh: string;
+            /** @example សុខ */
+            lastNameKh: string;
+            /** @example CHANNARY */
+            firstNameEn: string;
+            /** @example SOK */
+            lastNameEn: string;
+            /** @enum {string} */
+            gender: "M" | "F";
+            /** @example 1995-03-12 */
+            dob: string;
+            /** @example 2022-04-18 */
+            issuedDate: string;
+            /** @example 2032-04-18 */
+            expiredDate: string;
+        };
+        KycDataDto: {
+            idNumber: string;
+            /**
+             * @description Share of the submitted fields that match (0–100)
+             * @example 100
+             */
+            score: number;
+            /** @example [] */
+            incorrectFields: string[];
+        };
+        KycResponseDto: {
+            /**
+             * @description 0 = success
+             * @example 0
+             */
+            error: number;
+            /** @example Success */
+            message: string;
+            data: components["schemas"]["KycDataDto"] | null;
         };
         SchoolDto: {
             id: string;
@@ -1407,23 +2180,47 @@ export interface components {
             communeCode: string;
             level: string;
         };
-        AccessRequestDtoIn: {
-            /** @example KH-171001-2011-000001 */
+        MoeysAccessRequestDtoIn: {
+            /** @example S-PP-001 */
+            schoolId: string;
+            /**
+             * @description KIDC (prototype, NSPI 2017–2026): 10 digits, reserved digit 1 or 9, 8 random digits, Mod 11 check digit
+             * @example 1760895687
+             */
             rootRecordId: string;
         };
-        PartialRecordDto: {
-            rootRecordId?: string;
-            nameKh?: string;
-            nameLatin?: string;
-            /** @example 2020-10-11 */
-            dateOfBirth?: string;
-            /** @enum {string} */
-            sex?: "M" | "F";
-            lunarDateOfBirth?: string;
-            placeOfBirth?: components["schemas"]["PlaceOfBirthDto"];
-            parents?: components["schemas"]["ParentNameDto"][];
-            parentNids?: components["schemas"]["ParentNidDto"][];
+        PartialParentDto: {
+            lastNameKh?: string;
+            firstNameKh?: string;
+            lastNameEn?: string;
+            firstNameEn?: string;
             nationality?: string;
+            dob?: string;
+            placeOfBirth?: components["schemas"]["PlaceDto"];
+            idNumber?: string | null;
+        };
+        PartialRecordDto: {
+            /** @description KIDC (prototype) */
+            kidc?: string;
+            lastNameKh?: string;
+            firstNameKh?: string;
+            lastNameEn?: string;
+            firstNameEn?: string;
+            /** @enum {string} */
+            gender?: "M" | "F";
+            /** @example 2020-10-11 */
+            dob?: string;
+            lunarDob?: string | null;
+            nationality?: string;
+            placeOfBirth?: components["schemas"]["PlaceDto"];
+            father?: components["schemas"]["PartialParentDto"] | null;
+            mother?: components["schemas"]["PartialParentDto"] | null;
+            residenceAtBirth?: components["schemas"]["ResidenceDto"];
+            registerBookNo?: string;
+            certificateNo?: string;
+            registeredAt?: string;
+            issuedAtPlace?: string;
+            registrarName?: string;
         };
         AccessRequestDto: {
             id: string;
@@ -1431,7 +2228,7 @@ export interface components {
             rootRecordId: string;
             consentRequestId: string | null;
             /** @enum {string} */
-            status: "REQUESTED" | "READY" | "REJECTED" | "FAILED" | "DONE";
+            status: "REQUESTED" | "READY" | "REJECTED" | "REVOKED" | "FAILED" | "DONE";
             preview: components["schemas"]["PartialRecordDto"] | null;
             fieldsReceived: string[];
             errorCode: string | null;
@@ -1446,7 +2243,10 @@ export interface components {
             accessRequestId?: string;
             /** @example S-PP-001 */
             schoolId?: string;
-            /** @example KH-120101-2020-000001 */
+            /**
+             * @description KIDC (prototype, NSPI 2017–2026): 10 digits, reserved digit 1 or 9, 8 random digits, Mod 11 check digit
+             * @example 1760895687
+             */
             rootRecordId?: string;
             /** @description Legacy/API path: consent token collected by the school */
             consentToken?: string;
@@ -1468,13 +2268,16 @@ export interface components {
             id: string;
             schoolId: string;
             rootRecordId: string;
-            nameKh: string;
-            nameLatin: string;
-            dateOfBirth: string;
-            sex: string;
-            parents: {
-                [key: string]: unknown;
-            }[] | null;
+            lastNameKh: string;
+            firstNameKh: string;
+            lastNameEn: string;
+            firstNameEn: string;
+            dob: string;
+            gender: string;
+            /** @description Names only (school ACL) */
+            father: components["schemas"]["PartialParentDto"] | null;
+            /** @description Names only (school ACL) */
+            mother: components["schemas"]["PartialParentDto"] | null;
             grade: number | null;
             className: string | null;
             consentId: string | null;
@@ -1492,14 +2295,28 @@ export interface components {
             status: number;
             body: Record<string, never> | null;
         };
+        GdiAccessRequestDtoIn: {
+            /**
+             * @description KIDC (prototype, NSPI 2017–2026): 10 digits, reserved digit 1 or 9, 8 random digits, Mod 11 check digit
+             * @example 1155679172
+             */
+            rootRecordId: string;
+        };
         IdApplicationDto: {
             id: string;
             rootRecordId: string;
-            /** @example AWAITING_BIOMETRICS */
-            status: string;
+            /** @enum {string} */
+            status: "AWAITING_BIOMETRICS" | "ISSUED";
             prefilled: components["schemas"]["PartialRecordDto"];
             changeLog: components["schemas"]["FieldChangeDto"][];
             consentId: string | null;
+            heightCm: number | null;
+            distinguishingMarks: string | null;
+            /** @description National ID number, once issued */
+            nid: string | null;
+            /** @description The card as entered in the national ID register */
+            card: components["schemas"]["NationalIdCardDto"] | null;
+            issuedAt: string | null;
             createdAt: string;
             updatedAt: string;
         };
@@ -1508,7 +2325,7 @@ export interface components {
             rootRecordId: string;
             consentRequestId: string | null;
             /** @enum {string} */
-            status: "REQUESTED" | "DONE" | "REJECTED" | "REJECTED_TOO_YOUNG" | "FAILED";
+            status: "REQUESTED" | "DONE" | "REJECTED" | "REJECTED_TOO_YOUNG" | "REVOKED" | "FAILED";
             fieldsReceived: string[];
             errorCode: string | null;
             errorMessage: string | null;
@@ -1519,7 +2336,10 @@ export interface components {
             updatedAt: string;
         };
         IdApplicationDtoIn: {
-            /** @example KH-171001-2011-000001 */
+            /**
+             * @description KIDC (prototype, NSPI 2017–2026): 10 digits, reserved digit 1 or 9, 8 random digits, Mod 11 check digit
+             * @example 1155679172
+             */
             rootRecordId: string;
             /** @description Consent token collected by GDI (API path) */
             consentToken: string;
@@ -1529,9 +2349,119 @@ export interface components {
             fieldsReceived: string[];
             gatewayRequestId?: string;
         };
+        IssueCardDtoIn: {
+            /**
+             * @description កំពស់, in cm
+             * @example 168
+             */
+            heightCm: number;
+            /**
+             * @description ភិនភាគ: visible marks, if any
+             * @example ប្រជ្រុយ ០,២ស.ម ក្រោមត្រចៀកស្តាំ
+             */
+            distinguishingMarks?: string;
+        };
+        IssueResultDto: {
+            application: components["schemas"]["IdApplicationDto"];
+            gatewayRequestId: string;
+        };
         PassportApplicationDto: {
+            /**
+             * @description KIDC (prototype, NSPI 2017–2026): 10 digits, reserved digit 1 or 9, 8 random digits, Mod 11 check digit
+             * @example 1760895687
+             */
             rootRecordId: string;
             consentToken: string;
+        };
+        BirthRecordRefInDto: {
+            /** @example 120101 */
+            communeCode: string;
+            /** @example 01/2026 */
+            registerBookNo: string;
+            /** @example 0001 */
+            certificateNo: string;
+            /**
+             * @description Birth record version (kept as evidence)
+             * @example 1
+             */
+            version: number;
+        };
+        FamilyBookMemberAddDto: {
+            recordRef: components["schemas"]["BirthRecordRefInDto"];
+            /**
+             * @description KIDC (prototype, NSPI 2017–2026): 10 digits, reserved digit 1 or 9, 8 random digits, Mod 11 check digit
+             * @example 1760895687
+             */
+            kidc: string;
+            /** @example កែវ */
+            lastNameKh: string;
+            /** @example សុវណ្ណ */
+            firstNameKh: string;
+            /** @example KEO */
+            lastNameEn: string;
+            /** @example SOVANN */
+            firstNameEn: string;
+            /** @enum {string} */
+            gender: "M" | "F";
+            /** @example 2026-12-10 */
+            dob: string;
+            /** @example 100000001 */
+            motherNid?: string | null;
+            /** @example 100000002 */
+            fatherNid?: string | null;
+        };
+        FamilyBookAddResultDto: {
+            /** @enum {string} */
+            status: "ADDED" | "ALREADY_MEMBER" | "PENDING_TASK";
+            /** @example FB-120101-0035 */
+            familyBookNo: string | null;
+            /** @example 3 */
+            seq: number | null;
+            /** @example កូន */
+            relationship: string | null;
+            task: components["schemas"]["FamilyBookTaskRefDto"] | null;
+        };
+        FamilyBookSummaryDto: {
+            /** @example FB-120101-0035 */
+            bookNo: string;
+            /** @example កែវ រិទ្ធី */
+            headNameKh: string;
+            /** @example KEO RITHY */
+            headNameEn: string;
+            addressKh: string;
+            /** @example 120101 */
+            communeCode: string;
+            memberCount: number;
+            /** @description When a line was last added from MOI over CamDX */
+            lastMoiAddAt: string | null;
+        };
+        TaskChildDto: {
+            kidc: string;
+            lastNameKh: string;
+            firstNameKh: string;
+            lastNameEn: string;
+            firstNameEn: string;
+            /** @enum {string} */
+            gender: "M" | "F";
+            dob: string;
+        };
+        PendingTaskDto: {
+            id: string;
+            /** @enum {string} */
+            type: "CREATE_FAMILY_BOOK" | "CHOOSE_FAMILY_BOOK";
+            /** @example ត្រូវបង្កើតសៀវភៅគ្រួសារ */
+            titleKh: string;
+            child: components["schemas"]["TaskChildDto"];
+            /**
+             * @example [
+             *       "100000003"
+             *     ]
+             */
+            parentNids: string[];
+            evidence: components["schemas"]["FamilyBookEvidenceDto"];
+            /** @enum {string} */
+            status: "OPEN" | "DONE";
+            createdAt: string;
         };
         ResetResultDto: {
             ok: boolean;
@@ -1693,6 +2623,8 @@ export interface operations {
             query?: {
                 /** @description Comma-separated statuses */
                 status?: string;
+                /** @description Only notices addressed to this commune/sangkat (the parents’ residence) */
+                commune?: string;
             };
             header?: never;
             path?: never;
@@ -1871,6 +2803,31 @@ export interface operations {
             };
         };
     };
+    Records_update: {
+        parameters: {
+            query?: {
+                /** @description The version the holder has: fields changed in later versions are returned */
+                since?: number;
+            };
+            header?: never;
+            path: {
+                rootRecordId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description kidc + only the fields changed since `since` (filtered again by the gateway) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RootRecordDto"];
+                };
+            };
+        };
+    };
     Records_guardians: {
         parameters: {
             query?: never;
@@ -1887,6 +2844,31 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    Records_registerNationalId: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rootRecordId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegisterNationalIdDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NationalIdCardDto"];
+                };
             };
         };
     };
@@ -1964,7 +2946,7 @@ export interface operations {
     ClerkRecords_search: {
         parameters: {
             query?: {
-                /** @description rootRecordId or name fragment */
+                /** @description KIDC or name fragment */
                 q?: string;
             };
             header?: never;
@@ -2046,6 +3028,27 @@ export interface operations {
             };
         };
     };
+    MoiPeople_idCard: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                nid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NationalIdCardDto"];
+                };
+            };
+        };
+    };
     MoiPeople_children: {
         parameters: {
             query?: never;
@@ -2090,7 +3093,10 @@ export interface operations {
     };
     MoiPublic_areas: {
         parameters: {
-            query?: never;
+            query?: {
+                parent?: string;
+                type?: "PROVINCE" | "DISTRICT" | "COMMUNE" | "VILLAGE" | "KHAN" | "KRONG" | "SANGKAT";
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -2103,6 +3109,27 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AdminAreaDto"][];
+                };
+            };
+        };
+    };
+    MoiPublic_area: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminAreaWithPathDto"];
                 };
             };
         };
@@ -2121,6 +3148,29 @@ export interface operations {
         };
         responses: {
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoginResultDto"];
+                };
+            };
+        };
+    };
+    Camdigikey_register: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegisterDto"];
+            };
+        };
+        responses: {
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2208,6 +3258,48 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FamilyDto"];
+                };
+            };
+        };
+    };
+    Camdigikey_idCard: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyIdCardDto"];
+                };
+            };
+        };
+    };
+    Camdigikey_familyBook: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyFamilyBookDto"];
                 };
             };
         };
@@ -2346,6 +3438,29 @@ export interface operations {
             };
         };
     };
+    Camdigikey_revoke: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsentRequestDto"];
+                };
+            };
+        };
+    };
     Camdigikey_list: {
         parameters: {
             query: {
@@ -2385,6 +3500,31 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    Kyc_verify: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                endpoint: "info-v2.1" | "info-face-v2.1" | "ocr-idcard-v2.1";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KycRequestDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KycResponseDto"];
+                };
             };
         };
     };
@@ -2435,7 +3575,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["AccessRequestDtoIn"];
+                "application/json": components["schemas"]["MoeysAccessRequestDtoIn"];
             };
         };
         responses: {
@@ -2626,7 +3766,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["AccessRequestDtoIn"];
+                "application/json": components["schemas"]["GdiAccessRequestDtoIn"];
             };
         };
         responses: {
@@ -2726,6 +3866,31 @@ export interface operations {
             };
         };
     };
+    Gdi_issue: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IssueCardDtoIn"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IssueResultDto"];
+                };
+            };
+        };
+    };
     Gdi_onEvent: {
         parameters: {
             query?: never;
@@ -2805,6 +3970,114 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    FamilyBookGateway_addMember: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FamilyBookMemberAddDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FamilyBookAddResultDto"];
+                };
+            };
+        };
+    };
+    FamilyBookGateway_holderBook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                nid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FamilyBookDto"];
+                };
+            };
+        };
+    };
+    CommunePoliceOffice_list: {
+        parameters: {
+            query?: {
+                /** @description Book number, ID number, KIDC or a name (Khmer or Latin) */
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FamilyBookSummaryDto"][];
+                };
+            };
+        };
+    };
+    CommunePoliceOffice_book: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                bookNo: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FamilyBookDto"];
+                };
+            };
+        };
+    };
+    CommunePoliceOffice_tasks: {
+        parameters: {
+            query?: {
+                status?: "OPEN" | "DONE";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PendingTaskDto"][];
+                };
             };
         };
     };

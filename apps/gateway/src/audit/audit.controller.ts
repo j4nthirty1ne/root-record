@@ -5,7 +5,7 @@ import { IsInt, IsOptional, IsString, Max, Min } from 'class-validator';
 import { AuditService } from './audit.service';
 
 class AuditQuery {
-  @ApiPropertyOptional({ description: 'Subject rootRecordId (family view)', example: 'KH-120101-2020-000001' })
+  @ApiPropertyOptional({ description: 'Subject rootRecordId (family view)', example: '1760895687' })
   @IsOptional()
   @IsString()
   subject?: string;
