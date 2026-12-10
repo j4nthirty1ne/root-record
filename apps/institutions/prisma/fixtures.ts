@@ -161,8 +161,6 @@ export interface SeededRecord {
   hospitalId: string;
   motherNid: string;
   fatherNid: string;
-  /** CamDigiKey account linked to the young person's KIDC (15+, no NID yet). */
-  ownAccount: boolean;
 }
 
 /**
@@ -189,7 +187,6 @@ export function scenarios(today: string = todayIct()) {
       hospitalId: 'H-PP-001',
       motherNid: NID.C_MOTHER,
       fatherNid: NID.C_FATHER,
-      ownAccount: false,
     },
     {
       key: 'D',
@@ -204,7 +201,6 @@ export function scenarios(today: string = todayIct()) {
       hospitalId: 'H-SR-001',
       motherNid: NID.D_MOTHER,
       fatherNid: NID.D_FATHER,
-      ownAccount: true,
     },
     {
       key: 'E',
@@ -220,7 +216,6 @@ export function scenarios(today: string = todayIct()) {
       hospitalId: 'H-PP-001',
       motherNid: NID.E_MOTHER,
       fatherNid: NID.E_FATHER,
-      ownAccount: true,
     },
   ];
   return {

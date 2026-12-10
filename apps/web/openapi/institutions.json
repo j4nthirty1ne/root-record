@@ -1031,6 +1031,39 @@
         ]
       }
     },
+    "/camdigikey/register": {
+      "post": {
+        "operationId": "Camdigikey_register",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginResultDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "[Root Record extension, not part of the real CamDigiKey API] Open an account with a national ID card: the card details are checked against the ID card table (face match not modelled); a young person’s account is linked to their root record. Wrong details → 422 IDENTITY_NOT_VERIFIED (details.incorrectFields); card already registered → 409",
+        "tags": [
+          "Camdigikey",
+          "camdigikey-app"
+        ]
+      }
+    },
     "/camdigikey/demo-users": {
       "get": {
         "operationId": "Camdigikey_demoUsers",
@@ -4143,12 +4176,8 @@
         "properties": {
           "nid": {
             "type": "string",
+            "description": "National ID number (every CamDigiKey account is opened with an ID card)",
             "example": "100000004"
-          },
-          "rootRecordId": {
-            "type": "string",
-            "description": "For a 15+ young person without an NID",
-            "example": "1155679172"
           },
           "userId": {
             "type": "string",
@@ -4215,6 +4244,61 @@
         "required": [
           "sessionToken",
           "user"
+        ]
+      },
+      "RegisterDto": {
+        "type": "object",
+        "properties": {
+          "idNumber": {
+            "type": "string",
+            "example": "100000001"
+          },
+          "firstNameKh": {
+            "type": "string",
+            "example": "ចន្ទនារី"
+          },
+          "lastNameKh": {
+            "type": "string",
+            "example": "សុខ"
+          },
+          "firstNameEn": {
+            "type": "string",
+            "example": "CHANNARY"
+          },
+          "lastNameEn": {
+            "type": "string",
+            "example": "SOK"
+          },
+          "gender": {
+            "type": "string",
+            "enum": [
+              "M",
+              "F"
+            ]
+          },
+          "dob": {
+            "type": "string",
+            "example": "1995-03-12"
+          },
+          "issuedDate": {
+            "type": "string",
+            "example": "2022-04-18"
+          },
+          "expiredDate": {
+            "type": "string",
+            "example": "2032-04-18"
+          }
+        },
+        "required": [
+          "idNumber",
+          "firstNameKh",
+          "lastNameKh",
+          "firstNameEn",
+          "lastNameEn",
+          "gender",
+          "dob",
+          "issuedDate",
+          "expiredDate"
         ]
       },
       "SubjectDto": {

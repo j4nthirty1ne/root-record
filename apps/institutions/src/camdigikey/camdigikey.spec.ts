@@ -1,20 +1,34 @@
-import { decideApprover } from './camdigikey.service';
+import { approverRuleFor, decideApprover } from './camdigikey.service';
 import { CamdigikeyPrisma } from './camdigikey.service';
 import { KYC_ERROR, KycService } from './kyc';
 
 describe('CamDigiKey approval rule', () => {
-  const subject = (dob: string) => ({ rootRecordId: '1155679172', dateOfBirth: dob, guardianNids: ['100000006', '100000007'] });
+  const subject = (dob: string, hasAccount = false) => ({ rootRecordId: '1155679172', dateOfBirth: dob, guardianNids: ['100000006', '100000007'], hasAccount });
+  const father = { nid: '100000007', rootRecordId: null };
+  const teen = { nid: '123456789', rootRecordId: '1155679172' };
 
   it('under 15: a guardian on the record approves; others cannot', () => {
     expect(decideApprover({ nid: '100000006', rootRecordId: null }, subject('2020-10-11'), '2026-11-25')).toEqual({ ok: true, role: 'GUARDIAN' });
     expect(decideApprover({ nid: '100000010', rootRecordId: null }, subject('2020-10-11'), '2026-11-25')).toMatchObject({ error: 'NOT_A_GUARDIAN' });
   });
 
-  it('15+: only the subject approves, parents are rejected', () => {
-    expect(decideApprover({ nid: '100000007', rootRecordId: null }, subject('2011-11-25'), '2026-11-25')).toMatchObject({ error: 'SUBJECT_MUST_APPROVE' });
-    expect(decideApprover({ nid: null, rootRecordId: '1155679172' }, subject('2011-11-25'), '2026-11-25')).toEqual({ ok: true, role: 'SUBJECT' });
-    // the day before the 15th birthday the parent still decides
-    expect(decideApprover({ nid: '100000007', rootRecordId: null }, subject('2011-11-26'), '2026-11-25')).toEqual({ ok: true, role: 'GUARDIAN' });
+  it('15+ without an ID card (so no CamDigiKey account): a parent still approves', () => {
+    expect(decideApprover(father, subject('2011-11-25'), '2026-11-25')).toEqual({ ok: true, role: 'GUARDIAN' });
+    expect(decideApprover({ nid: '100000010', rootRecordId: null }, subject('2011-11-25'), '2026-11-25')).toMatchObject({
+      error: 'NOT_A_GUARDIAN',
+      message: expect.stringContaining('no CamDigiKey account yet'),
+    });
+  });
+
+  it('15+ with their own account: only the young person approves, parents are rejected', () => {
+    expect(decideApprover(father, subject('2011-11-25', true), '2026-11-25')).toMatchObject({ error: 'SUBJECT_MUST_APPROVE' });
+    expect(decideApprover(teen, subject('2011-11-25', true), '2026-11-25')).toEqual({ ok: true, role: 'SUBJECT' });
+    // the day before the 15th birthday the parent still decides, account or not
+    expect(decideApprover(father, subject('2011-11-26', true), '2026-11-25')).toEqual({ ok: true, role: 'GUARDIAN' });
+  });
+
+  it('the rule: GUARDIAN unless 15+ and the subject has an account', () => {
+    expect([approverRuleFor(14, true), approverRuleFor(15, false), approverRuleFor(15, true), approverRuleFor(17, true)]).toEqual(['GUARDIAN', 'GUARDIAN', 'SUBJECT', 'SUBJECT']);
   });
 });
 

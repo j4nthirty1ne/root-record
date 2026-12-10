@@ -164,16 +164,12 @@ async function main(): Promise<void> {
     });
   }
 
-  // CamDigiKey accounts: adults by NID, 15+ young people by KIDC
+  // CamDigiKey accounts: only people with a national ID card (an account is opened with one). The teens in scenarios
+  // D and E have none yet, so a parent approves for them until they get a card and register.
   const nameKh = (p: { lastNameKh: string; firstNameKh: string }) => `${p.lastNameKh} ${p.firstNameKh}`;
   const nameEn = (p: { lastNameEn: string; firstNameEn: string }) => `${p.lastNameEn} ${p.firstNameEn}`;
   await cdk.user.createMany({
-    data: [
-      ...CITIZENS.map((c) => ({ id: `U-${c.nid}`, nid: c.nid, nameKh: nameKh(c), nameLatin: nameEn(c), dateOfBirth: parseDateOnly(c.dob) })),
-      ...s.records
-        .filter((r) => r.ownAccount)
-        .map((r) => ({ id: `U-${r.key}-${r.kidc}`, rootRecordId: r.kidc, nameKh: nameKh(r), nameLatin: nameEn(r), dateOfBirth: parseDateOnly(r.dob) })),
-    ],
+    data: CITIZENS.map((c) => ({ id: `U-${c.nid}`, nid: c.nid, nameKh: nameKh(c), nameLatin: nameEn(c), dateOfBirth: parseDateOnly(c.dob) })),
   });
 
   // CamDigiKey KYC identity table (what info-v2.1 compares against): every adult with an ID card

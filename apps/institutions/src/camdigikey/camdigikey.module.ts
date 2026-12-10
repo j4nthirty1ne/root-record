@@ -6,17 +6,19 @@ import { NationalIdCardDto } from '../common/api-docs';
 import { GatewayEventDto } from '../common/event.dto';
 import { GatewayRequest, GatewayRequestGuard } from '../common/gateway-request.guard';
 import { CamdigikeyPrisma, CamdigikeyService } from './camdigikey.service';
-import { KycController, KycService } from './kyc';
+import { KycController, KycRequestDto, KycService } from './kyc';
 import { IsKidc, KIDC_DESCRIPTION, KIDC_EXAMPLE } from '../common/is-kidc';
 
 class LoginDto {
-  @ApiPropertyOptional({ example: '100000004' }) @IsOptional() @Matches(/^\d{9}$/) nid?: string;
-  @ApiPropertyOptional({ description: 'For a 15+ young person without an NID', example: '1155679172' })
+  @ApiPropertyOptional({ description: 'National ID number (every CamDigiKey account is opened with an ID card)', example: '100000004' })
   @IsOptional()
-  @IsKidc()
-  rootRecordId?: string;
+  @Matches(/^\d{9}$/)
+  nid?: string;
   @ApiPropertyOptional({ description: 'Demo login picker', example: 'U-100000004' }) @IsOptional() @IsString() userId?: string;
 }
+
+/** The details printed on the ID card, as the KYC API takes them. */
+class RegisterDto extends KycRequestDto {}
 
 class CreateConsentRequestDto {
   @ApiProperty({ example: 'SCHOOL_ENROLLMENT' }) @IsString() @IsNotEmpty() purpose!: string;
@@ -179,6 +181,18 @@ export class CamdigikeyController {
   @ApiOkResponse({ type: LoginResultDto })
   login(@Body() dto: LoginDto) {
     return this.cdk.login(dto);
+  }
+
+  @Post('register')
+  @ApiTags(TAG_APP)
+  @ApiOperation({
+    summary:
+      EXT +
+      'Open an account with a national ID card: the card details are checked against the ID card table (face match not modelled); a young person’s account is linked to their root record. Wrong details → 422 IDENTITY_NOT_VERIFIED (details.incorrectFields); card already registered → 409',
+  })
+  @ApiCreatedResponse({ type: LoginResultDto })
+  register(@Body() dto: RegisterDto) {
+    return this.cdk.register(dto);
   }
 
   @Get('demo-users')

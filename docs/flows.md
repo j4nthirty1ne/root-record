@@ -95,8 +95,9 @@ sequenceDiagram
 
 ## 3. Reusing the record (school, ID office, passport)
 
-The institution asks for exact fields. A parent approves for a child under 15; from 15, only the young person can
-approve. The gateway releases only what the access rules allow **and** the family approved.
+The institution asks for exact fields. A parent approves for a child under 15. From 15, the young person decides,
+but only once they have their own CamDigiKey account, and that needs a national ID card. Until then a parent still
+approves. The gateway releases only what the access rules allow **and** the family approved.
 
 ```mermaid
 sequenceDiagram
@@ -113,9 +114,9 @@ sequenceDiagram
   G->>M: signed request
   M-->>C: guardians + date of birth
 
-  alt Child under 15
+  alt Under 15, or 15+ with no ID card (so no CamDigiKey account)
     C->>A: Parent on the birth record approves
-  else 15 or older
+  else 15+ with their own CamDigiKey account
     C->>A: Only the young person approves
   end
   A->>C: Approve
@@ -145,8 +146,10 @@ What each institution can receive:
 
 ### First national ID card
 
-After the teen approves, the ID office takes the photo and fingerprints, measures the height and notes any identifying
-marks. The national ID register (MoI) gives the new card number; nobody types the names or the date of birth again.
+The teen has no ID card yet, so no CamDigiKey account: a parent approves the application. The teen comes in person;
+the ID office takes the photo and fingerprints, measures the height and notes any identifying marks. The national ID
+register (MoI) gives the new card number; nobody types the names or the date of birth again. With the new card the
+teen opens their own CamDigiKey account, and from then on only they approve requests about themself.
 
 ```mermaid
 sequenceDiagram
@@ -155,15 +158,20 @@ sequenceDiagram
   participant G as CamDX gateway
   participant M as National ID register (MoI)
   participant C as CamDigiKey
+  participant T as Teen's phone
 
+  Note over D: A parent approved the application
   D->>G: registerNationalId/KIDC<br/>height, identifying marks
   G->>M: signed request
   M->>M: Check age 15+ and no card yet<br/>New 9-digit ID number<br/>Card filled from the birth record
   M-->>D: card + machine-readable zone
   M->>G: event national_id.issued
   G->>C: deliver
-  C->>C: Link the number to the teen's account
-  Note over C: The teen sees the digital ID card;<br/>KYC checks now know the new card
+  C->>C: Add the card to the ID card table (KYC)
+  T->>C: Register: details printed on the card + selfie
+  C->>C: Check the details against the ID card table
+  C-->>T: Own account, linked to the birth record
+  Note over T: Digital ID card; from now on<br/>only the teen approves
 ```
 
 ## 4. Corrections

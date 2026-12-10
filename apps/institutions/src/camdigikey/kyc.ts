@@ -1,6 +1,6 @@
 import { ArgumentsHost, Body, Catch, Controller, ExceptionFilter, HttpCode, HttpException, Injectable, Param, Post, UseFilters, UseGuards } from '@nestjs/common';
 import { ApiOkResponse, ApiOperation, ApiParam, ApiProperty, ApiSecurity, ApiTags } from '@nestjs/swagger';
-import { KYC_COMPARED_FIELDS, KYC_ENDPOINTS, KycEndpoint, KycRequest, KycResponse, normaliseKhmerName, normaliseLatinName } from '@rr/shared';
+import { KYC_COMPARED_FIELDS, KYC_ENDPOINTS, KycEndpoint, KycRequest, KycResponse, kycIncorrectFields } from '@rr/shared';
 import { IsIn, IsNotEmpty, IsString, Matches } from 'class-validator';
 import type { Response } from 'express';
 import { GatewayRequestGuard } from '../common/gateway-request.guard';
@@ -54,9 +54,6 @@ class KycErrorFilter implements ExceptionFilter {
   }
 }
 
-const same = (field: (typeof KYC_COMPARED_FIELDS)[number], a: string, b: string) =>
-  field.endsWith('Kh') ? normaliseKhmerName(a) === normaliseKhmerName(b) : field.endsWith('En') ? normaliseLatinName(a) === normaliseLatinName(b) : a === b;
-
 @Injectable()
 export class KycService {
   constructor(private readonly db: CamdigikeyPrisma) {}
@@ -64,7 +61,7 @@ export class KycService {
   async check(endpoint: KycEndpoint, req: KycRequest): Promise<KycResponse> {
     const who = await this.db.kycIdentity.findUnique({ where: { idNumber: req.idNumber } });
     if (!who) return { error: KYC_ERROR.ID_NOT_FOUND, message: `ID number not found (${endpoint})`, data: null };
-    const incorrectFields = KYC_COMPARED_FIELDS.filter((f) => !same(f, String(req[f] ?? ''), String(who[f] ?? '')));
+    const incorrectFields = kycIncorrectFields(req, who);
     const score = Math.round((100 * (KYC_COMPARED_FIELDS.length - incorrectFields.length)) / KYC_COMPARED_FIELDS.length);
     return { error: KYC_ERROR.OK, message: 'Success', data: { idNumber: req.idNumber, score, incorrectFields } };
   }

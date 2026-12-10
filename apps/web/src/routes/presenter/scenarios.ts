@@ -14,7 +14,9 @@ export interface DemoCtx {
   arD?: string;
   crD?: string;
   arDc?: string;
-  ids?: { C: string; D: string; E: string; teenD: string; teenE: string };
+  ids?: { C: string; D: string; E: string };
+  /** PICH MAKARA's CamDigiKey account, opened with his new ID card in D5. */
+  teenD?: string;
 }
 
 export type Panes = [string, string];
@@ -47,7 +49,7 @@ export interface Scenario {
   steps: Step[];
 }
 
-const U = { motherA: 'U-100000001', motherB: 'U-100000003', motherC: 'U-100000004', stranger: 'U-100000010', fatherD: 'U-100000007' };
+const U = { motherA: 'U-100000001', motherB: 'U-100000003', motherC: 'U-100000004', stranger: 'U-100000010', fatherD: 'U-100000007', motherE: 'U-100000008' };
 
 /** What the ID office records at the counter for PICH MAKARA (same as FIRST_CARD_D in the seed fixtures). */
 const FIRST_CARD_D = { heightCm: 168, distinguishingMarks: 'ប្រជ្រុយ ០,២ស.ម ក្រោមត្រចៀកស្តាំ' };
@@ -83,13 +85,21 @@ async function waitFor<T>(fn: () => Promise<T | null | undefined | false>, timeo
   }
 }
 
-/** Seeded record ids (computed by the seed relative to today) and the teens' CamDigiKey ids. */
+/** Seeded record ids (computed by the seed relative to today). The teens have no CamDigiKey account: no ID card yet. */
 export async function resolveIds(): Promise<NonNullable<DemoCtx['ids']>> {
-  const [recs, users] = await Promise.all([call(inst.GET('/moi/clerk/records')), call(inst.GET('/camdigikey/demo-users'))]);
+  const recs = await call(inst.GET('/moi/clerk/records'));
   const find = (name: string) => recs.find((r) => `${r.lastNameEn} ${r.firstNameEn}`.startsWith(name))?.kidc ?? '';
-  const ids = { C: find('HENG DALIN'), D: find('PICH MAKARA'), E: find('TEP CHANMON') };
-  const teen = (rid: string) => users.find((u) => u.rootRecordId === rid)?.id ?? '';
-  return { ...ids, teenD: teen(ids.D), teenE: teen(ids.E) };
+  return { C: find('HENG DALIN'), D: find('PICH MAKARA'), E: find('TEP CHANMON') };
+}
+
+/** The card the ID office issued to PICH MAKARA in D4, as printed (what he types into CamDigiKey). */
+async function issuedCardD(ctx: DemoCtx) {
+  if (!ctx.arD) throw new ApiError(0, 'ORDER', 'Run D2 first');
+  const ar = await call(inst.GET('/gdi/access-requests/{id}', { params: { path: { id: ctx.arD } } }));
+  const card = ar.application?.card;
+  if (!card) throw new ApiError(0, 'ORDER', 'Run D4 first');
+  const { nid, lastNameKh, firstNameKh, lastNameEn, firstNameEn, gender, dob, issuedDate, expiredDate } = card;
+  return { idNumber: nid, lastNameKh, firstNameKh, lastNameEn, firstNameEn, gender: gender as 'M' | 'F', dob, issuedDate, expiredDate };
 }
 
 async function sendPreset(preset: 'A' | 'B'): Promise<string> {
@@ -345,50 +355,43 @@ export const SCENARIOS: Scenario[] = [
   },
   {
     key: 'D',
-    title: { en: 'D · At 15 the teen decides', km: 'D · អាយុ ១៥ យុវជនសម្រេចចិត្ត' },
+    title: { en: 'D · First ID card at 15', km: 'D · អត្តសញ្ញាណប័ណ្ណដំបូងនៅអាយុ ១៥' },
     short: { en: 'Age 15', km: 'អាយុ ១៥' },
     steps: [
       {
         id: 'D1',
         label: { en: 'Fast-forward to age 15', km: 'រំលងទៅអាយុ ១៥' },
-        say: { en: 'PICH MAKARA turns 15 today and applies for a first ID card.', km: 'ពេជ្រ មករា មានអាយុ ១៥ ឆ្នាំថ្ងៃនេះ ហើយស្នើអត្តសញ្ញាណប័ណ្ណ។' },
+        say: {
+          en: 'PICH MAKARA turns 15 today and applies for his first ID card. No ID card yet means no CamDigiKey account.',
+          km: 'ពេជ្រ មករា មានអាយុ ១៥ ឆ្នាំថ្ងៃនេះ ហើយស្នើអត្តសញ្ញាណប័ណ្ណដំបូង។ គ្មានអត្តសញ្ញាណប័ណ្ណ ក៏គ្មានគណនី CamDigiKey ដែរ។',
+        },
         overlay: { en: '15 years later…', km: '១៥ ឆ្នាំក្រោយមក…' },
         panes: () => ['/id-office', cit(U.fatherD)],
       },
       {
         id: 'D2',
         label: { en: 'ID office requests consent', km: 'ការិយាល័យស្នើការយល់ព្រម' },
-        say: { en: 'The father sees the request — but only Makara can approve now.', km: 'ឪពុកឃើញសំណើ — ប៉ុន្តែមានតែមករាទេដែលអាចយល់ព្រម។' },
+        say: { en: 'Makara can’t approve without CamDigiKey, so the request goes to his parents.', km: 'មករាមិនអាចយល់ព្រមបានទេ ព្រោះគ្មាន CamDigiKey ដូច្នេះសំណើទៅឪពុកម្តាយ។' },
         panes: () => ['/id-office', cit(U.fatherD)],
         run: async (ctx) => {
           const ar = await call(inst.POST('/gdi/access-requests', { body: { rootRecordId: ctx.ids!.D } }));
           ctx.arD = ar.id;
           ctx.crD = ar.consentRequestId ?? undefined;
-          return { message: 'Request sent — rule: SUBJECT (15+)' };
+          return { message: 'Request sent — rule: GUARDIAN (no CamDigiKey account yet)' };
         },
       },
       {
         id: 'D3',
-        optional: true,
-        label: { en: 'Father tries to approve', km: 'ឪពុកព្យាយាមយល់ព្រម' },
-        say: { en: 'Refused: from 15 the young person controls their own consent.', km: 'បដិសេធ៖ ចាប់ពីអាយុ ១៥ យុវជនគ្រប់គ្រងការយល់ព្រមដោយខ្លួនឯង។' },
-        panes: () => ['/id-office', cit(U.fatherD)],
-        expectsRejection: true,
-        run: async (ctx) => {
-          if (!ctx.crD) throw new ApiError(0, 'ORDER', 'Run D2 first');
-          await approveAs(U.fatherD, ctx.crD);
-          return { message: 'Unexpectedly approved' };
+        label: { en: 'Father approves', km: 'ឪពុកយល់ព្រម' },
+        say: {
+          en: 'His father approves. The application fills itself from the birth record; Makara comes in person for photo and fingerprints.',
+          km: 'ឪពុករបស់គាត់យល់ព្រម។ ពាក្យស្នើបំពេញដោយខ្លួនឯងពីសំបុត្រកំណើត មករាមកផ្ទាល់ដើម្បីថតរូប និងផ្តិតម្រាមដៃ។',
         },
-      },
-      {
-        id: 'D4',
-        label: { en: 'Teen approves', km: 'យុវជនយល់ព្រម' },
-        say: { en: 'Makara approves on his own phone. The application is pre-filled; only photo and fingerprints remain.', km: 'មករាយល់ព្រមលើទូរស័ព្ទខ្លួនឯង។ ពាក្យស្នើបំពេញរួច នៅសល់តែរូបថត និងស្នាមម្រាមដៃ។' },
-        panes: (ctx) => ['/id-office', cit(ctx.ids?.teenD ?? '')],
+        panes: () => ['/id-office', cit(U.fatherD)],
         run: async (ctx) => {
           if (!ctx.crD) throw new ApiError(0, 'ORDER', 'Run D2 first');
           await new Promise((r) => setTimeout(r, 1200));
-          await approveAs(ctx.ids!.teenD, ctx.crD);
+          await approveAs(U.fatherD, ctx.crD);
           const a = await waitFor(async () => {
             const x = await call(inst.GET('/gdi/access-requests/{id}', { params: { path: { id: ctx.arD! } } }));
             return x.status !== 'REQUESTED' ? x : null;
@@ -397,13 +400,13 @@ export const SCENARIOS: Scenario[] = [
         },
       },
       {
-        id: 'D5',
+        id: 'D4',
         label: { en: 'Photo, fingerprints → ID card', km: 'រូបថត ស្នាមម្រាមដៃ → អត្តសញ្ញាណប័ណ្ណ' },
         say: {
-          en: 'At the counter: photo, fingerprints, height. The national ID register gives Makara his number — and the card is on his phone.',
-          km: 'នៅបញ្ជរ៖ រូបថត ស្នាមម្រាមដៃ កំពស់។ បញ្ជីអត្តសញ្ញាណប័ណ្ណផ្តល់លេខឱ្យមករា — ហើយប័ណ្ណនៅលើទូរស័ព្ទរបស់គាត់។',
+          en: 'At the counter: photo, fingerprints, height. The national ID register gives Makara his number.',
+          km: 'នៅបញ្ជរ៖ រូបថត ស្នាមម្រាមដៃ កំពស់។ បញ្ជីអត្តសញ្ញាណប័ណ្ណផ្តល់លេខឱ្យមករា។',
         },
-        panes: (ctx) => ['/id-office', `${cit(ctx.ids?.teenD ?? '')}&tab=card`],
+        panes: () => ['/id-office', '/exchange'],
         run: async (ctx) => {
           if (!ctx.arD) throw new ApiError(0, 'ORDER', 'Run D2 first');
           const counter = FIRST_CARD_D;
@@ -413,13 +416,53 @@ export const SCENARIOS: Scenario[] = [
             return { message: `ID card ${(r.data as { nid: string }).nid}` };
           }
           const ar = await call(inst.GET('/gdi/access-requests/{id}', { params: { path: { id: ctx.arD } } }));
-          if (!ar.applicationId) throw new ApiError(0, 'ORDER', 'Run D4 first');
+          if (!ar.applicationId) throw new ApiError(0, 'ORDER', 'Run D3 first');
           const issued = await call(inst.POST('/gdi/id-applications/{id}/issue', { params: { path: { id: ar.applicationId } }, body: counter }));
           return { message: `ID card ${issued.application.nid}` };
         },
       },
       {
+        id: 'D5',
+        label: { en: 'Makara opens CamDigiKey with his card', km: 'មករាបើក CamDigiKey ដោយប័ណ្ណរបស់គាត់' },
+        say: {
+          en: 'With his new card Makara opens his own CamDigiKey account. From now on, he decides.',
+          km: 'ជាមួយប័ណ្ណថ្មី មករាបើកគណនី CamDigiKey ផ្ទាល់ខ្លួន។ ចាប់ពីពេលនេះ គាត់ជាអ្នកសម្រេច។',
+        },
+        panes: () => ['/id-office', '/citizen?register=1'],
+        run: async (ctx) => {
+          const card = await issuedCardD(ctx);
+          const r = await sendRemote('cdk.register', card, 'R');
+          let userId: string;
+          if (r.handled) {
+            if (!r.ok) throw new ApiError(0, 'REMOTE', r.error ?? 'failed');
+            userId = (r.data as { userId: string }).userId;
+          } else {
+            userId = (await call(inst.POST('/camdigikey/register', { body: card }))).user.id;
+          }
+          ctx.teenD = userId;
+          return { message: `CamDigiKey account for ID ${card.idNumber}`, panes: ['/id-office', `${cit(userId)}&tab=card`] };
+        },
+      },
+      {
         id: 'D6',
+        optional: true,
+        label: { en: 'Now only Makara decides', km: 'ឥឡូវមានតែមករាសម្រេច' },
+        say: {
+          en: 'A high school asks about Makara. His father sees the request, but only Makara can approve it now.',
+          km: 'វិទ្យាល័យសួរអំពីមករា។ ឪពុកឃើញសំណើ ប៉ុន្តែឥឡូវមានតែមករាទេដែលអាចយល់ព្រម។',
+        },
+        panes: () => ['/school?school=S-PP-002', cit(U.fatherD)],
+        expectsRejection: true,
+        run: async (ctx) => {
+          if (!ctx.teenD) throw new ApiError(0, 'ORDER', 'Run D5 first');
+          const ar = await call(inst.POST('/moeys/access-requests', { body: { schoolId: 'S-PP-002', rootRecordId: ctx.ids!.D } }));
+          await new Promise((r) => setTimeout(r, 1200));
+          await approveAs(U.fatherD, ar.consentRequestId!);
+          return { message: 'Unexpectedly approved' };
+        },
+      },
+      {
+        id: 'D7',
         optional: true,
         label: { en: 'Under 15? Nothing is released', km: 'ក្រោម ១៥? គ្មានទិន្នន័យបញ្ចេញ' },
         say: { en: 'The ID office tries a 6-year-old. Even with the mother’s consent, CamDX releases nothing.', km: 'ការិយាល័យព្យាយាមកុមារអាយុ ៦ ឆ្នាំ។ ទោះម្តាយយល់ព្រម CamDX មិនបញ្ចេញអ្វីទេ។' },
@@ -446,14 +489,17 @@ export const SCENARIOS: Scenario[] = [
       {
         id: 'E1',
         label: { en: 'Setup: school + ID office hold the record', km: 'រៀបចំ៖ សាលា និងការិយាល័យអត្តសញ្ញាណមានកំណត់ត្រា' },
-        say: { en: 'TEP CHANMONEY (16) is enrolled and has applied for an ID — the Latin name was misspelled at birth.', km: 'ទេព ច័ន្ទមុនី (១៦) បានចុះឈ្មោះចូលរៀន និងស្នើអត្តសញ្ញាណប័ណ្ណ — ឈ្មោះឡាតាំងសរសេរខុសតាំងពីកំណើត។' },
+        say: {
+          en: 'TEP CHANMONEY (16) is enrolled and has applied for an ID; her mother approved both (no ID card yet, so no CamDigiKey). The Latin name was misspelled at birth.',
+          km: 'ទេព ច័ន្ទមុនី (១៦) បានចុះឈ្មោះចូលរៀន និងស្នើអត្តសញ្ញាណប័ណ្ណ ម្តាយយល់ព្រមទាំងពីរ (មិនទាន់មានអត្តសញ្ញាណប័ណ្ណ ដូច្នេះគ្មាន CamDigiKey)។ ឈ្មោះឡាតាំងសរសេរខុសតាំងពីកំណើត។',
+        },
         panes: () => ['/school?school=S-PP-002', '/id-office'],
         run: async (ctx) => {
           const E = ctx.ids!.E;
           const s = await call(inst.POST('/moeys/access-requests', { body: { schoolId: 'S-PP-002', rootRecordId: E } }));
           const g = await call(inst.POST('/gdi/access-requests', { body: { rootRecordId: E } }));
-          await approveAs(ctx.ids!.teenE, s.consentRequestId!);
-          await approveAs(ctx.ids!.teenE, g.consentRequestId!);
+          await approveAs(U.motherE, s.consentRequestId!);
+          await approveAs(U.motherE, g.consentRequestId!);
           await waitFor(async () => (await call(inst.GET('/moeys/access-requests/{id}', { params: { path: { id: s.id } } }))).status === 'READY');
           await call(inst.POST('/moeys/enrollments', { body: { accessRequestId: s.id, grade: 10, className: '10B' } }));
           await waitFor(async () => (await call(inst.GET('/gdi/access-requests/{id}', { params: { path: { id: g.id } } }))).status === 'DONE');

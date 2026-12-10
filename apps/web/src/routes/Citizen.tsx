@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Baby, Building2, CheckCircle2, Clock, History, IdCard, Inbox, Lock, LogOut, ShieldAlert, Users, XCircle } from 'lucide-react';
+import { Baby, Building2, CheckCircle2, Clock, History, IdCard, Inbox, Info, Loader2, Lock, LogOut, ScanFace, ShieldAlert, Users, XCircle } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -11,11 +11,13 @@ import { fullNameEn, fullNameKh, useFieldLabel } from '../lib/fields';
 import { kidcQrPayload } from '../lib/format';
 import { usePrefs } from '../lib/prefs';
 import { useDemoUsers } from '../lib/queries';
+import { useRemoteCommand } from '../lib/remote';
+import { spotlight } from '../lib/spotlight';
 import { useExchange, useLiveInterval } from '../realtime/ExchangeProvider';
 import { NationalIdCard } from '../ui/IdCard';
 import { Shell } from '../ui/Shell';
 import { KhDate, Kidc, PhoneFrame } from '../ui/widgets';
-import { Badge, Button, Chip, Empty, Notice, SourceBadge, Spinner, cx } from '../ui/ui';
+import { Badge, Button, Chip, Empty, Field, Input, Notice, Select, SourceBadge, Spinner, cx } from '../ui/ui';
 
 const auth = (token: string) => ({ authorization: `Bearer ${token}` });
 const H = (token: string) => ({ header: auth(token) });
@@ -48,7 +50,7 @@ function useSession(userId: string | null) {
   });
 }
 
-function LoginPicker({ onPick }: { onPick: (id: string) => void }) {
+function LoginPicker({ onPick, onRegister }: { onPick: (id: string) => void; onRegister: () => void }) {
   const { t } = useTranslation();
   const users = useDemoUsers();
   const { n } = usePrefs();
@@ -57,11 +59,20 @@ function LoginPicker({ onPick }: { onPick: (id: string) => void }) {
   const group = (kind: string) => users.data?.filter((u) => u.kind === kind) ?? [];
   return (
     <div className="space-y-4 p-4">
+      <div className="rounded-xl border border-dashed border-accent/40 bg-accent-soft/40 p-3">
+        <div className="text-sm font-semibold">{t('citizen.noAccountYet')}</div>
+        <p className="mt-0.5 text-xs text-slate-600">{t('citizen.registerHint')}</p>
+        <Button variant="secondary" className="mt-2 w-full" icon={<IdCard className="size-4" />} onClick={onRegister} data-testid="cdk-register-open">
+          {t('citizen.registerCta')}
+        </Button>
+      </div>
       <h2 className="font-display text-xl font-bold">{t('citizen.chooseUser')}</h2>
       {[
         ['ADULT', t('citizen.adults')],
         ['YOUNG_PERSON', t('citizen.young')],
-      ].map(([kind, title]) => (
+      ]
+        .filter(([kind]) => group(kind!).length > 0)
+        .map(([kind, title]) => (
         <div key={kind}>
           <div className="mb-1 text-sm font-semibold text-slate-500">{title}</div>
           <ul className="space-y-1.5">
@@ -82,6 +93,139 @@ function LoginPicker({ onPick }: { onPick: (id: string) => void }) {
         </div>
       ))}
     </div>
+  );
+}
+
+/** The details printed on a national ID card: what CamDigiKey checks before it opens an account. */
+const CARD_FIELDS = ['idNumber', 'lastNameKh', 'firstNameKh', 'lastNameEn', 'firstNameEn', 'gender', 'dob', 'issuedDate', 'expiredDate'] as const;
+type CardDetails = Record<(typeof CARD_FIELDS)[number], string>;
+const NO_CARD = Object.fromEntries(CARD_FIELDS.map((f) => [f, ''])) as CardDetails;
+const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Open a CamDigiKey account with a national ID card, as in the real app: type what is printed on the card and take a
+ * selfie (the face match is simulated). CamDigiKey checks the details against its ID card table. A young person's
+ * account is linked to their birth record, so from then on they approve requests about themself.
+ */
+function RegisterWithIdCard({ onRegistered, onBack }: { onRegistered: (userId: string) => void; onBack: () => void }) {
+  const { t } = useTranslation();
+  const label = useFieldLabel();
+  const qc = useQueryClient();
+  const [card, setCard] = useState<CardDetails>(NO_CARD);
+  const [face, setFace] = useState<'idle' | 'taking' | 'done'>('idle');
+  const [wrong, setWrong] = useState<string[]>([]);
+  const register = useMutation({
+    mutationFn: (body: CardDetails) => call(inst.POST('/camdigikey/register', { body: { ...body, gender: body.gender as 'M' | 'F' } })),
+    onSuccess: (r) => {
+      try {
+        sessionStorage.setItem(`cdk:${r.user.id}`, r.sessionToken);
+      } catch {
+        /* ignore */
+      }
+      qc.setQueryData(['session', r.user.id], r.sessionToken);
+      void qc.invalidateQueries({ queryKey: ['live', 'demo-users'] });
+      toast.success(t('citizen.registered'));
+      onRegistered(r.user.id);
+    },
+    onError: (e) => {
+      const fields = isApiError(e) ? (e.details as { incorrectFields?: string[] } | undefined)?.incorrectFields : undefined;
+      setWrong(fields ?? []);
+      if (!fields) toastError(e);
+    },
+  });
+  const takeFace = async () => {
+    setFace('taking');
+    await pause(900);
+    setFace('done');
+  };
+
+  // Presenter: type the card in, take the selfie, register.
+  useRemoteCommand<CardDetails>('cdk.register', async (details) => {
+    for (const f of CARD_FIELDS) {
+      setCard((c) => ({ ...c, [f]: details[f] }));
+      await pause(110);
+    }
+    spotlight('[data-capture="face"]');
+    await takeFace();
+    const r = await register.mutateAsync(details);
+    return { userId: r.user.id, nid: r.user.nid };
+  });
+
+  const set = (f: keyof CardDetails) => (e: { target: { value: string } }) => {
+    setWrong((w) => w.filter((x) => x !== f));
+    setCard((c) => ({ ...c, [f]: e.target.value }));
+  };
+  const input = (f: keyof CardDetails, props: { type?: string; inputMode?: 'numeric'; maxLength?: number } = {}) => (
+    <Field label={label(f)} name={f} className="min-w-0">
+      <Input {...props} value={card[f]} onChange={set(f)} className={cx('text-sm', wrong.includes(f) && 'border-red-400 ring-2 ring-red-300')} />
+    </Field>
+  );
+  const ready = CARD_FIELDS.every((f) => card[f].trim()) && face === 'done';
+  return (
+    <form
+      className="space-y-2.5"
+      data-testid="cdk-register"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (ready) register.mutate(card);
+      }}
+    >
+      <div>
+        <h2 className="font-display text-lg font-bold leading-snug">{t('citizen.registerTitle')}</h2>
+        <p className="text-xs text-slate-500">{t('citizen.registerHint')}</p>
+      </div>
+      {input('idNumber', { inputMode: 'numeric', maxLength: 9 })}
+      <div className="grid grid-cols-2 gap-2">
+        {input('lastNameKh')}
+        {input('firstNameKh')}
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        {input('lastNameEn')}
+        {input('firstNameEn')}
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        <Field label={label('gender')} name="gender" className="min-w-0">
+          <Select value={card.gender} onChange={set('gender')} className={cx('text-sm', wrong.includes('gender') && 'border-red-400 ring-2 ring-red-300')}>
+            <option value="">—</option>
+            <option value="M">{t('common.sex_M')}</option>
+            <option value="F">{t('common.sex_F')}</option>
+          </Select>
+        </Field>
+        {input('dob', { type: 'date' })}
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        {input('issuedDate', { type: 'date' })}
+        {input('expiredDate', { type: 'date' })}
+      </div>
+      <button
+        type="button"
+        data-capture="face"
+        data-state={face}
+        disabled={face !== 'idle'}
+        onClick={() => void takeFace()}
+        className={cx(
+          'flex w-full items-center gap-3 rounded-xl border-2 border-dashed p-2.5 text-left text-sm transition-colors',
+          face === 'done' ? 'border-emerald-400 bg-emerald-50 text-emerald-800' : 'border-accent/40 bg-accent-soft/40 text-slate-700 hover:bg-accent-soft',
+        )}
+      >
+        {face === 'taking' ? <Loader2 className="size-7 shrink-0 animate-spin" /> : face === 'done' ? <CheckCircle2 className="size-7 shrink-0" /> : <ScanFace className="size-7 shrink-0" />}
+        <span>
+          <span className="block font-semibold">{t('citizen.face')}</span>
+          <span className="block text-xs">{face === 'done' ? t('citizen.faceDone') : face === 'taking' ? t('citizen.faceTaking') : t('citizen.faceTap')}</span>
+        </span>
+      </button>
+      {wrong.length > 0 && (
+        <Notice tone="error" title={t('citizen.registerMismatch')}>
+          {wrong.map((f) => label(f)).join(', ')}
+        </Notice>
+      )}
+      <Button type="submit" className="w-full" disabled={!ready} loading={register.isPending}>
+        {t('citizen.registerSubmit')}
+      </Button>
+      <Button type="button" variant="ghost" className="w-full" onClick={onBack}>
+        {t('citizen.backToLogin')}
+      </Button>
+    </form>
   );
 }
 
@@ -127,6 +271,12 @@ function ConsentCard({ c, token, onDone }: { c: I['InboxConsentDto']; token: str
           <b>{subjectName}</b> {c.subject.isMe && <Badge tone="accent">{t('common.you')}</Badge>}
           {c.subject.age !== null && <span className="text-slate-500"> · {t('common.years', { n: n(c.subject.age) })}</span>}
         </div>
+        {c.approverRule === 'GUARDIAN' && (c.subject.age ?? 0) >= 15 && (
+          <div className="flex items-start gap-1.5 rounded-lg bg-sky-50 p-2 text-xs text-sky-900" data-testid="parent-approves">
+            <Info className="mt-0.5 size-3.5 shrink-0" />
+            {t('citizen.parentApproves', { name: subjectName, age: n(c.subject.age ?? 15) })}
+          </div>
+        )}
         <div>
           <div className="mb-1 text-slate-500">{t('citizen.fieldsAsked')}:</div>
           <ul className="flex flex-wrap gap-1">
@@ -459,8 +609,10 @@ export default function Citizen() {
             )}
           </div>
           <div className="flex-1 p-3">
-            {!userId ? (
-              <LoginPicker onPick={(id) => setQ({ as: id, tab: 'inbox' })} />
+            {!userId && params.get('register') === '1' ? (
+              <RegisterWithIdCard onRegistered={(id) => setQ({ as: id, tab: 'card', register: null })} onBack={() => setQ({ register: null })} />
+            ) : !userId ? (
+              <LoginPicker onPick={(id) => setQ({ as: id, tab: 'inbox' })} onRegister={() => setQ({ register: '1' })} />
             ) : session.isLoading ? (
               <Spinner />
             ) : session.isError || !session.data ? (

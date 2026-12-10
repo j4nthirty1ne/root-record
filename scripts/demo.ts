@@ -3,8 +3,8 @@
  *   pnpm db:reset && pnpm start   (other terminal)   pnpm demo
  *
  * birth → validation → parent confirm → certificate + QR verify → school enrolment with parent consent →
- * ID application at 15 with teen consent → first ID card issued (register assigns the number) →
- * correction propagates → CamDigiKey KYC (mirrored API) →
+ * ID application at 15 (no ID card yet, so a parent consents) → first ID card issued (register assigns the number) →
+ * the teen opens CamDigiKey with the card and decides from then on → correction propagates → CamDigiKey KYC (mirrored API) →
  * audit log + minimisation report (down to parent fields).
  * Every expectation is checked; the script exits 1 if any check fails.
  */
@@ -66,7 +66,7 @@ const short = (s: string, n = 28) => (s.length > n ? `${s.slice(0, n)}…` : s);
 // ── API helpers ───────────────────────────────────────────────────────────
 type Any = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
-async function login(identity: { nid?: string; rootRecordId?: string }): Promise<string> {
+async function login(identity: { nid: string }): Promise<string> {
   const r = await http<Any>('POST', `${INST}/camdigikey/login`, identity);
   if (r.status !== 200) throw new Error(`login failed ${JSON.stringify(r.body)}`);
   return r.body.sessionToken as string;
@@ -319,17 +319,21 @@ async function main(): Promise<void> {
 
   // ══ Scenario D ══════════════════════════════════════════════════════════
   section(`D. First national ID at 15 (${nameEn(S.D)}, ${S.D.kidc}, born ${S.D.dob})`);
+  step('No ID card yet → no CamDigiKey account (an account is opened with a national ID card)');
+  const noAccount = await http<Any>('POST', `${INST}/camdigikey/login`, { rootRecordId: S.D.kidc });
+  check('login with the birth record number is refused (400)', noAccount.status === 400, noAccount.body);
   const crD = await requestConsent('GDI', 'NATIONAL_ID_APPLICATION', GDI_FIELDS, S.D.kidc);
+  const ruleD = (await http<Any>('GET', `${INST}/camdigikey/consent-requests/${crD}`)).body.approverRule;
+  info('approver rule', ruleD);
+  check('rule GUARDIAN: a parent decides until the teen has their own account', ruleD === 'GUARDIAN');
 
-  step('Father (PICH SAMBATH) tries to approve for his 15-year-old');
-  const aDad = await approve(crD, await login({ nid: NID.D_FATHER }));
-  check('403 SUBJECT_MUST_APPROVE', aDad.status === 403 && errOf(aDad) === 'SUBJECT_MUST_APPROVE', aDad.body);
-  info('message', (aDad.body as Any).message);
-
-  step('The teen logs in with their own CamDigiKey account and approves');
-  const aD = await approve(crD, await login({ rootRecordId: S.D.kidc }));
+  step('A stranger cannot approve; the father (PICH SAMBATH) approves for his 15-year-old');
+  const aStranger = await approve(crD, await login({ nid: NID.STRANGER }));
+  check('403 NOT_A_GUARDIAN', aStranger.status === 403 && errOf(aStranger) === 'NOT_A_GUARDIAN', aStranger.body);
+  info('message', (aStranger.body as Any).message);
+  const aD = await approve(crD, await login({ nid: NID.D_FATHER }));
   expectStatus(aD, 200, 'approve');
-  info('approverRole', aD.body.approverRole);
+  check('approved as GUARDIAN', aD.body.approverRole === 'GUARDIAN', aD.body);
 
   step('GDI: ID application pre-filled from the birth record (incl. both parents)');
   const gD = await http<Any>('POST', `${INST}/gdi/id-applications`, { rootRecordId: S.D.kidc, consentToken: await collect('GDI', crD) });
@@ -350,37 +354,42 @@ async function main(): Promise<void> {
   const twice = await http<Any>('POST', `${INST}/gdi/id-applications/${gD.body.application.id}/issue`, FIRST_CARD_D);
   check('a second issue is refused (409 — one card per person)', twice.status === 409, twice.body);
 
-  step('CamDigiKey: national_id.issued links the teen’s account; the digital card and the KYC check know the new number');
-  const sessD = await login({ rootRecordId: S.D.kidc });
-  const meD = await waitFor(async () => {
-    const r = await http<Any>('GET', `${INST}/camdigikey/me`, undefined, { authorization: `Bearer ${sessD}` });
-    return r.body.nid ? r.body : null;
+  step('With the new card the teen opens CamDigiKey: the card details are checked against the ID card table (national_id.issued)');
+  const cardDetails = cardD
+    ? { idNumber: cardD.nid, ...Object.fromEntries(['firstNameKh', 'lastNameKh', 'firstNameEn', 'lastNameEn', 'gender', 'dob', 'issuedDate', 'expiredDate'].map((k) => [k, cardD[k]])) }
+    : {};
+  const kycD = await waitFor(async () => {
+    const r = await http<Any>('POST', `${GW}/r1/CAMBODIA/GOV/${CAMDIGIKEY_KYC.member}/${CAMDIGIKEY_KYC.subsystem}/info-v2.1`, cardDetails, asMember('GDI'));
+    return r.body?.data?.score === 100 ? r.body : null;
   });
-  check('teen’s CamDigiKey account now carries the number', meD?.nid === cardD?.nid, meD);
+  check('KYC info-v2.1 knows the new card → score 100', kycD?.data?.score === 100, kycD);
+  const typo = await http<Any>('POST', `${INST}/camdigikey/register`, { ...cardDetails, dob: '2000-01-01' });
+  check('a wrong date of birth → 422 IDENTITY_NOT_VERIFIED [dob]', typo.status === 422 && errOf(typo) === 'IDENTITY_NOT_VERIFIED' && typo.body.details?.incorrectFields?.join() === 'dob', typo.body);
+  const regD = await http<Any>('POST', `${INST}/camdigikey/register`, cardDetails);
+  expectStatus(regD, 201, 'POST /camdigikey/register');
+  info('account', regD.body.user && { id: regD.body.user.id, nid: regD.body.user.nid, rootRecordId: regD.body.user.rootRecordId, kind: regD.body.user.kind });
+  check('account linked to his birth record', regD.body.user?.rootRecordId === S.D.kidc, regD.body);
+  const sessD = regD.body.sessionToken as string;
   const myCard = await http<Any>('GET', `${INST}/camdigikey/me/id-card`, undefined, { authorization: `Bearer ${sessD}` });
   check('digital ID card read from the register via CamDX (getIdCard)', myCard.status === 200 && myCard.body.card?.nid === cardD?.nid, myCard.body);
-  if (cardD) {
-    const kycD = await http<Any>(
-      'POST',
-      `${GW}/r1/CAMBODIA/GOV/${CAMDIGIKEY_KYC.member}/${CAMDIGIKEY_KYC.subsystem}/info-v2.1`,
-      { idNumber: cardD.nid, ...Object.fromEntries(['firstNameKh', 'lastNameKh', 'firstNameEn', 'lastNameEn', 'gender', 'dob', 'issuedDate', 'expiredDate'].map((k) => [k, cardD[k]])) },
-      asMember('GDI'),
-    );
-    check('KYC info-v2.1 on the new card → score 100', kycD.body?.data?.score === 100, kycD.body);
-  }
+  const twiceD = await http<Any>('POST', `${INST}/camdigikey/register`, cardDetails);
+  check('the same card cannot open a second account (409)', twiceD.status === 409, twiceD.body);
 
-  step('Passport office tries the same teen (requires 18+) — teen consents, gateway refuses');
+  step('Now only the teen decides: passport office (18+) asks; the father is refused, the teen approves, the gateway refuses');
   const crP = await requestConsent('PASSPORT', 'PASSPORT_APPLICATION', ['lastNameKh', 'firstNameKh', 'lastNameEn', 'firstNameEn', 'dob', 'gender'], S.D.kidc);
-  await approve(crP, await login({ rootRecordId: S.D.kidc }));
+  const pDad = await approve(crP, await login({ nid: NID.D_FATHER }));
+  check('father → 403 SUBJECT_MUST_APPROVE', pDad.status === 403 && errOf(pDad) === 'SUBJECT_MUST_APPROVE', pDad.body);
+  const pTeen = await approve(crP, sessD);
+  check('teen approves as SUBJECT', pTeen.status === 200 && pTeen.body.approverRole === 'SUBJECT', pTeen.body);
   const pD = await http<Any>('POST', `${INST}/passport/applications`, { rootRecordId: S.D.kidc, consentToken: await collect('PASSPORT', crP) });
   info('result', pD.body);
   check('403 SUBJECT_TOO_YOUNG — nothing released to PASSPORT', pD.status === 403 && errOf(pD) === 'SUBJECT_TOO_YOUNG');
 
   // ══ Scenario E ══════════════════════════════════════════════════════════
   section(`E. Correction made once, pushed everywhere (${nameEn(S.E)} → TEP CHANMONY, ${S.E.kidc})`);
-  step('Setup: the 16-year-old consents to a high school and to GDI (both now hold a copy)');
+  step('Setup: the 16-year-old has no ID card (so no CamDigiKey); her mother consents to a high school and to GDI (both now hold a copy)');
   const crE1 = await requestConsent('MOEYS', 'SCHOOL_ENROLLMENT', SCHOOL_FIELDS, S.E.kidc);
-  const sessE = await login({ rootRecordId: S.E.kidc });
+  const sessE = await login({ nid: NID.E_MOTHER });
   await approve(crE1, sessE);
   const tE1 = await collect('MOEYS', crE1);
   const eE = await http<Any>('POST', `${INST}/moeys/enrollments`, { schoolId: 'S-PP-002', rootRecordId: S.E.kidc, consentToken: tE1, grade: 10 });

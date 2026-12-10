@@ -34,7 +34,8 @@ const MOEYS = as('MOEYS', 'SIS');
 const SUBSYS: Record<string, string> = { MOEYS: 'SIS', GDI: 'ID_REGISTRY', PASSPORT: 'PASSPORT_REGISTRY' };
 
 /** Institution asks (via gateway) → family member approves in CamDigiKey → institution collects the token. */
-async function consent(member: string, purpose: string, fields: string[], subject: string, approver: { nid?: string; rootRecordId?: string }) {
+/** Ask for consent as an institution, approve on the phone of `approver` (by national ID number), collect the token. */
+async function consent(member: string, purpose: string, fields: string[], subject: string, approver: { nid: string }) {
   const cr = await request(GW)
     .post(route('CAMDIGIKEY', 'CONSENT', 'createConsentRequest'))
     .set(as(member, SUBSYS[member]!))
@@ -106,13 +107,17 @@ describe('consent', () => {
     expect(res.body.error).toBe('NOT_A_GUARDIAN');
   });
 
-  it('a parent cannot approve for a 15+ teen; the teen can', async () => {
+  it('a 15+ teen without an ID card has no CamDigiKey account: a parent on the birth record approves', async () => {
+    // Accounts are opened with a national ID card; there is no login by birth record number.
+    const byKidc = await request(INST).post('/camdigikey/login').send({ rootRecordId: S.D.kidc });
+    expect(byKidc.status).toBe(400);
+    const stranger = await consent('GDI', 'NATIONAL_ID_APPLICATION', ['lastNameKh'], S.D.kidc, { nid: NID.STRANGER });
+    expect(stranger.status).toBe(403);
+    expect(stranger.body.error).toBe('NOT_A_GUARDIAN');
+    expect(stranger.body.message).toContain('no CamDigiKey account yet');
     const parent = await consent('GDI', 'NATIONAL_ID_APPLICATION', ['lastNameKh'], S.D.kidc, { nid: NID.D_MOTHER });
-    expect(parent.status).toBe(403);
-    expect(parent.body.error).toBe('SUBJECT_MUST_APPROVE');
-    const teen = await consent('GDI', 'NATIONAL_ID_APPLICATION', ['lastNameKh'], S.D.kidc, { rootRecordId: S.D.kidc });
-    expect(teen.status).toBe(200);
-    expect(teen.body.approverRole).toBe('SUBJECT');
+    expect(parent.status).toBe(200);
+    expect(parent.body.approverRole).toBe('GUARDIAN');
   });
 
   it('the approving phone never receives the token; the requester collects it once', async () => {
@@ -165,7 +170,7 @@ describe('field minimisation', () => {
   });
 
   it('passport receives nothing for an under-18 subject', async () => {
-    const t = (await consent('PASSPORT', 'PASSPORT_APPLICATION', ['lastNameKh', 'dob'], S.D.kidc, { rootRecordId: S.D.kidc })).body.consentToken;
+    const t = (await consent('PASSPORT', 'PASSPORT_APPLICATION', ['lastNameKh', 'dob'], S.D.kidc, { nid: NID.D_FATHER })).body.consentToken;
     const res = await request(GW).get(RECORD(S.D.kidc)).set({ ...as('PASSPORT', 'PASSPORT_REGISTRY'), [H.consent]: t });
     expect(res.status).toBe(403);
     expect(res.body.error).toBe('SUBJECT_TOO_YOUNG');
@@ -176,9 +181,9 @@ describe('field minimisation', () => {
 describe('corrections', () => {
   it('propagate to every holder (school + GDI) and keep history', async () => {
     const fields = ['lastNameKh', 'firstNameKh', 'lastNameEn', 'firstNameEn', 'dob', 'gender'];
-    const t1 = (await consent('MOEYS', 'SCHOOL_ENROLLMENT', fields, S.E.kidc, { rootRecordId: S.E.kidc })).body.consentToken;
+    const t1 = (await consent('MOEYS', 'SCHOOL_ENROLLMENT', fields, S.E.kidc, { nid: NID.E_MOTHER })).body.consentToken;
     await request(INST).post('/moeys/enrollments').send({ schoolId: 'S-PP-002', rootRecordId: S.E.kidc, consentToken: t1 }).expect(201);
-    const t2 = (await consent('GDI', 'NATIONAL_ID_APPLICATION', fields, S.E.kidc, { rootRecordId: S.E.kidc })).body.consentToken;
+    const t2 = (await consent('GDI', 'NATIONAL_ID_APPLICATION', fields, S.E.kidc, { nid: NID.E_MOTHER })).body.consentToken;
     const g2 = await request(INST).post('/gdi/id-applications').send({ rootRecordId: S.E.kidc, consentToken: t2 });
     expect(g2.status).toBe(201);
 
@@ -428,9 +433,9 @@ describe('first national ID card', () => {
   const GDI = as('GDI', 'ID_REGISTRY');
   const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
 
-  it('GDI issues it: the register assigns the number and fills the card from the root record; CamDigiKey links the account and KYC knows it', async () => {
+  it('GDI issues it (a parent approved); the teen then opens CamDigiKey with the card, and from then on only the teen decides', async () => {
     const fields = ['kidc', 'lastNameKh', 'firstNameKh', 'lastNameEn', 'firstNameEn', 'gender', 'dob', 'placeOfBirth', 'residenceAtBirth'];
-    const t = (await consent('GDI', 'NATIONAL_ID_APPLICATION', fields, S.D.kidc, { rootRecordId: S.D.kidc })).body.consentToken;
+    const t = (await consent('GDI', 'NATIONAL_ID_APPLICATION', fields, S.D.kidc, { nid: NID.D_FATHER })).body.consentToken;
     const app = (await request(INST).post('/gdi/id-applications').send({ rootRecordId: S.D.kidc, consentToken: t }).expect(201)).body.application;
     expect(app.status).toBe('AWAITING_BIOMETRICS');
     await request(INST).post(`/gdi/id-applications/${app.id}/issue`).send({ heightCm: 40 }).expect(400);
@@ -459,32 +464,41 @@ describe('first national ID card', () => {
     const again = await request(INST).post(`/gdi/id-applications/${app.id}/issue`).send(FIRST_CARD_D);
     expect(again.status).toBe(409);
 
-    // CamDigiKey (national_id.issued): the young person's account gets the number; still among young people.
-    const login = (await request(INST).post('/camdigikey/login').send({ rootRecordId: S.D.kidc }).expect(200)).body;
-    const me = await waitFor(async () => {
-      const r = await request(INST).get('/camdigikey/me').set(bearer(login.sessionToken));
-      return r.body.nid ? r.body : null;
+    // national_id.issued: the KYC check knows the new card.
+    const details = {
+      idNumber: card.nid,
+      firstNameKh: card.firstNameKh,
+      lastNameKh: card.lastNameKh,
+      firstNameEn: card.firstNameEn,
+      lastNameEn: card.lastNameEn,
+      gender: card.gender,
+      dob: card.dob,
+      issuedDate: card.issuedDate,
+      expiredDate: card.expiredDate,
+    };
+    const kyc = await waitFor(async () => {
+      const r = await request(GW).post(route(CAMDIGIKEY_KYC.member, CAMDIGIKEY_KYC.subsystem, 'info-v2.1')).set(GDI).send(details);
+      return r.body.data?.score === 100 ? r.body : null;
     });
-    expect(me).toMatchObject({ nid: card.nid, kind: 'YOUNG_PERSON' });
-    const mine = await request(INST).get('/camdigikey/me/id-card').set(bearer(login.sessionToken)).expect(200);
+    expect(kyc?.data).toEqual({ idNumber: card.nid, score: 100, incorrectFields: [] });
+
+    // He opens CamDigiKey with the card: wrong details are refused; the account is linked to his birth record.
+    const wrong = await request(INST).post('/camdigikey/register').send({ ...details, dob: '2000-01-01' });
+    expect(wrong.status).toBe(422);
+    expect(wrong.body).toMatchObject({ error: 'IDENTITY_NOT_VERIFIED', details: { incorrectFields: ['dob'] } });
+    const reg = (await request(INST).post('/camdigikey/register').send(details).expect(201)).body;
+    expect(reg.user).toMatchObject({ id: `U-${card.nid}`, nid: card.nid, rootRecordId: S.D.kidc, kind: 'YOUNG_PERSON' });
+    await request(INST).post('/camdigikey/register').send(details).expect(409);
+    const mine = await request(INST).get('/camdigikey/me/id-card').set(bearer(reg.sessionToken)).expect(200);
     expect(mine.body.card).toEqual(card);
-    // The KYC check knows the new card.
-    const kyc = await request(GW)
-      .post(route(CAMDIGIKEY_KYC.member, CAMDIGIKEY_KYC.subsystem, 'info-v2.1'))
-      .set(GDI)
-      .send({
-        idNumber: card.nid,
-        firstNameKh: card.firstNameKh,
-        lastNameKh: card.lastNameKh,
-        firstNameEn: card.firstNameEn,
-        lastNameEn: card.lastNameEn,
-        gender: card.gender,
-        dob: card.dob,
-        issuedDate: card.issuedDate,
-        expiredDate: card.expiredDate,
-      })
-      .expect(200);
-    expect(kyc.body.data).toEqual({ idNumber: card.nid, score: 100, incorrectFields: [] });
+
+    // From now on only he decides: his father is refused, he approves himself.
+    const father = await consent('GDI', 'NATIONAL_ID_APPLICATION', ['lastNameKh'], S.D.kidc, { nid: NID.D_FATHER });
+    expect(father.status).toBe(403);
+    expect(father.body.error).toBe('SUBJECT_MUST_APPROVE');
+    const teen = await consent('GDI', 'NATIONAL_ID_APPLICATION', ['lastNameKh'], S.D.kidc, { nid: card.nid });
+    expect(teen.status).toBe(200);
+    expect(teen.body.approverRole).toBe('SUBJECT');
     // And he is in the register the hospital checks (he can be named as a parent one day).
     const found = await request(INST).get(`/moh/parents/${card.nid}`).expect(200);
     expect(found.body.firstNameEn).toBe(S.D.firstNameEn);
@@ -497,6 +511,17 @@ describe('first national ID card', () => {
     expect(card).toMatchObject({ nid: c.nid, heightCm: c.heightCm, distinguishingMarks: c.distinguishingMarks, issuedDate: c.issuedDate, expiredDate: c.expiredDate });
     expect(card.mrz.map((l: string) => l.length)).toEqual([30, 30, 30]);
     expect(card.mrz[0]).toMatch(new RegExp(`^IDKHM${c.nid}\\d<{15}$`));
+  });
+
+  it('CamDigiKey opens an account only with a known ID card that has none yet', async () => {
+    const c = CITIZENS.find((x) => x.nid === NID.A_MOTHER)!;
+    const details = { idNumber: c.nid, firstNameKh: c.firstNameKh, lastNameKh: c.lastNameKh, firstNameEn: c.firstNameEn, lastNameEn: c.lastNameEn, gender: c.gender, dob: c.dob, issuedDate: c.issuedDate, expiredDate: c.expiredDate };
+    const again = await request(INST).post('/camdigikey/register').send(details);
+    expect(again.status).toBe(409);
+    expect(again.body.error).toBe('ALREADY_EXISTS');
+    const unknown = await request(INST).post('/camdigikey/register').send({ ...details, idNumber: '999999999' });
+    expect(unknown.status).toBe(422);
+    expect(unknown.body).toMatchObject({ error: 'IDENTITY_NOT_VERIFIED', details: { incorrectFields: ['idNumber'] } });
   });
 
   it('only GDI may register a card, and only for a 15+ subject; only CamDigiKey may read one', async () => {

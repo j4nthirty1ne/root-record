@@ -314,4 +314,8 @@ export interface ConsentClaims {
 }
 
 export const CONSENT_TTL_SECONDS = 15 * 60;
+/**
+ * From this age a young person decides about their own data — but only once they can sign in to CamDigiKey, which
+ * needs a national ID card. Until they have their own account, a parent on the birth record approves.
+ */
 export const AGE_OF_SELF_CONSENT = 15;

@@ -114,6 +114,12 @@ function PaneHeader({ pane, url, onChange, onReload }: { pane: 'L' | 'R'; url: s
   const current = instOf(url) ?? 'verify';
   const as = new URLSearchParams(url.split('?')[1] ?? '').get('as');
   const who = current === 'citizen' ? users.data?.find((u) => u.id === as) : undefined;
+  // An account opened during the demo (a teen registering with a new ID card) is not in the cached list yet.
+  const unknownAccount = current === 'citizen' && !!as && !!users.data && !who;
+  const { refetch: refetchUsers } = users;
+  useEffect(() => {
+    if (unknownAccount) void refetchUsers();
+  }, [unknownAccount, refetchUsers]);
   const label = who ? `CamDigiKey — ${who.nameLatin}` : t(`screens.${current}`);
   const Icon = THEMES[current].icon;
   const bg = current === 'exchange' ? '#0f172a' : THEMES[current].accent;
@@ -457,7 +463,7 @@ export default function Presenter() {
   const setStep = (id: string, s: StepState) => setState((cur) => ({ ...cur, steps: { ...cur.steps, [id]: s } }));
 
   const ensureIds = useCallback(async (ctx: DemoCtx) => {
-    if (!ctx.ids?.C || !ctx.ids.teenD) ctx.ids = await resolveIds();
+    if (!ctx.ids?.C) ctx.ids = await resolveIds();
     return ctx;
   }, []);
 

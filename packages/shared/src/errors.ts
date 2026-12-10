@@ -22,6 +22,8 @@ export const ErrorCode = {
   NOT_A_GUARDIAN: 'NOT_A_GUARDIAN',
   SUBJECT_MUST_APPROVE: 'SUBJECT_MUST_APPROVE',
   CONSENT_REQUEST_CLOSED: 'CONSENT_REQUEST_CLOSED',
+  /** CamDigiKey registration: the ID card details do not match the national ID card table. */
+  IDENTITY_NOT_VERIFIED: 'IDENTITY_NOT_VERIFIED',
   // services
   SUBJECT_TOO_YOUNG: 'SUBJECT_TOO_YOUNG',
   ALREADY_EXISTS: 'ALREADY_EXISTS',

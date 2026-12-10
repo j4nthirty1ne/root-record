@@ -470,6 +470,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/camdigikey/register": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** [Root Record extension, not part of the real CamDigiKey API] Open an account with a national ID card: the card details are checked against the ID card table (face match not modelled); a young person’s account is linked to their root record. Wrong details → 422 IDENTITY_NOT_VERIFIED (details.incorrectFields); card already registered → 409 */
+        post: operations["Camdigikey_register"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/camdigikey/demo-users": {
         parameters: {
             query?: never;
@@ -1650,13 +1667,11 @@ export interface components {
             path: components["schemas"]["AdminAreaDto"][];
         };
         LoginDto: {
-            /** @example 100000004 */
-            nid?: string;
             /**
-             * @description For a 15+ young person without an NID
-             * @example 1155679172
+             * @description National ID number (every CamDigiKey account is opened with an ID card)
+             * @example 100000004
              */
-            rootRecordId?: string;
+            nid?: string;
             /**
              * @description Demo login picker
              * @example U-100000004
@@ -1677,6 +1692,26 @@ export interface components {
         LoginResultDto: {
             sessionToken: string;
             user: components["schemas"]["UserDto"];
+        };
+        RegisterDto: {
+            /** @example 100000001 */
+            idNumber: string;
+            /** @example ចន្ទនារី */
+            firstNameKh: string;
+            /** @example សុខ */
+            lastNameKh: string;
+            /** @example CHANNARY */
+            firstNameEn: string;
+            /** @example SOK */
+            lastNameEn: string;
+            /** @enum {string} */
+            gender: "M" | "F";
+            /** @example 1995-03-12 */
+            dob: string;
+            /** @example 2022-04-18 */
+            issuedDate: string;
+            /** @example 2032-04-18 */
+            expiredDate: string;
         };
         SubjectDto: {
             rootRecordId: string;
@@ -2724,6 +2759,29 @@ export interface operations {
         };
         responses: {
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoginResultDto"];
+                };
+            };
+        };
+    };
+    Camdigikey_register: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegisterDto"];
+            };
+        };
+        responses: {
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };

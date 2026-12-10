@@ -103,15 +103,17 @@ model PendingConfirmation {
 
 /// Identity data behind the CamDigiKey KYC API (mock of the verified national ID data).
 model KycIdentity {
-  idNumber    String   @id @map("id_number")
-  lastNameKh  String   @map("last_name_kh")
-  firstNameKh String   @map("first_name_kh")
-  lastNameEn  String   @map("last_name_en")
-  firstNameEn String   @map("first_name_en")
-  gender      String
-  dob         String
-  issuedDate  String   @map("issued_date")
-  expiredDate String   @map("expired_date")
+  idNumber     String  @id @map("id_number")
+  lastNameKh   String  @map("last_name_kh")
+  firstNameKh  String  @map("first_name_kh")
+  lastNameEn   String  @map("last_name_en")
+  firstNameEn  String  @map("first_name_en")
+  gender       String
+  dob          String
+  issuedDate   String  @map("issued_date")
+  expiredDate  String  @map("expired_date")
+  /// Set for a card issued through Root Record (national_id.issued): links a CamDigiKey registration to the birth record.
+  rootRecordId String? @unique @map("root_record_id")
 
   @@map("kyc_identity")
   @@schema("camdigikey")
