@@ -243,6 +243,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/moi/records/{rootRecordId}/national-id": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * [gateway only, GDI] Enter a first national ID card in the register; the register assigns the 9-digit number
+         * @description Names, sex, date and place of birth come from this root record and the address from the registered residence; GDI sends only height and visible marks. 15+ only (SUBJECT_TOO_YOUNG), one card per KIDC (ALREADY_EXISTS). Publishes national_id.issued to CamDigiKey.
+         */
+        post: operations["Records_registerNationalId"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/moi/records/{rootRecordId}/corrections": {
         parameters: {
             query?: never;
@@ -337,6 +357,23 @@ export interface paths {
         };
         /** [gateway only] Parent lookup for the hospital — names and registered residence */
         get: operations["MoiPeople_citizen"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/moi/citizens/{nid}/id-card": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** [gateway only, CamDigiKey] The holder’s own national ID card (printed fields + machine-readable lines) */
+        get: operations["MoiPeople_idCard"];
         put?: never;
         post?: never;
         delete?: never;
@@ -500,6 +537,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/camdigikey/me/id-card": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** [Root Record extension, not part of the real CamDigiKey API] My national ID card, read from the national ID register (MOI getIdCard via CamDX); null before a first card */
+        get: operations["Camdigikey_idCard"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/camdigikey/me/registrations/{id}/confirm": {
         parameters: {
             query?: never;
@@ -626,7 +680,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** [Root Record extension, not part of the real CamDigiKey API] [gateway only] Event delivery (registration.awaiting_parent) */
+        /** [Root Record extension, not part of the real CamDigiKey API] [gateway only] Event delivery (registration.awaiting_parent, national_id.issued) */
         post: operations["Camdigikey_onEvent"];
         delete?: never;
         options?: never;
@@ -870,6 +924,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/gdi/id-applications/{id}/issue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Photo and fingerprints taken: issue the card. The national ID register (MOI/CIVIL_REGISTRY/registerNationalId via CamDX) assigns the number */
+        post: operations["Gdi_issue"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/gdi/events": {
         parameters: {
             query?: never;
@@ -1056,7 +1127,7 @@ export interface components {
         GatewayEventDto: {
             eventId: string;
             /** @enum {string} */
-            eventType: "record.created" | "record.corrected" | "consent.decided" | "registration.awaiting_parent" | "correction.rejected";
+            eventType: "record.created" | "record.corrected" | "consent.decided" | "registration.awaiting_parent" | "correction.rejected" | "national_id.issued";
             publisher: string;
             subjectRootRecordId: string;
             occurredAt: string;
@@ -1306,6 +1377,72 @@ export interface components {
             verifyUrl: string;
             warnings: components["schemas"]["ValidationIssueDto"][];
             record: components["schemas"]["RootRecordDto"];
+        };
+        RegisterNationalIdDto: {
+            /**
+             * @description កំពស់, in cm
+             * @example 168
+             */
+            heightCm: number;
+            /**
+             * @description ភិនភាគ: visible marks (mole, scar…), if any
+             * @example ប្រជ្រុយ ០,២ស.ម ក្រោមត្រចៀកស្តាំ
+             */
+            distinguishingMarks?: string;
+        };
+        NationalIdCardDto: {
+            /**
+             * @description 9-digit national ID number
+             * @example 100000001
+             */
+            nid: string;
+            /** @example សុខ */
+            lastNameKh: string;
+            /** @example ចន្ទនារី */
+            firstNameKh: string;
+            /** @example SOK */
+            lastNameEn: string;
+            /** @example CHANNARY */
+            firstNameEn: string;
+            /** @enum {string} */
+            gender: "M" | "F";
+            /** @example 1995-03-12 */
+            dob: string;
+            /** @example KHM */
+            nationality: string;
+            /**
+             * @description កំពស់ (cm)
+             * @example 158
+             */
+            heightCm: number | null;
+            /** @description ទីកន្លែងកំណើត */
+            placeOfBirth: components["schemas"]["PlaceDto"];
+            /** @description អាសយដ្ឋាន: the registered residence */
+            address: components["schemas"]["PlaceDto"];
+            /**
+             * @description ភិនភាគ: visible marks
+             * @example ប្រជ្រុយ ០,៣ស.ម លើចិញ្ចើមស្តាំ
+             */
+            distinguishingMarks: string | null;
+            /**
+             * @description សុពលភាព from
+             * @example 2022-04-18
+             */
+            issuedDate: string;
+            /**
+             * @description សុពលភាព to (10 years)
+             * @example 2032-04-18
+             */
+            expiredDate: string;
+            /**
+             * @description Machine-readable zone (ICAO 9303 TD1, 3 × 30 characters)
+             * @example [
+             *       "IDKHM1000000018<<<<<<<<<<<<<<<",
+             *       "9503124F3204186KHM<<<<<<<<<<<0",
+             *       "SOK<<CHANNARY<<<<<<<<<<<<<<<<<"
+             *     ]
+             */
+            mrz: string[];
         };
         CorrectionDto: {
             /**
@@ -1614,6 +1751,9 @@ export interface components {
             self: components["schemas"]["SelfDto"] | null;
             children: components["schemas"]["FamilyChildDto"][];
         };
+        MyIdCardDto: {
+            card: components["schemas"]["NationalIdCardDto"] | null;
+        };
         ConfirmedDto: {
             registrationId: string;
             /** @description KIDC (prototype) */
@@ -1856,11 +1996,18 @@ export interface components {
         IdApplicationDto: {
             id: string;
             rootRecordId: string;
-            /** @example AWAITING_BIOMETRICS */
-            status: string;
+            /** @enum {string} */
+            status: "AWAITING_BIOMETRICS" | "ISSUED";
             prefilled: components["schemas"]["PartialRecordDto"];
             changeLog: components["schemas"]["FieldChangeDto"][];
             consentId: string | null;
+            heightCm: number | null;
+            distinguishingMarks: string | null;
+            /** @description National ID number, once issued */
+            nid: string | null;
+            /** @description The card as entered in the national ID register */
+            card: components["schemas"]["NationalIdCardDto"] | null;
+            issuedAt: string | null;
             createdAt: string;
             updatedAt: string;
         };
@@ -1892,6 +2039,22 @@ export interface components {
             application: components["schemas"]["IdApplicationDto"];
             fieldsReceived: string[];
             gatewayRequestId?: string;
+        };
+        IssueCardDtoIn: {
+            /**
+             * @description កំពស់, in cm
+             * @example 168
+             */
+            heightCm: number;
+            /**
+             * @description ភិនភាគ: visible marks, if any
+             * @example ប្រជ្រុយ ០,២ស.ម ក្រោមត្រចៀកស្តាំ
+             */
+            distinguishingMarks?: string;
+        };
+        IssueResultDto: {
+            application: components["schemas"]["IdApplicationDto"];
+            gatewayRequestId: string;
         };
         PassportApplicationDto: {
             /**
@@ -2260,6 +2423,31 @@ export interface operations {
             };
         };
     };
+    Records_registerNationalId: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rootRecordId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegisterNationalIdDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NationalIdCardDto"];
+                };
+            };
+        };
+    };
     Records_history: {
         parameters: {
             query?: never;
@@ -2412,6 +2600,27 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CitizenSummaryDto"];
+                };
+            };
+        };
+    };
+    MoiPeople_idCard: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                nid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NationalIdCardDto"];
                 };
             };
         };
@@ -2602,6 +2811,27 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FamilyDto"];
+                };
+            };
+        };
+    };
+    Camdigikey_idCard: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyIdCardDto"];
                 };
             };
         };
@@ -3141,6 +3371,31 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["IdApplicationDto"];
+                };
+            };
+        };
+    };
+    Gdi_issue: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IssueCardDtoIn"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IssueResultDto"];
                 };
             };
         };

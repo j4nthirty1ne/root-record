@@ -518,6 +518,53 @@
         ]
       }
     },
+    "/moi/records/{rootRecordId}/national-id": {
+      "post": {
+        "description": "Names, sex, date and place of birth come from this root record and the address from the registered residence; GDI sends only height and visible marks. 15+ only (SUBJECT_TOO_YOUNG), one card per KIDC (ALREADY_EXISTS). Publishes national_id.issued to CamDigiKey.",
+        "operationId": "Records_registerNationalId",
+        "parameters": [
+          {
+            "name": "rootRecordId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterNationalIdDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NationalIdCardDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
+        "summary": "[gateway only, GDI] Enter a first national ID card in the register; the register assigns the 9-digit number",
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
     "/moi/records/{rootRecordId}/corrections": {
       "post": {
         "operationId": "Records_correct",
@@ -756,6 +803,42 @@
           }
         ],
         "summary": "[gateway only] Parent lookup for the hospital — names and registered residence",
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
+    "/moi/citizens/{nid}/id-card": {
+      "get": {
+        "operationId": "MoiPeople_idCard",
+        "parameters": [
+          {
+            "name": "nid",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NationalIdCardDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
+        "summary": "[gateway only, CamDigiKey] The holder’s own national ID card (printed fields + machine-readable lines)",
         "tags": [
           "moi-registry"
         ]
@@ -1084,6 +1167,43 @@
         ]
       }
     },
+    "/camdigikey/me/id-card": {
+      "get": {
+        "operationId": "Camdigikey_idCard",
+        "parameters": [
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyIdCardDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "[Root Record extension, not part of the real CamDigiKey API] My national ID card, read from the national ID register (MOI getIdCard via CamDX); null before a first card",
+        "tags": [
+          "Camdigikey",
+          "camdigikey-app"
+        ]
+      }
+    },
     "/camdigikey/me/registrations/{id}/confirm": {
       "post": {
         "operationId": "Camdigikey_confirm",
@@ -1379,7 +1499,7 @@
             "description": ""
           }
         },
-        "summary": "[Root Record extension, not part of the real CamDigiKey API] [gateway only] Event delivery (registration.awaiting_parent)",
+        "summary": "[Root Record extension, not part of the real CamDigiKey API] [gateway only] Event delivery (registration.awaiting_parent, national_id.issued)",
         "tags": [
           "Camdigikey",
           "camdigikey-app"
@@ -1901,6 +2021,47 @@
             }
           }
         },
+        "tags": [
+          "gdi-id"
+        ]
+      }
+    },
+    "/gdi/id-applications/{id}/issue": {
+      "post": {
+        "operationId": "Gdi_issue",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IssueCardDtoIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssueResultDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Photo and fingerprints taken: issue the card. The national ID register (MOI/CIVIL_REGISTRY/registerNationalId via CamDX) assigns the number",
         "tags": [
           "gdi-id"
         ]
@@ -2446,7 +2607,8 @@
               "record.corrected",
               "consent.decided",
               "registration.awaiting_parent",
-              "correction.rejected"
+              "correction.rejected",
+              "national_id.issued"
             ]
           },
           "publisher": {
@@ -3198,6 +3360,137 @@
           "verifyUrl",
           "warnings",
           "record"
+        ]
+      },
+      "RegisterNationalIdDto": {
+        "type": "object",
+        "properties": {
+          "heightCm": {
+            "type": "number",
+            "example": 168,
+            "minimum": 100,
+            "maximum": 230,
+            "description": "កំពស់, in cm"
+          },
+          "distinguishingMarks": {
+            "type": "string",
+            "example": "ប្រជ្រុយ ០,២ស.ម ក្រោមត្រចៀកស្តាំ",
+            "maxLength": 120,
+            "description": "ភិនភាគ: visible marks (mole, scar…), if any"
+          }
+        },
+        "required": [
+          "heightCm"
+        ]
+      },
+      "NationalIdCardDto": {
+        "type": "object",
+        "properties": {
+          "nid": {
+            "type": "string",
+            "example": "100000001",
+            "description": "9-digit national ID number"
+          },
+          "lastNameKh": {
+            "type": "string",
+            "example": "សុខ"
+          },
+          "firstNameKh": {
+            "type": "string",
+            "example": "ចន្ទនារី"
+          },
+          "lastNameEn": {
+            "type": "string",
+            "example": "SOK"
+          },
+          "firstNameEn": {
+            "type": "string",
+            "example": "CHANNARY"
+          },
+          "gender": {
+            "type": "string",
+            "enum": [
+              "M",
+              "F"
+            ]
+          },
+          "dob": {
+            "type": "string",
+            "example": "1995-03-12"
+          },
+          "nationality": {
+            "type": "string",
+            "example": "KHM"
+          },
+          "heightCm": {
+            "type": "number",
+            "nullable": true,
+            "example": 158,
+            "description": "កំពស់ (cm)"
+          },
+          "placeOfBirth": {
+            "description": "ទីកន្លែងកំណើត",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PlaceDto"
+              }
+            ]
+          },
+          "address": {
+            "description": "អាសយដ្ឋាន: the registered residence",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PlaceDto"
+              }
+            ]
+          },
+          "distinguishingMarks": {
+            "type": "string",
+            "nullable": true,
+            "example": "ប្រជ្រុយ ០,៣ស.ម លើចិញ្ចើមស្តាំ",
+            "description": "ភិនភាគ: visible marks"
+          },
+          "issuedDate": {
+            "type": "string",
+            "example": "2022-04-18",
+            "description": "សុពលភាព from"
+          },
+          "expiredDate": {
+            "type": "string",
+            "example": "2032-04-18",
+            "description": "សុពលភាព to (10 years)"
+          },
+          "mrz": {
+            "minItems": 3,
+            "maxItems": 3,
+            "description": "Machine-readable zone (ICAO 9303 TD1, 3 × 30 characters)",
+            "example": [
+              "IDKHM1000000018<<<<<<<<<<<<<<<",
+              "9503124F3204186KHM<<<<<<<<<<<0",
+              "SOK<<CHANNARY<<<<<<<<<<<<<<<<<"
+            ],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "nid",
+          "lastNameKh",
+          "firstNameKh",
+          "lastNameEn",
+          "firstNameEn",
+          "gender",
+          "dob",
+          "nationality",
+          "heightCm",
+          "placeOfBirth",
+          "address",
+          "distinguishingMarks",
+          "issuedDate",
+          "expiredDate",
+          "mrz"
         ]
       },
       "CorrectionDto": {
@@ -4228,6 +4521,23 @@
           "children"
         ]
       },
+      "MyIdCardDto": {
+        "type": "object",
+        "properties": {
+          "card": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/NationalIdCardDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "card"
+        ]
+      },
       "ConfirmedDto": {
         "type": "object",
         "properties": {
@@ -5073,7 +5383,10 @@
           },
           "status": {
             "type": "string",
-            "example": "AWAITING_BIOMETRICS"
+            "enum": [
+              "AWAITING_BIOMETRICS",
+              "ISSUED"
+            ]
           },
           "prefilled": {
             "$ref": "#/components/schemas/PartialRecordDto"
@@ -5085,6 +5398,33 @@
             }
           },
           "consentId": {
+            "type": "string",
+            "nullable": true
+          },
+          "heightCm": {
+            "type": "number",
+            "nullable": true
+          },
+          "distinguishingMarks": {
+            "type": "string",
+            "nullable": true
+          },
+          "nid": {
+            "type": "string",
+            "nullable": true,
+            "description": "National ID number, once issued"
+          },
+          "card": {
+            "nullable": true,
+            "description": "The card as entered in the national ID register",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/NationalIdCardDto"
+              }
+            ]
+          },
+          "issuedAt": {
             "type": "string",
             "nullable": true
           },
@@ -5102,6 +5442,11 @@
           "prefilled",
           "changeLog",
           "consentId",
+          "heightCm",
+          "distinguishingMarks",
+          "nid",
+          "card",
+          "issuedAt",
           "createdAt",
           "updatedAt"
         ]
@@ -5219,6 +5564,42 @@
         "required": [
           "application",
           "fieldsReceived"
+        ]
+      },
+      "IssueCardDtoIn": {
+        "type": "object",
+        "properties": {
+          "heightCm": {
+            "type": "number",
+            "example": 168,
+            "minimum": 100,
+            "maximum": 230,
+            "description": "កំពស់, in cm"
+          },
+          "distinguishingMarks": {
+            "type": "string",
+            "example": "ប្រជ្រុយ ០,២ស.ម ក្រោមត្រចៀកស្តាំ",
+            "maxLength": 120,
+            "description": "ភិនភាគ: visible marks, if any"
+          }
+        },
+        "required": [
+          "heightCm"
+        ]
+      },
+      "IssueResultDto": {
+        "type": "object",
+        "properties": {
+          "application": {
+            "$ref": "#/components/schemas/IdApplicationDto"
+          },
+          "gatewayRequestId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "application",
+          "gatewayRequestId"
         ]
       },
       "PassportApplicationDto": {

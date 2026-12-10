@@ -8,6 +8,8 @@ import {
   EventType,
   GuardiansView,
   MemberCode,
+  NationalIdCard,
+  NationalIdIssuedData,
   RegistrationAwaitingParentData,
   ServiceCode,
   ageInYears,
@@ -37,6 +39,7 @@ export class CamdigikeyPrisma extends PrismaClient implements OnModuleDestroy {
 }
 
 const SESSION_TTL_MS = 8 * 60 * 60 * 1000;
+const ADULT_AGE = 18;
 
 /** Pure approval rule — unit tested. */
 export function decideApprover(
@@ -88,6 +91,7 @@ export class CamdigikeyService {
   }
 
   private presentUser(u: User) {
+    const age = ageInYears(dateOnly(u.dateOfBirth));
     return {
       id: u.id,
       nid: u.nid,
@@ -95,8 +99,9 @@ export class CamdigikeyService {
       nameKh: u.nameKh,
       nameLatin: u.nameLatin,
       dateOfBirth: dateOnly(u.dateOfBirth),
-      age: ageInYears(dateOnly(u.dateOfBirth)),
-      kind: u.nid ? 'ADULT' : 'YOUNG_PERSON',
+      age,
+      // By age: a 15-year-old keeps their place among young people after their first ID card.
+      kind: age >= ADULT_AGE ? 'ADULT' : 'YOUNG_PERSON',
     };
   }
 
@@ -339,7 +344,33 @@ export class CamdigikeyService {
     return { registrationId, kidc: res.body.kidc, qrToken: res.body.qrToken, registeredAt: res.body.registeredAt };
   }
 
+  /** The digital ID card: the signed-in holder's own card, read from the national ID register (getIdCard via CamDX). */
+  async idCard(authorization: string | undefined): Promise<{ card: NationalIdCard | null }> {
+    const user = await this.userFromSession(authorization);
+    if (!user.nid) return { card: null };
+    const res = await this.gateway.call<NationalIdCard>({ method: 'GET', member: MemberCode.MOI, service: ServiceCode.getIdCard, path: user.nid });
+    return { card: res.body };
+  }
+
+  /** A first card was entered in the register: the young person's account gets the number, and KYC knows the card. */
+  private async onNationalIdIssued(d: NationalIdIssuedData) {
+    const kyc = {
+      lastNameKh: d.lastNameKh,
+      firstNameKh: d.firstNameKh,
+      lastNameEn: d.lastNameEn,
+      firstNameEn: d.firstNameEn,
+      gender: d.gender,
+      dob: d.dob,
+      issuedDate: d.issuedDate,
+      expiredDate: d.expiredDate,
+    };
+    await this.db.kycIdentity.upsert({ where: { idNumber: d.nid }, create: { idNumber: d.nid, ...kyc }, update: kyc });
+    const { count } = await this.db.user.updateMany({ where: { rootRecordId: d.rootRecordId, nid: null }, data: { nid: d.nid } });
+    return { linkedAccounts: count };
+  }
+
   async onEvent(ev: GatewayEventDto) {
+    if (ev.eventType === EventType.NationalIdIssued) return this.onNationalIdIssued(ev.data as unknown as NationalIdIssuedData);
     if (ev.eventType !== EventType.RegistrationAwaitingParent) return { ignored: true };
     const d = ev.data as unknown as RegistrationAwaitingParentData;
     await this.db.pendingConfirmation.upsert({

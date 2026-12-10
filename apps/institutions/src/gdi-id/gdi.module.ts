@@ -7,7 +7,9 @@ import {
   ErrorCode,
   EventType,
   GatewayEvent,
+  HEIGHT_CM_RANGE,
   MemberCode,
+  NationalIdCard,
   RecordCorrectedData,
   RecordField,
   RootRecordView,
@@ -15,9 +17,9 @@ import {
   ageInYears,
   decodeJwtUnsafe,
 } from '@rr/shared';
-import { IsNotEmpty, IsOptional, IsString } from 'class-validator';
+import { IsInt, IsNotEmpty, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 import { apiError } from '../common/api-error';
-import { FieldChangeDto, PartialRecordDto } from '../common/api-docs';
+import { FieldChangeDto, NationalIdCardDto, PartialRecordDto } from '../common/api-docs';
 import { GatewayEventDto } from '../common/event.dto';
 import { GatewayClient } from '../common/gateway-client';
 import { GatewayRequestGuard } from '../common/gateway-request.guard';
@@ -45,6 +47,21 @@ class GdiAccessRequestDtoIn {
   @ApiProperty({ example: '1155679172', description: KIDC_DESCRIPTION }) @IsKidc() rootRecordId!: string;
 }
 
+/** Taken at the counter with the photo and fingerprints (photo and fingerprints themselves are not modelled). */
+class IssueCardDtoIn {
+  @ApiProperty({ example: 168, minimum: HEIGHT_CM_RANGE.min, maximum: HEIGHT_CM_RANGE.max, description: 'កំពស់, in cm' })
+  @IsInt()
+  @Min(HEIGHT_CM_RANGE.min)
+  @Max(HEIGHT_CM_RANGE.max)
+  heightCm!: number;
+
+  @ApiPropertyOptional({ example: 'ប្រជ្រុយ ០,២ស.ម ក្រោមត្រចៀកស្តាំ', maxLength: 120, description: 'ភិនភាគ: visible marks, if any' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  distinguishingMarks?: string;
+}
+
 class AppQuery {
   @ApiPropertyOptional() @IsOptional() @IsString() rootRecordId?: string;
 }
@@ -53,10 +70,15 @@ class AppQuery {
 class IdApplicationDto {
   @ApiProperty() id!: string;
   @ApiProperty() rootRecordId!: string;
-  @ApiProperty({ example: 'AWAITING_BIOMETRICS' }) status!: string;
+  @ApiProperty({ enum: ['AWAITING_BIOMETRICS', 'ISSUED'] }) status!: string;
   @ApiProperty({ type: PartialRecordDto }) prefilled!: PartialRecordDto;
   @ApiProperty({ type: [FieldChangeDto] }) changeLog!: FieldChangeDto[];
   @ApiProperty({ type: String, nullable: true }) consentId!: string | null;
+  @ApiProperty({ type: Number, nullable: true }) heightCm!: number | null;
+  @ApiProperty({ type: String, nullable: true }) distinguishingMarks!: string | null;
+  @ApiProperty({ type: String, nullable: true, description: 'National ID number, once issued' }) nid!: string | null;
+  @ApiProperty({ type: NationalIdCardDto, nullable: true, description: 'The card as entered in the national ID register' }) card!: NationalIdCardDto | null;
+  @ApiProperty({ type: String, nullable: true }) issuedAt!: string | null;
   @ApiProperty() createdAt!: string;
   @ApiProperty() updatedAt!: string;
 }
@@ -82,6 +104,11 @@ class ApplyResultDto {
   @ApiPropertyOptional() gatewayRequestId?: string;
 }
 
+class IssueResultDto {
+  @ApiProperty({ type: IdApplicationDto }) application!: IdApplicationDto;
+  @ApiProperty() gatewayRequestId!: string;
+}
+
 export const GDI_MIN_AGE = AGE_OF_SELF_CONSENT; // 15
 /** Everything on the birth record, including both parents in full. */
 export const GDI_FIELDS: string[] = Object.values(RecordField).filter((f) => f !== RecordField.kidc);
@@ -97,6 +124,8 @@ export class GdiService {
       ...a,
       prefilled: a.prefilled as PartialRecordDto,
       changeLog: (a.changeLog as unknown as FieldChange[]) ?? [],
+      card: (a.card as unknown as NationalIdCard | null) ?? null,
+      issuedAt: a.issuedAt?.toISOString() ?? null,
       createdAt: a.createdAt.toISOString(),
       updatedAt: a.updatedAt.toISOString(),
     };
@@ -192,6 +221,32 @@ export class GdiService {
     return this.presentApp(a);
   }
 
+  /**
+   * Photo and fingerprints taken: ask the national ID register (MOI, via CamDX) to enter the card. The register
+   * assigns the number and fills the card from the root record; GDI sends only what it measured at the counter.
+   */
+  async issue(id: string, dto: IssueCardDtoIn) {
+    const a = await this.db.idApplication.findUnique({ where: { id } });
+    if (!a) throw apiError(404, ErrorCode.NOT_FOUND, `Application ${id} not found`);
+    if (a.status !== 'AWAITING_BIOMETRICS') {
+      throw apiError(409, ErrorCode.ALREADY_EXISTS, a.nid ? `Card already issued: ${a.nid}` : `Application is ${a.status}`, { nid: a.nid });
+    }
+    const distinguishingMarks = dto.distinguishingMarks?.trim() || null;
+    const res = await this.gateway.call<NationalIdCard>({
+      method: 'POST',
+      member: MemberCode.MOI,
+      service: ServiceCode.registerNationalId,
+      path: a.rootRecordId,
+      body: { heightCm: dto.heightCm, ...(distinguishingMarks ? { distinguishingMarks } : {}) },
+    });
+    const card = res.body;
+    const updated = await this.db.idApplication.update({
+      where: { id },
+      data: { status: 'ISSUED', heightCm: dto.heightCm, distinguishingMarks, nid: card.nid, card: card as unknown as Prisma.InputJsonValue, issuedAt: new Date() },
+    });
+    return { application: this.presentApp(updated), gatewayRequestId: res.requestId };
+  }
+
   async list(rootRecordId?: string) {
     const rows = await this.db.idApplication.findMany({ where: rootRecordId ? { rootRecordId } : {}, orderBy: { createdAt: 'desc' } });
     return rows.map((a) => this.presentApp(a));
@@ -259,6 +314,15 @@ export class GdiController {
   @ApiOkResponse({ type: IdApplicationDto })
   get(@Param('id') id: string) {
     return this.svc.get(id);
+  }
+
+  @Post('id-applications/:id/issue')
+  @ApiOperation({
+    summary: 'Photo and fingerprints taken: issue the card. The national ID register (MOI/CIVIL_REGISTRY/registerNationalId via CamDX) assigns the number',
+  })
+  @ApiCreatedResponse({ type: IssueResultDto })
+  issue(@Param('id') id: string, @Body() dto: IssueCardDtoIn) {
+    return this.svc.issue(id, dto);
   }
 
   @Post('events')

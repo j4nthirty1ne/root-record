@@ -33,6 +33,7 @@ const PUBLISHERS: Record<EventType, string[]> = {
   [EventType.RecordCorrected]: [MemberCode.MOI],
   [EventType.RegistrationAwaitingParent]: [MemberCode.MOI],
   [EventType.CorrectionRejected]: [MemberCode.MOI],
+  [EventType.NationalIdIssued]: [MemberCode.MOI],
   [EventType.ConsentDecided]: [MemberCode.CAMDIGIKEY],
 };
 

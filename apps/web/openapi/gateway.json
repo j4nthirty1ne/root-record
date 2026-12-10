@@ -1557,7 +1557,8 @@
               "record.corrected",
               "consent.decided",
               "registration.awaiting_parent",
-              "correction.rejected"
+              "correction.rejected",
+              "national_id.issued"
             ]
           },
           "subjectRootRecordId": {

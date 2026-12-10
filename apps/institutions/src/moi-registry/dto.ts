@@ -1,7 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { ALL_CORRECTION_TYPES } from '@rr/shared';
+import { ALL_CORRECTION_TYPES, HEIGHT_CM_RANGE } from '@rr/shared';
 import { Type } from 'class-transformer';
-import { IsIn, IsISO8601, IsNotEmpty, IsObject, IsOptional, IsString, Matches, ValidateNested } from 'class-validator';
+import { IsIn, IsInt, IsISO8601, IsNotEmpty, IsObject, IsOptional, IsString, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 import { AdminCodesDto } from '../common/admin-codes.dto';
 
 const NID = /^\d{9}$/;
@@ -84,6 +84,24 @@ export class ParentConfirmDto {
   @ApiProperty({ description: 'NID of the confirming parent (must be the mother or father on the draft)', example: '100000001' })
   @Matches(NID)
   confirmedByNid!: string;
+}
+
+/**
+ * Sent by GDI (through the gateway) once the photo and fingerprints are taken: only what was measured at the counter.
+ * Names, date and place of birth come from the root record, and the address from the registered residence.
+ */
+export class RegisterNationalIdDto {
+  @ApiProperty({ example: 168, minimum: HEIGHT_CM_RANGE.min, maximum: HEIGHT_CM_RANGE.max, description: 'កំពស់, in cm' })
+  @IsInt()
+  @Min(HEIGHT_CM_RANGE.min)
+  @Max(HEIGHT_CM_RANGE.max)
+  heightCm!: number;
+
+  @ApiPropertyOptional({ example: 'ប្រជ្រុយ ០,២ស.ម ក្រោមត្រចៀកស្តាំ', maxLength: 120, description: 'ភិនភាគ: visible marks (mole, scar…), if any' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  distinguishingMarks?: string;
 }
 
 export class CorrectionDto {

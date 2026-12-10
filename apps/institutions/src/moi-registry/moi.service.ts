@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { randomInt } from 'node:crypto';
 import {
   AREA_TYPES_BY_LEVEL,
   AreaLevel,
@@ -8,14 +9,19 @@ import {
   adminCodesOf,
   ErrorCode,
   EventType,
+  Gender,
   GuardianRef,
   GuardiansView,
   MemberCode,
+  NATIONAL_ID_MIN_AGE,
+  NationalIdCard,
+  NationalIdIssuedData,
   ParentRecord,
   Place,
   RegistrationAwaitingParentData,
   Residence,
   RootRecordView,
+  ageInYears,
   areaLevel,
   areaPath,
   dateOnly,
@@ -23,6 +29,8 @@ import {
   fullNameEn,
   fullNameKh,
   isIsoDate,
+  nationalIdExpiry,
+  nationalIdMrz,
   normaliseKhmerName,
   normaliseLatinName,
   parseDateOnly,
@@ -37,7 +45,7 @@ import { apiError } from '../common/api-error';
 import { instConfig } from '../common/config';
 import { GatewayClient } from '../common/gateway-client';
 import { assessCorrection } from './corrections';
-import { CorrectionDto, CreateDraftDto, ParentPatchDto, UpdateDraftDto } from './dto';
+import { CorrectionDto, CreateDraftDto, ParentPatchDto, RegisterNationalIdDto, UpdateDraftDto } from './dto';
 import { Prisma, type AdminArea, type NationalIdCitizen, type Registration, type RootRecord } from './generated/prisma/client';
 import { computeLunarDate } from './lunar';
 import { MoiPrisma } from './moi-prisma.service';
@@ -385,6 +393,112 @@ export class MoiService {
         qrToken: this.qrFor(r),
       })),
     };
+  }
+
+  // ── national ID register ────────────────────────────────────────────────
+  /** A register entry as printed on the card, with its machine-readable lines. */
+  private async card(c: NationalIdCitizen): Promise<NationalIdCard> {
+    const printed = {
+      nid: c.nid,
+      lastNameKh: c.lastNameKh,
+      firstNameKh: c.firstNameKh,
+      lastNameEn: c.lastNameEn,
+      firstNameEn: c.firstNameEn,
+      gender: c.gender as Gender,
+      dob: dateOnly(c.dob),
+      nationality: c.nationality,
+      heightCm: c.heightCm,
+      placeOfBirth: await this.resolvePlace({
+        code: c.pobVillageCode,
+        village: c.pobVillage,
+        commune: c.pobCommune,
+        district: c.pobDistrict,
+        province: c.pobProvince,
+        country: c.pobCountry,
+      }),
+      address: await this.place(c.residenceVillageCode),
+      distinguishingMarks: c.distinguishingMarks,
+      issuedDate: dateOnly(c.issuedDate),
+      expiredDate: dateOnly(c.expiredDate),
+    };
+    return { ...printed, mrz: nationalIdMrz(printed) };
+  }
+
+  /** The holder's own card, for the digital ID card in CamDigiKey. */
+  async idCard(nid: string): Promise<NationalIdCard> {
+    const c = await this.db.nationalIdCitizen.findUnique({ where: { nid } });
+    if (!c) throw apiError(404, ErrorCode.NOT_FOUND, `NID ${nid} not found in the national ID register`);
+    return this.card(c);
+  }
+
+  /**
+   * GDI has taken the photo and fingerprints of a first-card applicant: enter the card in the register, which assigns
+   * the number. Names, sex, date and place of birth come from the root record itself, not from the caller; the
+   * address is the registered residence. GDI only adds what it measured at the counter. CamDigiKey is then told
+   * (national_id.issued), so the young person's account gets the number and the KYC check knows the card.
+   */
+  async registerNationalId(kidc: string, dto: RegisterNationalIdDto): Promise<NationalIdCard> {
+    const rec = await this.activeRecord(kidc);
+    const dob = dateOnly(rec.dob);
+    const age = ageInYears(dob);
+    if (age < NATIONAL_ID_MIN_AGE) {
+      throw apiError(422, ErrorCode.SUBJECT_TOO_YOUNG, `National ID cards are issued from age ${NATIONAL_ID_MIN_AGE}; subject is ${age}`);
+    }
+    const holder = await this.db.nationalIdCitizen.findUnique({ where: { rootRecordId: kidc } });
+    if (holder) throw apiError(409, ErrorCode.ALREADY_EXISTS, `KIDC ${kidc} already holds national ID ${holder.nid}`, { nid: holder.nid });
+
+    const pob = await this.place(rec.placeOfBirthCode);
+    const issuedDate = todayIct();
+    const entry = {
+      rootRecordId: kidc,
+      lastNameKh: rec.lastNameKh,
+      firstNameKh: rec.firstNameKh,
+      lastNameEn: rec.lastNameEn,
+      firstNameEn: rec.firstNameEn,
+      gender: rec.gender,
+      dob: rec.dob,
+      nationality: rec.nationality,
+      pobVillageCode: pob.code,
+      pobVillage: pob.village,
+      pobCommune: pob.commune,
+      pobDistrict: pob.district,
+      pobProvince: pob.province,
+      pobCountry: pob.country,
+      communeCode: rec.communeCode,
+      residenceVillageCode: rec.residenceVillageCode,
+      heightCm: dto.heightCm,
+      distinguishingMarks: dto.distinguishingMarks?.trim() || null,
+      issuedDate: parseDateOnly(issuedDate),
+      expiredDate: parseDateOnly(nationalIdExpiry(issuedDate)),
+    };
+    // A random 9-digit number not yet in the register. ON CONFLICT DO NOTHING covers both unique keys, so a
+    // collision on the KIDC (two issues at once) is told apart from a taken number.
+    let saved: NationalIdCitizen | null = null;
+    for (let attempt = 0; attempt < 20 && !saved; attempt++) {
+      const nid = String(randomInt(100_000_000, 1_000_000_000));
+      const { count } = await this.db.nationalIdCitizen.createMany({ data: [{ ...entry, nid }], skipDuplicates: true });
+      if (count === 1) saved = await this.db.nationalIdCitizen.findUnique({ where: { nid } });
+      else if (await this.db.nationalIdCitizen.findUnique({ where: { rootRecordId: kidc } })) {
+        throw apiError(409, ErrorCode.ALREADY_EXISTS, `KIDC ${kidc} already holds a national ID`);
+      }
+    }
+    if (!saved) throw new Error('Could not allocate an unused national ID number');
+
+    const card = await this.card(saved);
+    const event: NationalIdIssuedData = {
+      nid: card.nid,
+      rootRecordId: kidc,
+      lastNameKh: card.lastNameKh,
+      firstNameKh: card.firstNameKh,
+      lastNameEn: card.lastNameEn,
+      firstNameEn: card.firstNameEn,
+      gender: card.gender,
+      dob: card.dob,
+      issuedDate: card.issuedDate,
+      expiredDate: card.expiredDate,
+    };
+    await this.publishSafe(EventType.NationalIdIssued, kidc, event);
+    return card;
   }
 
   private qrFor(r: RootRecord): string {

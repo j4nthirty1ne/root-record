@@ -2,6 +2,7 @@ import { Body, Controller, Get, Headers, HttpCode, Module, Param, Post, Query, R
 import { ApiBearerAuth, ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiProperty, ApiPropertyOptional, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { RECORD_PATHS } from '@rr/shared';
 import { ArrayNotEmpty, IsArray, IsIn, IsNotEmpty, IsOptional, IsString, Matches } from 'class-validator';
+import { NationalIdCardDto } from '../common/api-docs';
 import { GatewayEventDto } from '../common/event.dto';
 import { GatewayRequest, GatewayRequestGuard } from '../common/gateway-request.guard';
 import { CamdigikeyPrisma, CamdigikeyService } from './camdigikey.service';
@@ -133,6 +134,10 @@ class FamilyDto {
   @ApiProperty({ type: [FamilyChildDto] }) children!: FamilyChildDto[];
 }
 
+class MyIdCardDto {
+  @ApiProperty({ type: NationalIdCardDto, nullable: true }) card!: NationalIdCardDto | null;
+}
+
 class ApproveResultDto {
   @ApiProperty() consentId!: string;
   @ApiProperty() expiresAt!: string;
@@ -210,6 +215,15 @@ export class CamdigikeyController {
     return this.cdk.family(auth);
   }
 
+  @Get('me/id-card')
+  @ApiTags(TAG_APP)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: EXT + 'My national ID card, read from the national ID register (MOI getIdCard via CamDX); null before a first card' })
+  @ApiOkResponse({ type: MyIdCardDto })
+  idCard(@Headers('authorization') auth?: string) {
+    return this.cdk.idCard(auth);
+  }
+
   @Post('me/registrations/:id/confirm')
   @ApiTags(TAG_APP)
   @HttpCode(200)
@@ -278,7 +292,7 @@ export class CamdigikeyController {
   @ApiTags(TAG_APP)
   @HttpCode(200)
   @UseGuards(GatewayRequestGuard)
-  @ApiOperation({ summary: EXT + '[gateway only] Event delivery (registration.awaiting_parent)' })
+  @ApiOperation({ summary: EXT + '[gateway only] Event delivery (registration.awaiting_parent, national_id.issued)' })
   onEvent(@Body() ev: GatewayEventDto) {
     return this.cdk.onEvent(ev);
   }

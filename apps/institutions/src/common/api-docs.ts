@@ -95,6 +95,26 @@ export class RootRecordDto {
   @ApiProperty({ example: 'ជា សុខា' }) registrarName!: string;
 }
 
+/** A national ID card (អត្តសញ្ញាណប័ណ្ណ) as the register holds it: the printed fields and the machine-readable lines. */
+export class NationalIdCardDto {
+  @ApiProperty({ example: '100000001', description: '9-digit national ID number' }) nid!: string;
+  @ApiProperty({ example: 'សុខ' }) lastNameKh!: string;
+  @ApiProperty({ example: 'ចន្ទនារី' }) firstNameKh!: string;
+  @ApiProperty({ example: 'SOK' }) lastNameEn!: string;
+  @ApiProperty({ example: 'CHANNARY' }) firstNameEn!: string;
+  @ApiProperty({ enum: ['M', 'F'] }) gender!: 'M' | 'F';
+  @ApiProperty({ example: '1995-03-12' }) dob!: string;
+  @ApiProperty({ example: 'KHM' }) nationality!: string;
+  @ApiProperty({ type: Number, nullable: true, example: 158, description: 'កំពស់ (cm)' }) heightCm!: number | null;
+  @ApiProperty({ type: PlaceDto, description: 'ទីកន្លែងកំណើត' }) placeOfBirth!: PlaceDto;
+  @ApiProperty({ type: PlaceDto, description: 'អាសយដ្ឋាន: the registered residence' }) address!: PlaceDto;
+  @ApiProperty({ type: String, nullable: true, example: 'ប្រជ្រុយ ០,៣ស.ម លើចិញ្ចើមស្តាំ', description: 'ភិនភាគ: visible marks' }) distinguishingMarks!: string | null;
+  @ApiProperty({ example: '2022-04-18', description: 'សុពលភាព from' }) issuedDate!: string;
+  @ApiProperty({ example: '2032-04-18', description: 'សុពលភាព to (10 years)' }) expiredDate!: string;
+  @ApiProperty({ type: [String], minItems: 3, maxItems: 3, description: 'Machine-readable zone (ICAO 9303 TD1, 3 × 30 characters)', example: ['IDKHM1000000018<<<<<<<<<<<<<<<', '9503124F3204186KHM<<<<<<<<<<<0', 'SOK<<CHANNARY<<<<<<<<<<<<<<<<<'] })
+  mrz!: string[];
+}
+
 export class FieldChangeDto {
   @ApiProperty() field!: string;
   @ApiProperty({ nullable: true }) oldValue!: unknown;

@@ -1,5 +1,5 @@
-import { useMutation, useQuery } from '@tanstack/react-query';
-import { Camera, Fingerprint, Hourglass, IdCard, RefreshCcw } from 'lucide-react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Camera, CheckCircle2, Fingerprint, Hourglass, IdCard, Loader2, RefreshCcw } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
@@ -8,17 +8,158 @@ import { explain, toastError } from '../lib/errors';
 import { fullNameEn, fullNameKh, placeText, useFieldLabel } from '../lib/fields';
 import { extractRootRecordId } from '../lib/format';
 import { usePrefs } from '../lib/prefs';
+import { useRemoteCommand } from '../lib/remote';
+import { spotlight, spotlightWhenReady } from '../lib/spotlight';
 import { useLiveInterval } from '../realtime/ExchangeProvider';
+import { NationalIdCard } from '../ui/IdCard';
 import { Shell } from '../ui/Shell';
 import { KhDate, QrInput } from '../ui/widgets';
-import { Badge, Button, Card, Empty, Notice, ReadOnlyValue, SourceBadge, Spinner, StatusBadge } from '../ui/ui';
+import { Badge, Button, Card, Empty, Field, Input, Notice, ReadOnlyValue, SourceBadge, Spinner, StatusBadge, cx } from '../ui/ui';
+
+const HEIGHT = { min: 100, max: 230 };
+const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** The birth-record data the application was pre-filled with (read through CamDX with the applicant's consent). */
+function Prefilled({ app }: { app: I['IdApplicationDto'] }) {
+  const { t } = useTranslation();
+  const { prefs } = usePrefs();
+  const p = app.prefilled;
+  const nat = (code: string | null | undefined) => (code === 'KHM' ? (prefs.lang === 'km' ? 'ខ្មែរ' : 'Cambodian') : (code ?? '—'));
+  return (
+    <div className="grid gap-2 sm:grid-cols-2">
+      <ReadOnlyValue label={t('fields.nameKh')} value={fullNameKh(p)} />
+      <ReadOnlyValue label={t('fields.nameEn')} value={fullNameEn(p)} />
+      <ReadOnlyValue label={t('fields.dob')} value={<KhDate date={p.dob} lunar={p.lunarDob} />} />
+      <ReadOnlyValue label={t('fields.gender')} value={p.gender ? t(`common.sex_${p.gender}`) : '—'} />
+      <ReadOnlyValue label={t('fields.placeOfBirth')} value={placeText(p.placeOfBirth) || '—'} />
+      <ReadOnlyValue label={t('fields.nationality')} value={nat(p.nationality)} />
+      {(['father', 'mother'] as const).map((role) => {
+        const x = p[role];
+        return (
+          <ReadOnlyValue
+            key={role}
+            label={t(`fields.${role}`)}
+            value={
+              x ? (
+                <span>
+                  {fullNameKh(x)} ({fullNameEn(x)})
+                  <span className="block text-xs font-normal text-slate-500">{[x.idNumber, x.dob, nat(x.nationality)].filter(Boolean).join(' · ')}</span>
+                </span>
+              ) : (
+                '—'
+              )
+            }
+          />
+        );
+      })}
+      <div className="sm:col-span-2">
+        <ReadOnlyValue label={t('fields.residenceAtBirth')} value={placeText(p.residenceAtBirth) || '—'} />
+      </div>
+      {p.registerBookNo && (
+        <div className="sm:col-span-2">
+          <ReadOnlyValue label={`${t('fields.registerBookNo')} / ${t('fields.certificateNo')}`} value={`${p.registerBookNo} / ${p.certificateNo ?? '—'} · ${p.issuedAtPlace ?? ''}`} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+type Capture = 'idle' | 'taking' | 'done';
+
+function CaptureTile({ kind, state, onTake }: { kind: 'photo' | 'fingerprints'; state: Capture; onTake: () => void }) {
+  const { t } = useTranslation();
+  const Icon = kind === 'photo' ? Camera : Fingerprint;
+  return (
+    <button
+      type="button"
+      data-capture={kind}
+      data-state={state}
+      disabled={state !== 'idle'}
+      onClick={onTake}
+      className={cx(
+        'grid h-24 place-items-center rounded-xl border-2 border-dashed transition-colors',
+        state === 'done' ? 'border-emerald-400 bg-emerald-50 text-emerald-800' : 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100',
+      )}
+    >
+      <span className="text-center">
+        {state === 'taking' ? <Loader2 className="mx-auto size-7 animate-spin" /> : state === 'done' ? <CheckCircle2 className="mx-auto size-7" /> : <Icon className="mx-auto size-7" />}
+        <span className="block text-sm font-semibold">{t(`idOffice.${kind}`)}</span>
+        <span className="block text-xs">{state === 'done' ? t('idOffice.taken') : state === 'taking' ? t('idOffice.taking') : t('idOffice.tapToTake')}</span>
+      </span>
+    </button>
+  );
+}
+
+/**
+ * At the counter: photo and fingerprints (simulated), height and visible marks. "Issue" asks the national ID register
+ * (MOI, through CamDX) for the number; the register fills the card from the root record.
+ */
+function Counter({ app }: { app: I['IdApplicationDto'] }) {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const [photo, setPhoto] = useState<Capture>('idle');
+  const [prints, setPrints] = useState<Capture>('idle');
+  const [height, setHeight] = useState('');
+  const [marks, setMarks] = useState('');
+  const issue = useMutation({
+    mutationFn: (body: { heightCm: number; distinguishingMarks?: string }) => call(inst.POST('/gdi/id-applications/{id}/issue', { params: { path: { id: app.id } }, body })),
+    onSuccess: (r) => {
+      toast.success(t('idOffice.issuedToast', { nid: r.application.nid }));
+      void qc.invalidateQueries({ queryKey: ['live'] });
+      spotlightWhenReady('[data-testid="issued-card"]');
+    },
+    onError: (e) => toastError(e),
+  });
+  const take = async (set: (c: Capture) => void) => {
+    set('taking');
+    await pause(700);
+    set('done');
+  };
+  const h = Number(height);
+  const heightOk = height !== '' && Number.isInteger(h) && h >= HEIGHT.min && h <= HEIGHT.max;
+  const ready = photo === 'done' && prints === 'done' && heightOk;
+  const submit = (heightCm: number, m: string) => issue.mutateAsync({ heightCm, ...(m.trim() ? { distinguishingMarks: m.trim() } : {}) });
+
+  // Presenter: the audience watches the counter work, then the card appears.
+  useRemoteCommand<{ heightCm: number; distinguishingMarks: string }>('idOffice.issue', async (p) => {
+    spotlight('[data-capture="photo"]');
+    await take(setPhoto);
+    spotlight('[data-capture="fingerprints"]');
+    await take(setPrints);
+    setHeight(String(p.heightCm));
+    setMarks(p.distinguishingMarks);
+    spotlight('[data-field="heightCm"]');
+    await pause(500);
+    const r = await submit(p.heightCm, p.distinguishingMarks);
+    return { nid: r.application.nid };
+  });
+
+  return (
+    <div className="space-y-3 rounded-xl border border-amber-200 bg-amber-50/40 p-3" data-testid="id-counter">
+      <div className="font-semibold">{t('idOffice.counter')}</div>
+      <div className="grid grid-cols-2 gap-2">
+        <CaptureTile kind="photo" state={photo} onTake={() => void take(setPhoto)} />
+        <CaptureTile kind="fingerprints" state={prints} onTake={() => void take(setPrints)} />
+      </div>
+      <div className="grid gap-2 sm:grid-cols-[9rem_1fr]">
+        <Field label={t('idOffice.height')} name="heightCm" hint={`${HEIGHT.min}–${HEIGHT.max}`}>
+          <Input type="number" inputMode="numeric" min={HEIGHT.min} max={HEIGHT.max} value={height} onChange={(e) => setHeight(e.target.value)} />
+        </Field>
+        <Field label={t('idOffice.marks')} name="distinguishingMarks" hint={t('idOffice.marksHint')}>
+          <Input value={marks} maxLength={120} placeholder="ប្រជ្រុយ ០,២ស.ម ក្រោមត្រចៀកស្តាំ" onChange={(e) => setMarks(e.target.value)} />
+        </Field>
+      </div>
+      <Button className="w-full" icon={<IdCard className="size-4" />} disabled={!ready} loading={issue.isPending} onClick={() => void submit(h, marks).catch(() => undefined)}>
+        {t('idOffice.issue')}
+      </Button>
+      <p className="text-xs text-slate-500">{t('idOffice.issueHint')}</p>
+    </div>
+  );
+}
 
 function Application({ app }: { app: I['IdApplicationDto'] }) {
   const { t } = useTranslation();
   const label = useFieldLabel();
-  const { prefs } = usePrefs();
-  const p = app.prefilled;
-  const nat = (code: string | null | undefined) => (code === 'KHM' ? (prefs.lang === 'km' ? 'ខ្មែរ' : 'Cambodian') : (code ?? '—'));
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between">
@@ -29,46 +170,27 @@ function Application({ app }: { app: I['IdApplicationDto'] }) {
         </span>
         <StatusBadge status={app.status} />
       </div>
-      <div className="grid gap-2 sm:grid-cols-2">
-        <ReadOnlyValue label={t('fields.nameKh')} value={fullNameKh(p)} />
-        <ReadOnlyValue label={t('fields.nameEn')} value={fullNameEn(p)} />
-        <ReadOnlyValue label={t('fields.dob')} value={<KhDate date={p.dob} lunar={p.lunarDob} />} />
-        <ReadOnlyValue label={t('fields.gender')} value={p.gender ? t(`common.sex_${p.gender}`) : '—'} />
-        <ReadOnlyValue label={t('fields.placeOfBirth')} value={placeText(p.placeOfBirth) || '—'} />
-        <ReadOnlyValue label={t('fields.nationality')} value={nat(p.nationality)} />
-        {(['father', 'mother'] as const).map((role) => {
-          const x = p[role];
-          return (
-            <ReadOnlyValue
-              key={role}
-              label={t(`fields.${role}`)}
-              value={
-                x ? (
-                  <span>
-                    {fullNameKh(x)} ({fullNameEn(x)})
-                    <span className="block text-xs font-normal text-slate-500">
-                      {[x.idNumber, x.dob, nat(x.nationality)].filter(Boolean).join(' · ')}
-                    </span>
-                  </span>
-                ) : (
-                  '—'
-                )
-              }
-            />
-          );
-        })}
-        <div className="sm:col-span-2">
-          <ReadOnlyValue label={t('fields.residenceAtBirth')} value={placeText(p.residenceAtBirth) || '—'} />
-        </div>
-        {p.registerBookNo && (
-          <div className="sm:col-span-2">
-            <ReadOnlyValue
-              label={`${t('fields.registerBookNo')} / ${t('fields.certificateNo')}`}
-              value={`${p.registerBookNo} / ${p.certificateNo ?? '—'} · ${p.issuedAtPlace ?? ''}`}
-            />
+      {app.card && (
+        <div className="space-y-2" data-testid="issued-card">
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge tone="green">
+              <IdCard className="size-3.5" /> {t('idOffice.issued', { nid: app.card.nid })}
+            </Badge>
+            <SourceBadge source="MOI" what={t('idOffice.register')} service="MOI/CIVIL_REGISTRY/registerNationalId" at={app.issuedAt} />
           </div>
-        )}
-      </div>
+          <NationalIdCard card={app.card} />
+        </div>
+      )}
+      {app.card ? (
+        <details className="rounded-lg border border-slate-200 p-2">
+          <summary className="cursor-pointer text-sm font-semibold text-slate-600">{t('idOffice.applicationData')}</summary>
+          <div className="mt-2">
+            <Prefilled app={app} />
+          </div>
+        </details>
+      ) : (
+        <Prefilled app={app} />
+      )}
       {app.changeLog.length > 0 && (
         <div className="rounded-lg bg-accent-soft p-2 text-sm">
           <Badge tone="accent">
@@ -84,22 +206,7 @@ function Application({ app }: { app: I['IdApplicationDto'] }) {
           </ul>
         </div>
       )}
-      <div className="grid grid-cols-2 gap-2">
-        {[
-          [Camera, t('idOffice.photo')],
-          [Fingerprint, t('idOffice.fingerprints')],
-        ].map(([Icon, label]) => {
-          const I2 = Icon as typeof Camera;
-          return (
-            <div key={label as string} className="grid h-28 place-items-center rounded-xl border-2 border-dashed border-amber-300 bg-amber-50 text-amber-800">
-              <div className="text-center">
-                <I2 className="mx-auto size-8" />
-                <div className="text-sm font-semibold">{label as string}</div>
-              </div>
-            </div>
-          );
-        })}
-      </div>
+      {app.status === 'AWAITING_BIOMETRICS' && <Counter key={app.id} app={app} />}
     </div>
   );
 }
@@ -176,7 +283,10 @@ export default function IdOffice() {
                   <li key={x.id} className="flex items-center justify-between gap-2 py-2">
                     <div>
                       <div className="font-semibold">{fullNameKh(x.prefilled)}</div>
-                      <div className="text-xs text-slate-500">{fullNameEn(x.prefilled)}</div>
+                      <div className="text-xs text-slate-500">
+                        {fullNameEn(x.prefilled)}
+                        {x.nid && <span className="ml-1 font-mono">· {x.nid}</span>}
+                      </div>
                     </div>
                     <div className="flex items-center gap-1">
                       {x.changeLog.length > 0 && <Badge tone="accent">↻</Badge>}

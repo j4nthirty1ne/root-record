@@ -6,12 +6,15 @@ import {
   canonicalResponse,
   formatClientId,
   isValidKidc,
+  nationalIdExpiry,
+  nationalIdMrz,
   requireEnv,
   signEd25519,
+  todayIct,
   verifyEd25519,
 } from '@rr/shared';
 import request from 'supertest';
-import { CITIZENS, HOSPITALS, NID, scenarios } from '../../apps/institutions/prisma/fixtures';
+import { CITIZENS, FIRST_CARD_D, HOSPITALS, NID, VILLAGES, scenarios } from '../../apps/institutions/prisma/fixtures';
 import { waitFor } from '../../scripts/lib/http';
 import { GW, INST } from './env';
 
@@ -418,6 +421,97 @@ describe('CamDigiKey KYC (mirrors the published API)', () => {
     const res = await request(GW).post(KYC('info-v2.1')).set(MOEYS).send(card);
     expect(res.status).toBe(403);
     expect(res.body.error).toBe('ACCESS_DENIED');
+  });
+});
+
+describe('first national ID card', () => {
+  const GDI = as('GDI', 'ID_REGISTRY');
+  const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
+
+  it('GDI issues it: the register assigns the number and fills the card from the root record; CamDigiKey links the account and KYC knows it', async () => {
+    const fields = ['kidc', 'lastNameKh', 'firstNameKh', 'lastNameEn', 'firstNameEn', 'gender', 'dob', 'placeOfBirth', 'residenceAtBirth'];
+    const t = (await consent('GDI', 'NATIONAL_ID_APPLICATION', fields, S.D.kidc, { rootRecordId: S.D.kidc })).body.consentToken;
+    const app = (await request(INST).post('/gdi/id-applications').send({ rootRecordId: S.D.kidc, consentToken: t }).expect(201)).body.application;
+    expect(app.status).toBe('AWAITING_BIOMETRICS');
+    await request(INST).post(`/gdi/id-applications/${app.id}/issue`).send({ heightCm: 40 }).expect(400);
+
+    const issued = (await request(INST).post(`/gdi/id-applications/${app.id}/issue`).send(FIRST_CARD_D).expect(201)).body.application;
+    expect(issued.status).toBe('ISSUED');
+    const card = issued.card;
+    expect(card.nid).toMatch(/^\d{9}$/);
+    expect(issued.nid).toBe(card.nid);
+    const today = todayIct();
+    expect(card).toMatchObject({
+      lastNameKh: S.D.lastNameKh,
+      firstNameKh: S.D.firstNameKh,
+      lastNameEn: S.D.lastNameEn,
+      firstNameEn: S.D.firstNameEn,
+      gender: S.D.gender,
+      dob: S.D.dob,
+      heightCm: FIRST_CARD_D.heightCm,
+      distinguishingMarks: FIRST_CARD_D.distinguishingMarks,
+      issuedDate: today,
+      expiredDate: nationalIdExpiry(today),
+    });
+    expect(card.address.code).toBe(VILLAGES[S.D.communeCode]);
+    expect(card.mrz).toEqual(nationalIdMrz(card));
+    // One card per person.
+    const again = await request(INST).post(`/gdi/id-applications/${app.id}/issue`).send(FIRST_CARD_D);
+    expect(again.status).toBe(409);
+
+    // CamDigiKey (national_id.issued): the young person's account gets the number; still among young people.
+    const login = (await request(INST).post('/camdigikey/login').send({ rootRecordId: S.D.kidc }).expect(200)).body;
+    const me = await waitFor(async () => {
+      const r = await request(INST).get('/camdigikey/me').set(bearer(login.sessionToken));
+      return r.body.nid ? r.body : null;
+    });
+    expect(me).toMatchObject({ nid: card.nid, kind: 'YOUNG_PERSON' });
+    const mine = await request(INST).get('/camdigikey/me/id-card').set(bearer(login.sessionToken)).expect(200);
+    expect(mine.body.card).toEqual(card);
+    // The KYC check knows the new card.
+    const kyc = await request(GW)
+      .post(route(CAMDIGIKEY_KYC.member, CAMDIGIKEY_KYC.subsystem, 'info-v2.1'))
+      .set(GDI)
+      .send({
+        idNumber: card.nid,
+        firstNameKh: card.firstNameKh,
+        lastNameKh: card.lastNameKh,
+        firstNameEn: card.firstNameEn,
+        lastNameEn: card.lastNameEn,
+        gender: card.gender,
+        dob: card.dob,
+        issuedDate: card.issuedDate,
+        expiredDate: card.expiredDate,
+      })
+      .expect(200);
+    expect(kyc.body.data).toEqual({ idNumber: card.nid, score: 100, incorrectFields: [] });
+    // And he is in the register the hospital checks (he can be named as a parent one day).
+    const found = await request(INST).get(`/moh/parents/${card.nid}`).expect(200);
+    expect(found.body.firstNameEn).toBe(S.D.firstNameEn);
+  });
+
+  it('a card in the register carries height, marks, validity and machine-readable lines (CamDigiKey shows it to its holder)', async () => {
+    const c = CITIZENS.find((x) => x.nid === NID.C_MOTHER)!;
+    const login = (await request(INST).post('/camdigikey/login').send({ nid: c.nid }).expect(200)).body;
+    const { card } = (await request(INST).get('/camdigikey/me/id-card').set(bearer(login.sessionToken)).expect(200)).body;
+    expect(card).toMatchObject({ nid: c.nid, heightCm: c.heightCm, distinguishingMarks: c.distinguishingMarks, issuedDate: c.issuedDate, expiredDate: c.expiredDate });
+    expect(card.mrz.map((l: string) => l.length)).toEqual([30, 30, 30]);
+    expect(card.mrz[0]).toMatch(new RegExp(`^IDKHM${c.nid}\\d<{15}$`));
+  });
+
+  it('only GDI may register a card, and only for a 15+ subject; only CamDigiKey may read one', async () => {
+    const register = (kidc: string) => route('MOI', 'CIVIL_REGISTRY', 'registerNationalId', kidc);
+    const school = await request(GW).post(register(S.E.kidc)).set(MOEYS).send({ heightCm: 160 });
+    expect(school.status).toBe(403);
+    expect(school.body.error).toBe('ACCESS_DENIED');
+    const child = await request(GW).post(register(S.C.kidc)).set(GDI).send({ heightCm: 120 });
+    expect(child.status).toBe(422);
+    expect(child.body.error).toBe('SUBJECT_TOO_YOUNG');
+    const read = await request(GW).get(route('MOI', 'CIVIL_REGISTRY', 'getIdCard', NID.C_MOTHER)).set(GDI);
+    expect(read.status).toBe(403);
+    const direct = await request(INST).post(`/moi/records/${S.E.kidc}/national-id`).send({ heightCm: 160 });
+    expect(direct.status).toBe(403);
+    expect(direct.body.error).toBe('GATEWAY_SIGNATURE_REQUIRED');
   });
 });
 

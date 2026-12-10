@@ -47,18 +47,19 @@ L = left pane, R = right pane. They switch automatically when you press →.
 | 1:46 | **D1** Fast-forward to 15 | ID office \| Father’s phone | “Fifteen years later.” | Full-screen “១៥ ឆ្នាំក្រោយមក…” |
 | 1:52 | **D2** ID office requests consent | ID office \| Father’s phone | “At 15 the young person decides. Even the father can’t approve.” | Father’s phone: 🔒 *Only PICH MAKARA can approve now (age 15)* |
 | 2:04 | **D4** Teen approves | ID office \| Teen’s phone | “Makara approves on his own phone.” | ID application pre-filled; **Awaiting photo & fingerprints** |
-| 2:16 | **E1** Setup: school + ID office | School (high school) \| ID office | “Chanmony’s Latin name was misspelt at birth. Her school and the ID office both have it.” | Both show `TEP CHANMONEY` |
-| 2:26 | **E2** Clerk corrects the spelling | Commune (corrections) \| School | “The commune fixes it once…” | Before/after diff; then the school shows the badge **Updated from root record** with `CHANMONEY → CHANMONY` |
-| 2:40 | **F1** A completely different name | Commune \| Exchange | “…but a new name is not a correction. That needs a court.” | Large red **Court order required** panel; red dot on the exchange |
-| 2:50 | — | (point at /exchange or the R pane) | “Every access is signed, minimised and audited. Families can see who used their data.” | Counters: requests, refused (no consent / under age / court order), corrections pushed |
-| 3:00 | end | | | |
+| 2:14 | **D5** Photo, fingerprints → ID card | ID office \| Teen’s phone | “At the counter: photo, fingerprints, height. The national ID register gives Makara his number, and the card is on his phone.” | Capture tiles tick, height is entered, *Issue ID card*: the card preview appears with a **new 9-digit ID number**, Khmer and Latin names and the machine-readable lines; the same card opens on his phone under **ID card** |
+| 2:26 | **E1** Setup: school + ID office | School (high school) \| ID office | “Chanmony’s Latin name was misspelt at birth. Her school and the ID office both have it.” | Both show `TEP CHANMONEY` |
+| 2:34 | **E2** Clerk corrects the spelling | Commune (corrections) \| School | “The commune fixes it once…” | Before/after diff; then the school shows the badge **Updated from root record** with `CHANMONEY → CHANMONY` |
+| 2:46 | **F1** A completely different name | Commune \| Exchange | “…but a new name is not a correction. That needs a court.” | Large red **Court order required** panel; red dot on the exchange |
+| 2:54 | — | (point at /exchange or the R pane) | “Every access is signed, minimised and audited. Families can see who used their data.” | Counters: requests, refused (no consent / under age / court order), corrections pushed |
+| 3:02 | end | | | |
 
 **If you have more time or get Q&A**, untick *Short (3 min)* and run the greyed steps:
 - **B3–B4:** fix and confirm.
 - **C3:** a stranger tries to approve.
 - **C5:** enrol in grade 1.
 - **D3:** the father tries to approve.
-- **D5:** a 6-year-old at the ID office gets nothing released.
+- **D6:** a 6-year-old at the ID office gets nothing released.
 - **E3:** the ID office is updated too.
 
 Good things to show live:
@@ -80,7 +81,7 @@ Good things to show live:
 | **Camera doesn’t work** | — | All QR inputs **default to paste**: the 📷 button is optional. Paste a KIDC (cheat sheet below) into School / ID office, or the verify code into /verify. The code is in the `/verify?code=…` link under the certificate. |
 | **Backend crashed** | toasts “Cannot reach the server” | In the terminal: `Ctrl+C`, then `pnpm start:all` (≈ 5 s). Data is kept in Postgres. Reset (⚙, hold 2 s) if the story is out of order. |
 | **Database down** | errors everywhere | `pnpm db:up`, wait 5 s, then reset (⚙, hold 2 s). |
-| **Everything fails** | — | Show the recorded run instead: the screenshots in `docs/rehearsal/` (in step order) and the CLI demo output `docs/demo-output.txt` (73 checks). Or run `pnpm demo` in a terminal: it tells the whole story in text. |
+| **Everything fails** | — | Show the recorded run instead: the screenshots in `docs/rehearsal/` (in step order) and the CLI demo output `docs/demo-output.txt` (80 checks). Or run `pnpm demo` in a terminal: it tells the whole story in text. |
 
 ---
 

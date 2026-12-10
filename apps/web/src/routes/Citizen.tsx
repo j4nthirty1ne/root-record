@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Baby, Building2, CheckCircle2, Clock, History, Inbox, Lock, LogOut, ShieldAlert, Users, XCircle } from 'lucide-react';
+import { Baby, Building2, CheckCircle2, Clock, History, IdCard, Inbox, Lock, LogOut, ShieldAlert, Users, XCircle } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -11,10 +11,11 @@ import { fullNameEn, fullNameKh, useFieldLabel } from '../lib/fields';
 import { kidcQrPayload } from '../lib/format';
 import { usePrefs } from '../lib/prefs';
 import { useDemoUsers } from '../lib/queries';
-import { useLiveInterval } from '../realtime/ExchangeProvider';
+import { useExchange, useLiveInterval } from '../realtime/ExchangeProvider';
+import { NationalIdCard } from '../ui/IdCard';
 import { Shell } from '../ui/Shell';
 import { KhDate, Kidc, PhoneFrame } from '../ui/widgets';
-import { Badge, Button, Chip, Empty, Notice, Spinner, cx } from '../ui/ui';
+import { Badge, Button, Chip, Empty, Notice, SourceBadge, Spinner, cx } from '../ui/ui';
 
 const auth = (token: string) => ({ authorization: `Bearer ${token}` });
 const H = (token: string) => ({ header: auth(token) });
@@ -284,10 +285,37 @@ function FamilyTab({ userId, token }: { userId: string; token: string }) {
   );
 }
 
+/**
+ * The digital ID card, read from the national ID register (getIdCard via CamDX). Not a 'live' query: reading it is
+ * itself a CamDX message, so it refreshes only when a card is issued (national_id.issued reaches CamDigiKey).
+ */
+function IdCardTab({ userId, token }: { userId: string; token: string }) {
+  const { t } = useTranslation();
+  const { subscribe } = useExchange();
+  const q = useQuery({ queryKey: ['cdk-id-card', userId], queryFn: () => call(inst.GET('/camdigikey/me/id-card', { params: H(token) })) });
+  const { refetch } = q;
+  useEffect(() => subscribe((row) => row.service.includes('national_id.issued (delivery)') && void refetch()), [subscribe, refetch]);
+  if (q.isLoading) return <Spinner />;
+  if (q.isError) return <Notice tone="error" title={explain(q.error)} />;
+  const card = q.data?.card;
+  if (!card) return <Empty>{t('citizen.noIdCard')}</Empty>;
+  return (
+    <div className="space-y-2" data-testid="cdk-id-card">
+      <SourceBadge source="MOI" what={t('idOffice.register')} service="MOI/CIVIL_REGISTRY/getIdCard" />
+      <NationalIdCard card={card} />
+      <p className="text-xs text-slate-500">{t('citizen.idCardHint')}</p>
+    </div>
+  );
+}
+
 const actionOf = (service: string): string => {
-  if (service.includes('(delivery)')) return 'action_delivery';
+  if (service.includes('(delivery)')) {
+    if (service.includes('consent.decided')) return 'action_deliveryConsent';
+    if (service.includes('national_id.issued')) return 'action_deliveryNationalId';
+    return service.includes('record.corrected') ? 'action_delivery' : 'action_deliveryOther';
+  }
   if (service.includes('(publish)')) return 'action_publish';
-  for (const k of ['getRecord', 'getGuardians', 'createConsentRequest', 'getConsentToken']) if (service.endsWith(k)) return `action_${k}`;
+  for (const k of ['getRecord', 'getGuardians', 'createConsentRequest', 'getConsentToken', 'registerNationalId']) if (service.endsWith(k)) return `action_${k}`;
   return 'action_other';
 };
 const memberOf = (client: string) => (client.includes('/') ? client.split('/')[2]! : client);
@@ -364,7 +392,7 @@ export default function Citizen() {
   const { t } = useTranslation();
   const [params, setParams] = useSearchParams();
   const userId = params.get('as');
-  const tab = (params.get('tab') ?? 'inbox') as 'inbox' | 'family' | 'data';
+  const tab = (params.get('tab') ?? 'inbox') as 'inbox' | 'family' | 'card' | 'data';
   const users = useDemoUsers();
   const session = useSession(userId);
   const qc = useQueryClient();
@@ -399,6 +427,7 @@ export default function Citizen() {
   const tabs = [
     { key: 'inbox', icon: Inbox, label: t('citizen.inbox'), badge },
     { key: 'family', icon: Users, label: t('citizen.family') },
+    { key: 'card', icon: IdCard, label: t('citizen.idCard') },
     { key: 'data', icon: History, label: t('citizen.dataUse') },
   ] as const;
 
@@ -429,12 +458,14 @@ export default function Citizen() {
               <InboxTab userId={userId} token={session.data} />
             ) : tab === 'family' ? (
               <FamilyTab userId={userId} token={session.data} />
+            ) : tab === 'card' ? (
+              <IdCardTab userId={userId} token={session.data} />
             ) : (
               <DataUseTab userId={userId} token={session.data} />
             )}
           </div>
           {userId && (
-            <nav className="sticky bottom-0 grid grid-cols-3 border-t border-slate-200 bg-white">
+            <nav className="sticky bottom-0 grid grid-cols-4 border-t border-slate-200 bg-white">
               {tabs.map(({ key, icon: Icon, label, ...rest }) => (
                 <button key={key} onClick={() => setQ({ tab: key })} className={cx('relative flex flex-col items-center gap-0.5 py-2 text-xs font-semibold', tab === key ? 'text-accent' : 'text-slate-500')}>
                   <Icon className="size-5" />

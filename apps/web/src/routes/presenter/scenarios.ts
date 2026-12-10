@@ -49,6 +49,9 @@ export interface Scenario {
 
 const U = { motherA: 'U-100000001', motherB: 'U-100000003', motherC: 'U-100000004', stranger: 'U-100000010', fatherD: 'U-100000007' };
 
+/** What the ID office records at the counter for PICH MAKARA (same as FIRST_CARD_D in the seed fixtures). */
+const FIRST_CARD_D = { heightCm: 168, distinguishingMarks: 'ប្រជ្រុយ ០,២ស.ម ក្រោមត្រចៀកស្តាំ' };
+
 // ── helpers ────────────────────────────────────────────────────────────────
 const sessions = new Map<string, string>();
 async function login(userId: string): Promise<string> {
@@ -395,6 +398,28 @@ export const SCENARIOS: Scenario[] = [
       },
       {
         id: 'D5',
+        label: { en: 'Photo, fingerprints → ID card', km: 'រូបថត ស្នាមម្រាមដៃ → អត្តសញ្ញាណប័ណ្ណ' },
+        say: {
+          en: 'At the counter: photo, fingerprints, height. The national ID register gives Makara his number — and the card is on his phone.',
+          km: 'នៅបញ្ជរ៖ រូបថត ស្នាមម្រាមដៃ កំពស់។ បញ្ជីអត្តសញ្ញាណប័ណ្ណផ្តល់លេខឱ្យមករា — ហើយប័ណ្ណនៅលើទូរស័ព្ទរបស់គាត់។',
+        },
+        panes: (ctx) => ['/id-office', `${cit(ctx.ids?.teenD ?? '')}&tab=card`],
+        run: async (ctx) => {
+          if (!ctx.arD) throw new ApiError(0, 'ORDER', 'Run D2 first');
+          const counter = FIRST_CARD_D;
+          const r = await sendRemote('idOffice.issue', counter, 'L');
+          if (r.handled) {
+            if (!r.ok) throw new ApiError(0, 'REMOTE', r.error ?? 'failed');
+            return { message: `ID card ${(r.data as { nid: string }).nid}` };
+          }
+          const ar = await call(inst.GET('/gdi/access-requests/{id}', { params: { path: { id: ctx.arD } } }));
+          if (!ar.applicationId) throw new ApiError(0, 'ORDER', 'Run D4 first');
+          const issued = await call(inst.POST('/gdi/id-applications/{id}/issue', { params: { path: { id: ar.applicationId } }, body: counter }));
+          return { message: `ID card ${issued.application.nid}` };
+        },
+      },
+      {
+        id: 'D6',
         optional: true,
         label: { en: 'Under 15? Nothing is released', km: 'ក្រោម ១៥? គ្មានទិន្នន័យបញ្ចេញ' },
         say: { en: 'The ID office tries a 6-year-old. Even with the mother’s consent, CamDX releases nothing.', km: 'ការិយាល័យព្យាយាមកុមារអាយុ ៦ ឆ្នាំ។ ទោះម្តាយយល់ព្រម CamDX មិនបញ្ចេញអ្វីទេ។' },

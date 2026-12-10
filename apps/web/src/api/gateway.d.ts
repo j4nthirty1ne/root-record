@@ -359,7 +359,7 @@ export interface components {
         };
         PublishEventDto: {
             /** @enum {string} */
-            eventType: "record.created" | "record.corrected" | "consent.decided" | "registration.awaiting_parent" | "correction.rejected";
+            eventType: "record.created" | "record.corrected" | "consent.decided" | "registration.awaiting_parent" | "correction.rejected" | "national_id.issued";
             /**
              * @description KIDC (prototype, NSPI 2017–2026): 10 digits, reserved digit 1 or 9, 8 random digits, Mod 11 check digit
              * @example 1760895687

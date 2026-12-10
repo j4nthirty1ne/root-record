@@ -3,7 +3,22 @@
  * Idempotent: wipes and recreates registry tables (audit/outbox are left alone unless --wipe-runtime).
  */
 import { PrismaPg } from '@prisma/adapter-pg';
-import { CAMDIGIKEY_KYC, EventType, KYC_ENDPOINTS, MEMBER_NAMES, MEMBER_SUBSYSTEM, MemberCode, PARENT_NAME_PATHS, RecordField as F, ServiceCode, optionalEnv, randomToken, requireEnv, sha256Hex } from '@rr/shared';
+import {
+  CAMDIGIKEY_KYC,
+  EventType,
+  KYC_ENDPOINTS,
+  MEMBER_NAMES,
+  MEMBER_SUBSYSTEM,
+  MemberCode,
+  NATIONAL_ID_CARD_FIELDS,
+  PARENT_NAME_PATHS,
+  RecordField as F,
+  ServiceCode,
+  optionalEnv,
+  randomToken,
+  requireEnv,
+  sha256Hex,
+} from '@rr/shared';
 import { PrismaClient } from '../src/generated/prisma/client';
 
 const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: requireEnv('DATABASE_URL') }) });
@@ -125,6 +140,16 @@ async function main(): Promise<void> {
   const lookupParent = await svc(moi, ServiceCode.lookupParent, 'GET', '/moi/citizens/{path}/summary', 'Hospital looks up a parent by NID (names + registered residence, to address the birth notice)', { filter: true });
   const getChildren = await svc(moi, ServiceCode.getChildren, 'GET', '/moi/parents/{path}/children', "A parent's own children (CamDigiKey 'My family')");
   const confirmRegistration = await svc(moi, ServiceCode.confirmRegistration, 'POST', '/moi/registrations/{path}/parent-confirm', 'Parent confirms a draft registration in CamDigiKey');
+  // No consent token: the applicant is at the counter (photo and fingerprints just taken) for this very card.
+  const registerNationalId = await svc(
+    moi,
+    ServiceCode.registerNationalId,
+    'POST',
+    '/moi/records/{path}/national-id',
+    'ID office enters a first national ID card in the register (15+); the register assigns the number and fills the card from the root record',
+    { filter: true, subject: true },
+  );
+  const getIdCard = await svc(moi, ServiceCode.getIdCard, 'GET', '/moi/citizens/{path}/id-card', "The holder's own national ID card, for the digital card in CamDigiKey", { filter: true });
   const createConsentRequest = await svc(cdk, ServiceCode.createConsentRequest, 'POST', '/camdigikey/consent-requests', `${EXT}An institution asks for consent (requester = calling member)`);
   const getConsentToken = await svc(cdk, ServiceCode.getConsentToken, 'GET', '/camdigikey/consent-requests/{path}/token', `${EXT}The requester collects its approved consent token (once)`);
   const kyc = await Promise.all(
@@ -140,6 +165,8 @@ async function main(): Promise<void> {
     { member: MemberCode.CAMDIGIKEY, serviceId: getGuardians.id, fields: [F.kidc, ...NAMES, F.dob, 'guardians'] as string[] },
     { member: MemberCode.CAMDIGIKEY, serviceId: getChildren.id, fields: [] as string[] },
     { member: MemberCode.CAMDIGIKEY, serviceId: confirmRegistration.id, fields: [] as string[] },
+    { member: MemberCode.GDI, serviceId: registerNationalId.id, fields: [...NATIONAL_ID_CARD_FIELDS] as string[] },
+    { member: MemberCode.CAMDIGIKEY, serviceId: getIdCard.id, fields: [...NATIONAL_ID_CARD_FIELDS] as string[] },
     ...requesters.map((member) => ({ member, serviceId: createConsentRequest.id, fields: [] as string[] })),
     ...requesters.map((member) => ({ member, serviceId: getConsentToken.id, fields: [] as string[] })),
     ...(Object.entries(RECORD_ACL) as [MemberCode, string[]][]).map(([member, fields]) => ({ member, serviceId: getRecord.id, fields })),
@@ -163,6 +190,7 @@ async function main(): Promise<void> {
     [EventType.RecordCorrected, MemberCode.GDI, '/gdi/events'],
     [EventType.RecordCorrected, MemberCode.PASSPORT, '/passport/events'],
     [EventType.RegistrationAwaitingParent, MemberCode.CAMDIGIKEY, '/camdigikey/events'],
+    [EventType.NationalIdIssued, MemberCode.CAMDIGIKEY, '/camdigikey/events'],
     [EventType.ConsentDecided, MemberCode.MOEYS, '/moeys/events'],
     [EventType.ConsentDecided, MemberCode.GDI, '/gdi/events'],
     [EventType.ConsentDecided, MemberCode.PASSPORT, '/passport/events'],
@@ -171,7 +199,8 @@ async function main(): Promise<void> {
     await prisma.subscription.create({ data: { eventType, memberCode, endpoint: `${INST}${path}` } });
   }
 
-  console.log(`gateway seeded: ${Object.keys(MEMBERS).length + 1} members (incl. CamDigiKey KYC), ${8 + kyc.length} services, ${acl.length} ACL rules, ${subs.length} subscriptions`);
+  const services = await prisma.service.count();
+  console.log(`gateway seeded: ${Object.keys(MEMBERS).length + 1} members (incl. CamDigiKey KYC), ${services} services, ${acl.length} ACL rules, ${subs.length} subscriptions`);
 }
 
 main()

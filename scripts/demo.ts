@@ -3,7 +3,8 @@
  *   pnpm db:reset && pnpm start   (other terminal)   pnpm demo
  *
  * birth → validation → parent confirm → certificate + QR verify → school enrolment with parent consent →
- * ID application at 15 with teen consent → correction propagates → CamDigiKey KYC (mirrored API) →
+ * ID application at 15 with teen consent → first ID card issued (register assigns the number) →
+ * correction propagates → CamDigiKey KYC (mirrored API) →
  * audit log + minimisation report (down to parent fields).
  * Every expectation is checked; the script exits 1 if any check fails.
  */
@@ -22,7 +23,7 @@ import {
   pathCovers,
   requireEnv,
 } from '@rr/shared';
-import { CITIZENS, HOSPITALS, NID, scenarios } from '../apps/institutions/prisma/fixtures';
+import { CITIZENS, FIRST_CARD_D, HOSPITALS, NID, scenarios } from '../apps/institutions/prisma/fixtures';
 import { HttpResult, http, waitFor } from './lib/http';
 
 loadRootEnv();
@@ -337,6 +338,36 @@ async function main(): Promise<void> {
   info('pre-filled', gD.body.application.prefilled);
   check('status AWAITING_BIOMETRICS', gD.body.application.status === 'AWAITING_BIOMETRICS');
   check('GDI received the parents in full (ID numbers included)', !!gD.body.application.prefilled.mother?.idNumber && !!gD.body.application.prefilled.father?.idNumber, gD.body.application.prefilled);
+
+  step('Photo and fingerprints taken → GDI issues the card; the national ID register (MOI) assigns the number via CamDX');
+  const iD = await http<Any>('POST', `${INST}/gdi/id-applications/${gD.body.application.id}/issue`, FIRST_CARD_D);
+  expectStatus(iD, 201, 'POST /gdi/id-applications/:id/issue');
+  const cardD = iD.body.application?.card as Any;
+  info('card', cardD && { nid: cardD.nid, name: `${nameKh(cardD)} / ${nameEn(cardD)}`, heightCm: cardD.heightCm, valid: `${cardD.issuedDate} → ${cardD.expiredDate}` });
+  if (cardD) for (const line of cardD.mrz as string[]) info('MRZ', line);
+  check('status ISSUED with a 9-digit national ID number', iD.body.application?.status === 'ISSUED' && /^\d{9}$/.test(cardD?.nid ?? ''), iD.body);
+  check('card filled from the root record (names, sex, date of birth)', !!cardD && nameEn(cardD) === nameEn(S.D) && cardD.gender === S.D.gender && cardD.dob === S.D.dob, cardD);
+  const twice = await http<Any>('POST', `${INST}/gdi/id-applications/${gD.body.application.id}/issue`, FIRST_CARD_D);
+  check('a second issue is refused (409 — one card per person)', twice.status === 409, twice.body);
+
+  step('CamDigiKey: national_id.issued links the teen’s account; the digital card and the KYC check know the new number');
+  const sessD = await login({ rootRecordId: S.D.kidc });
+  const meD = await waitFor(async () => {
+    const r = await http<Any>('GET', `${INST}/camdigikey/me`, undefined, { authorization: `Bearer ${sessD}` });
+    return r.body.nid ? r.body : null;
+  });
+  check('teen’s CamDigiKey account now carries the number', meD?.nid === cardD?.nid, meD);
+  const myCard = await http<Any>('GET', `${INST}/camdigikey/me/id-card`, undefined, { authorization: `Bearer ${sessD}` });
+  check('digital ID card read from the register via CamDX (getIdCard)', myCard.status === 200 && myCard.body.card?.nid === cardD?.nid, myCard.body);
+  if (cardD) {
+    const kycD = await http<Any>(
+      'POST',
+      `${GW}/r1/CAMBODIA/GOV/${CAMDIGIKEY_KYC.member}/${CAMDIGIKEY_KYC.subsystem}/info-v2.1`,
+      { idNumber: cardD.nid, ...Object.fromEntries(['firstNameKh', 'lastNameKh', 'firstNameEn', 'lastNameEn', 'gender', 'dob', 'issuedDate', 'expiredDate'].map((k) => [k, cardD[k]])) },
+      asMember('GDI'),
+    );
+    check('KYC info-v2.1 on the new card → score 100', kycD.body?.data?.score === 100, kycD.body);
+  }
 
   step('Passport office tries the same teen (requires 18+) — teen consents, gateway refuses');
   const crP = await requestConsent('PASSPORT', 'PASSPORT_APPLICATION', ['lastNameKh', 'firstNameKh', 'lastNameEn', 'firstNameEn', 'dob', 'gender'], S.D.kidc);

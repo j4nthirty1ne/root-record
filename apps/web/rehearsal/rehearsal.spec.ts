@@ -40,7 +40,12 @@ const PLAN: Plan[] = [
   { scenario: 'D', step: 'D2', expect: [{ pane: 'R', text: /Only .*PICH MAKARA.* can approve now/ }] },
   { scenario: 'D', step: 'D3', expect: [] },
   { scenario: 'D', step: 'D4', expect: [{ pane: 'L', text: 'Awaiting photo & fingerprints' }, { pane: 'L', text: 'PICH MAKARA' }] },
-  { scenario: 'D', step: 'D5', expect: [{ pane: 'L', text: 'under 15' }, { exchange: /SUBJECT_TOO_YOUNG/ }] },
+  {
+    scenario: 'D',
+    step: 'D5',
+    expect: [{ pane: 'L', text: /Issued: \d{9}/ }, { pane: 'R', text: 'PICH<<MAKARA' }, { exchange: /registerNationalId/ }, { exchange: /national_id\.issued · delivery/ }],
+  },
+  { scenario: 'D', step: 'D6', expect: [{ pane: 'L', text: 'under 15' }, { exchange: /SUBJECT_TOO_YOUNG/ }] },
   { scenario: 'E', step: 'E1', expect: [{ pane: 'L', text: 'TEP CHANMONEY' }, { pane: 'R', text: 'TEP CHANMONEY' }] },
   { scenario: 'E', step: 'E2', expect: [{ pane: 'R', text: 'Updated from root record' }, { pane: 'R', text: 'TEP CHANMONY' }, { exchange: /record\.corrected · delivery/ }] },
   { scenario: 'E', step: 'E3', expect: [{ pane: 'L', text: 'TEP CHANMONY' }] },
@@ -118,7 +123,7 @@ test('rehearse the full demo through /presenter', async ({ page, context, reques
     if (stepMs > 6000) findings.push(`SLOW ${p.step}: step took ${stepMs}ms`);
     note(`${p.step} [${status}] ${stepMs}ms · exchange +${newRows} rows · "${message.trim()}"\n    ${checks.join('\n    ')}`);
     await page.screenshot({ path: path.join(OUT, `${p.step}-presenter.png`) });
-    if (['A1', 'C1', 'D5', 'E2', 'F1'].includes(p.step)) await exchange.screenshot({ path: path.join(OUT, `${p.step}-exchange.png`) });
+    if (['A1', 'C1', 'D5', 'D6', 'E2', 'F1'].includes(p.step)) await exchange.screenshot({ path: path.join(OUT, `${p.step}-exchange.png`) });
   }
 
   // Exchange drill-down: signed headers + stripped fields on a minimised read.
@@ -236,7 +241,7 @@ test('3-minute path: clicker only (ArrowRight), short mode, from reset to court 
   });
   await page.goto('/presenter');
   await page.waitForTimeout(1000); // a human never presses within the first second
-  const core = ['A1', 'A2', 'A3', 'A4', 'B1', 'B2', 'C1', 'C2', 'C4', 'D1', 'D2', 'D4', 'E1', 'E2', 'F1'];
+  const core = ['A1', 'A2', 'A3', 'A4', 'B1', 'B2', 'C1', 'C2', 'C4', 'D1', 'D2', 'D4', 'D5', 'E1', 'E2', 'F1'];
   const t0 = Date.now();
   for (const id of core) {
     await expect(page.getByTestId('next')).toBeEnabled({ timeout: 60_000 });

@@ -108,6 +108,10 @@ async function main(): Promise<void> {
       pobCountry: c.placeOfBirth.country,
       communeCode: c.communeCode,
       residenceVillageCode: c.residenceVillageCode,
+      heightCm: c.heightCm,
+      distinguishingMarks: c.distinguishingMarks,
+      issuedDate: parseDateOnly(c.issuedDate),
+      expiredDate: parseDateOnly(c.expiredDate),
     })),
   });
 

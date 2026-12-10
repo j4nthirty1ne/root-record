@@ -29,9 +29,12 @@ model AdminArea {
   @@schema("moi")
 }
 
-/// Mock of the national ID register (adults), used to pre-fill and check parents.
+/// Mock of the national ID register: everyone holding a card (អត្តសញ្ញាណប័ណ្ណ). Used to pre-fill and check
+/// parents; first cards issued by GDI are added here, and the register assigns their number.
 model NationalIdCitizen {
   nid              String   @id
+  /// KIDC of a holder whose first card was issued from their root record (null for older cards).
+  rootRecordId     String?  @unique @map("root_record_id")
   lastNameKh       String   @map("last_name_kh")
   firstNameKh      String   @map("first_name_kh")
   lastNameEn       String   @map("last_name_en")
@@ -46,9 +49,14 @@ model NationalIdCitizen {
   pobDistrict      String   @map("pob_district")
   pobProvince      String   @map("pob_province")
   pobCountry       String   @map("pob_country")
-  /// Residence (registration commune for their children's births).
+  /// Residence (registration commune for their children's births); printed as the card's address.
   communeCode          String @map("commune_code")
   residenceVillageCode String @map("residence_village_code")
+  /// Printed on the card: height (cm), visible marks (ភិនភាគ) and validity.
+  heightCm            Int?     @map("height_cm")
+  distinguishingMarks String?  @map("distinguishing_marks")
+  issuedDate          DateTime @map("issued_date") @db.Date
+  expiredDate         DateTime @map("expired_date") @db.Date
 
   @@map("national_id_citizen")
   @@schema("moi")

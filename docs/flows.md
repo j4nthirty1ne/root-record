@@ -143,6 +143,29 @@ What each institution can receive:
 | ID office (15+) | The whole record, both parents in full |
 | Passport (18+) | Names, date of birth, gender, place of birth, nationality, the parents' names and nationality |
 
+### First national ID card
+
+After the teen approves, the ID office takes the photo and fingerprints, measures the height and notes any identifying
+marks. The national ID register (MoI) gives the new card number; nobody types the names or the date of birth again.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant D as ID office (GDI)
+  participant G as CamDX gateway
+  participant M as National ID register (MoI)
+  participant C as CamDigiKey
+
+  D->>G: registerNationalId/KIDC<br/>height, identifying marks
+  G->>M: signed request
+  M->>M: Check age 15+ and no card yet<br/>New 9-digit ID number<br/>Card filled from the birth record
+  M-->>D: card + machine-readable zone
+  M->>G: event national_id.issued
+  G->>C: deliver
+  C->>C: Link the number to the teen's account
+  Note over C: The teen sees the digital ID card;<br/>KYC checks now know the new card
+```
+
 ## 4. Corrections
 
 The commune corrects a record once. The change is pushed only to institutions that already hold the record, and only

@@ -35,6 +35,10 @@ export const ServiceCode = {
   confirmRegistration: 'confirmRegistration',
   createConsentRequest: 'createConsentRequest',
   getConsentToken: 'getConsentToken',
+  /** GDI → MOI: enter a newly issued card in the national ID register (the register assigns the number). */
+  registerNationalId: 'registerNationalId',
+  /** CamDigiKey → MOI: the signed-in holder's own card, for the digital ID card in the app. */
+  getIdCard: 'getIdCard',
 } as const;
 
 /**

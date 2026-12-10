@@ -4,7 +4,7 @@
  * Places are village codes from the admin-area list (prisma/admin-areas.ts); people, registrar names and
  * ID-card dates are fictional.
  */
-import { addYears, todayIct, type AdminCodes, type Place } from '@rr/shared';
+import { addYears, nationalIdExpiry, todayIct, type AdminCodes, type Place } from '@rr/shared';
 
 export interface CitizenFixture {
   nid: string;
@@ -22,6 +22,9 @@ export interface CitizenFixture {
   /** National ID card dates (CamDigiKey KYC checks them). */
   issuedDate: string;
   expiredDate: string;
+  /** Also printed on the card: height (cm) and visible marks (ភិនភាគ), if any. */
+  heightCm: number;
+  distinguishingMarks: string | null;
 }
 
 /**
@@ -86,6 +89,8 @@ const citizen = (
   placeOfBirth: Place,
   communeCode: string,
   issuedDate: string,
+  heightCm: number,
+  distinguishingMarks: string | null = null,
 ): CitizenFixture => ({
   nid,
   lastNameKh,
@@ -99,22 +104,27 @@ const citizen = (
   communeCode,
   residenceVillageCode: VILLAGES[communeCode] ?? '',
   issuedDate,
-  expiredDate: addYears(issuedDate, 10),
+  expiredDate: nationalIdExpiry(issuedDate),
+  heightCm,
+  distinguishingMarks,
 });
 
 export const CITIZENS: CitizenFixture[] = [
-  citizen('100000001', ['សុខ', 'ចន្ទនារី'], ['SOK', 'CHANNARY'], 'F', '1995-03-12', PLACES.kandal, '120101', '2022-04-18'),
-  citizen('100000002', ['កែវ', 'រិទ្ធី'], ['KEO', 'RITHY'], 'M', '1993-07-08', PLACES.takeo, '120101', '2021-09-02'),
-  citizen('100000003', ['ចាន់', 'ស្រីមុំ'], ['CHAN', 'SREYMOM'], 'F', '1998-01-20', PLACES.preyVeng, '120202', '2023-01-11'),
-  citizen('100000004', ['លឹម', 'សុផល'], ['LIM', 'SOPHAL'], 'F', '1990-05-05', PLACES.phnomPenh, '120101', '2020-06-30'),
-  citizen('100000005', ['ហេង', 'វុទ្ធី'], ['HENG', 'VUTHY'], 'M', '1988-09-14', PLACES.kampongCham, '120101', '2020-06-30'),
+  citizen('100000001', ['សុខ', 'ចន្ទនារី'], ['SOK', 'CHANNARY'], 'F', '1995-03-12', PLACES.kandal, '120101', '2022-04-18', 158, 'ប្រជ្រុយ ០,៣ស.ម លើចិញ្ចើមស្តាំ'),
+  citizen('100000002', ['កែវ', 'រិទ្ធី'], ['KEO', 'RITHY'], 'M', '1993-07-08', PLACES.takeo, '120101', '2021-09-02', 171, 'ស្លាកស្នាម ១ស.ម ត្រង់ថ្ងាសឆ្វេង'),
+  citizen('100000003', ['ចាន់', 'ស្រីមុំ'], ['CHAN', 'SREYMOM'], 'F', '1998-01-20', PLACES.preyVeng, '120202', '2023-01-11', 155, 'ប្រជ្រុយ ០,២ស.ម ក្រោមភ្នែកឆ្វេង'),
+  citizen('100000004', ['លឹម', 'សុផល'], ['LIM', 'SOPHAL'], 'F', '1990-05-05', PLACES.phnomPenh, '120101', '2020-06-30', 162),
+  citizen('100000005', ['ហេង', 'វុទ្ធី'], ['HENG', 'VUTHY'], 'M', '1988-09-14', PLACES.kampongCham, '120101', '2020-06-30', 168, 'ស្លាកស្នាម ២ស.ម លើចង្កា'),
   // Family D lives in Sla Kram; their son was delivered at the provincial hospital in Svay Dankum (H-SR-001).
-  citizen('100000006', ['មាស', 'បុប្ផា'], ['MEAS', 'BOPHA'], 'F', '1982-02-02', PLACES.siemReap, '171002', '2019-03-15'),
-  citizen('100000007', ['ពេជ្រ', 'សម្បត្តិ'], ['PICH', 'SAMBATH'], 'M', '1980-10-10', PLACES.battambang, '171002', '2019-03-15'),
-  citizen('100000008', ['នូ', 'ស្រីលក្ខណ៍'], ['NOU', 'SREYLEAK'], 'F', '1985-04-04', PLACES.kandal, '120202', '2024-02-20'),
-  citizen('100000009', ['ទេព', 'សុភ័ក្រ'], ['TEP', 'SOPHEAK'], 'M', '1983-06-06', PLACES.takeo, '120202', '2024-02-20'),
-  citizen('100000010', ['សំ', 'វាសនា'], ['SAM', 'VEASNA'], 'M', '1979-12-12', PLACES.phnomPenh, '120102', '2018-11-05'),
+  citizen('100000006', ['មាស', 'បុប្ផា'], ['MEAS', 'BOPHA'], 'F', '1982-02-02', PLACES.siemReap, '171002', '2019-03-15', 153, 'ប្រជ្រុយ ០,៤ស.ម ខាងស្តាំច្រមុះ'),
+  citizen('100000007', ['ពេជ្រ', 'សម្បត្តិ'], ['PICH', 'SAMBATH'], 'M', '1980-10-10', PLACES.battambang, '171002', '2019-03-15', 174),
+  citizen('100000008', ['នូ', 'ស្រីលក្ខណ៍'], ['NOU', 'SREYLEAK'], 'F', '1985-04-04', PLACES.kandal, '120202', '2024-02-20', 160, 'ប្រជ្រុយ ០,៣ស.ម លើបបូរមាត់ខាងលើ'),
+  citizen('100000009', ['ទេព', 'សុភ័ក្រ'], ['TEP', 'SOPHEAK'], 'M', '1983-06-06', PLACES.takeo, '120202', '2024-02-20', 166, 'ស្លាកស្នាម ១,៥ស.ម លើចិញ្ចើមឆ្វេង'),
+  citizen('100000010', ['សំ', 'វាសនា'], ['SAM', 'VEASNA'], 'M', '1979-12-12', PLACES.phnomPenh, '120102', '2018-11-05', 177),
 ];
+
+/** What the ID office records at the counter when PICH MAKARA (scenario D) collects his first card. */
+export const FIRST_CARD_D = { heightCm: 168, distinguishingMarks: 'ប្រជ្រុយ ០,២ស.ម ក្រោមត្រចៀកស្តាំ' };
 
 export const NID = {
   A_MOTHER: '100000001',

@@ -234,6 +234,18 @@ export enum EventType {
   RegistrationAwaitingParent = 'registration.awaiting_parent',
   /** MOI → audit/exchange only: a correction was refused (court order required). */
   CorrectionRejected = 'correction.rejected',
+  /** MOI → CamDigiKey: a first national ID was entered in the register (links the account, feeds KYC). */
+  NationalIdIssued = 'national_id.issued',
+}
+
+/** What CamDigiKey needs: the number for the account, and the fields its KYC check compares. */
+export interface NationalIdIssuedData extends PersonNames {
+  nid: string;
+  rootRecordId: string;
+  gender: Gender;
+  dob: string;
+  issuedDate: string;
+  expiredDate: string;
 }
 
 export interface ConsentDecidedData {

@@ -3,9 +3,9 @@ import { ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiPropertyOptional, A
 import { AREA_LEVELS, AREA_TYPES, ErrorCode } from '@rr/shared';
 import { IsOptional, IsString, Matches } from 'class-validator';
 import { apiError } from '../common/api-error';
-import { RootRecordDto } from '../common/api-docs';
+import { NationalIdCardDto, RootRecordDto } from '../common/api-docs';
 import { GatewayRequest, GatewayRequestGuard } from '../common/gateway-request.guard';
-import { CorrectionDto, CreateDraftDto, ParentConfirmDto, UpdateDraftDto } from './dto';
+import { CorrectionDto, CreateDraftDto, ParentConfirmDto, RegisterNationalIdDto, UpdateDraftDto } from './dto';
 import {
   AdminAreaDto,
   AdminAreaWithPathDto,
@@ -126,6 +126,23 @@ export class RecordsController {
     return this.moi.guardians(id);
   }
 
+  @Post(':rootRecordId/national-id')
+  @UseGuards(GatewayRequestGuard)
+  @ApiSecurity('gateway-signature')
+  @ApiOperation({
+    summary: '[gateway only, GDI] Enter a first national ID card in the register; the register assigns the 9-digit number',
+    description:
+      'Names, sex, date and place of birth come from this root record and the address from the registered residence; GDI sends only ' +
+      'height and visible marks. 15+ only (SUBJECT_TOO_YOUNG), one card per KIDC (ALREADY_EXISTS). Publishes national_id.issued to CamDigiKey.',
+  })
+  @ApiCreatedResponse({ type: NationalIdCardDto })
+  registerNationalId(@Param('rootRecordId') id: string, @Body() dto: RegisterNationalIdDto, @Req() req: GatewayRequest) {
+    if (!req.gateway?.client.includes('/GDI/')) {
+      throw apiError(403, ErrorCode.ACCESS_DENIED, 'Only the ID office (GDI) may issue national ID cards');
+    }
+    return this.moi.registerNationalId(id, dto);
+  }
+
   @Post(':rootRecordId/corrections')
   @ApiOperation({ summary: '[clerk] Apply one of the 9 administrative corrections; pushes record.corrected to holders' })
   @ApiCreatedResponse({ type: CorrectionResultDto })
@@ -187,6 +204,18 @@ export class MoiPeopleController {
   @ApiOkResponse({ type: CitizenSummaryDto })
   citizen(@Param('nid') nid: string) {
     return this.moi.citizenSummary(nid);
+  }
+
+  @Get('citizens/:nid/id-card')
+  @UseGuards(GatewayRequestGuard)
+  @ApiSecurity('gateway-signature')
+  @ApiOperation({ summary: '[gateway only, CamDigiKey] The holder’s own national ID card (printed fields + machine-readable lines)' })
+  @ApiOkResponse({ type: NationalIdCardDto })
+  idCard(@Param('nid') nid: string, @Req() req: GatewayRequest) {
+    if (!req.gateway?.client.includes('/CAMDIGIKEY/')) {
+      throw apiError(403, ErrorCode.ACCESS_DENIED, 'Only CamDigiKey may show a card to its holder');
+    }
+    return this.moi.idCard(nid);
   }
 
   @Get('parents/:nid/children')
