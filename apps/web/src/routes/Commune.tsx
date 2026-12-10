@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { CheckCircle2, FileText, Gavel, Hourglass, Inbox, PenLine, Save, Search, Send, ShieldCheck } from 'lucide-react';
+import { CheckCircle2, FileText, Gavel, Hourglass, Inbox, PenLine, Save, ScrollText, Search, Send, ShieldCheck, UserCheck } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router';
@@ -11,6 +11,7 @@ import { CORRECTION_INPUTS, CORRECTION_TYPES, type CorrectionType } from '../lib
 import { useRemoteCommand } from '../lib/remote';
 import { spotlight, spotlightWhenReady } from '../lib/spotlight';
 import { useLiveInterval } from '../realtime/ExchangeProvider';
+import { EMPTY_CHAIN, type AreaChainValue } from '../lib/areas';
 import { AreaName, VillagePicker } from '../ui/AreaPicker';
 import { Shell } from '../ui/Shell';
 import { KhDate, Kidc } from '../ui/widgets';
@@ -311,7 +312,8 @@ function RegistrationEditor({ id, pending, onPendingDone }: { id: string; pendin
   if (reg.isLoading || !form) return <Spinner />;
   if (reg.isError || !reg.data) return <Notice tone="error" title={explain(reg.error)} />;
   const r = reg.data;
-  const editable = r.status === 'DRAFT';
+  const editable = r.status === 'DRAFT' || r.status === 'NEEDS_VERIFICATION';
+  const unverified = r.status === 'NEEDS_VERIFICATION';
   const issues = shownIssues ?? r.issues;
   const forField = (...fs: string[]) => issues.filter((i) => fs.includes(i.field));
   const errs = issues.filter((i) => i.severity === 'ERROR').length;
@@ -358,6 +360,75 @@ function RegistrationEditor({ id, pending, onPendingDone }: { id: string; pendin
             <span>
               {t('commune.hospitalLocation')}: <b><AreaName code={r.notified.placeOfDeliveryCode} /></b>
             </span>
+          </div>
+        </div>
+      )}
+
+      {r.paper && (
+        <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900" data-testid="paper-certificate">
+          <div className="flex flex-wrap items-center gap-2 font-bold">
+            <ScrollText className="size-4" /> {t('commune.paperButton')}
+            <Badge tone="amber">{t('commune.paperKept')}</Badge>
+          </div>
+          <div className="mt-1 flex flex-wrap gap-x-4">
+            <span>
+              {t('commune.paperBookNo')}: <b className="font-mono">{r.paper.registerBookNo}</b>
+            </span>
+            <span>
+              {t('commune.paperCertificateNo')}: <b className="font-mono">{r.paper.certificateNo}</b>
+            </span>
+            <span>
+              {t('commune.paperRegisteredAt')}: <b><KhDate date={r.paper.registeredAt} /></b>
+            </span>
+            <span>
+              {t('commune.paperRegistrar')}: <b lang="km">{r.paper.registrarName}</b>
+            </span>
+            <span>
+              {t('commune.legacyType')}: <b>{t(`commune.legacy_${r.paper.legacyType}`)}</b>
+            </span>
+          </div>
+          {r.verification && <PaperVerification regId={id} v={r.verification} editable={editable} onDone={() => void reg.refetch()} />}
+        </div>
+      )}
+
+      {r.declaration && (
+        <div className="rounded-lg border border-sky-200 bg-sky-50 p-3 text-sm text-sky-900" data-testid="declaration">
+          <div className="flex flex-wrap items-center gap-2 font-bold">
+            <UserCheck className="size-4" /> {t('commune.declaredBox')}
+            {r.declaration.tier && <Badge tone={r.declaration.tier === 'ON_TIME' ? 'green' : 'amber'}>{t(`commune.tierShort_${r.declaration.tier}`)}</Badge>}
+          </div>
+          <div className="mt-1 flex flex-wrap gap-x-4">
+            <span>
+              {t('commune.declaredAt')}: <b><KhDate date={r.declaration.declaredAt} /></b>
+            </span>
+            <span>
+              {t('commune.birthSetting')}: <b>{t(`commune.setting_${r.declaration.birthSetting}`)}</b>
+            </span>
+            {r.declaration.witnesses.map((w, i) => (
+              <span key={w.nid}>
+                {t('commune.witness', { n: i + 1 })}: <b lang="km">{w.nameKh ?? '—'}</b> <span className="font-mono">{w.nid}</span> ({t(`commune.method_${w.confirmedBy}`)})
+              </span>
+            ))}
+            {r.declaration.villageChief && (
+              <span>
+                {t('commune.chiefName')}: <b lang="km">{r.declaration.villageChief.name}</b> (<KhDate date={r.declaration.villageChief.statementDate} />)
+              </span>
+            )}
+            {r.declaration.lateReason && (
+              <span>
+                {t('commune.lateReason')}: <b lang="km">{r.declaration.lateReason}</b>
+              </span>
+            )}
+            {r.declaration.birthPlace && (
+              <span>
+                {t('commune.actualBirthPlace')}:{' '}
+                <b>
+                  {r.declaration.birthPlace.villageCode && <AreaName code={r.declaration.birthPlace.villageCode} />}
+                  {r.declaration.birthPlace.villageCode && r.declaration.birthPlace.detail && ' · '}
+                  {r.declaration.birthPlace.detail}
+                </b>
+              </span>
+            )}
           </div>
         </div>
       )}
@@ -438,9 +509,10 @@ function RegistrationEditor({ id, pending, onPendingDone }: { id: string; pendin
           <Button variant="secondary" icon={<Save className="size-4" />} loading={save.isPending} onClick={() => save.mutate(diff(form))}>
             {t('common.save')}
           </Button>
-          <Button icon={<Send className="size-4" />} loading={send.isPending} disabled={errs > 0} onClick={() => send.mutate()}>
+          <Button icon={<Send className="size-4" />} loading={send.isPending} disabled={errs > 0 || unverified} onClick={() => send.mutate()} data-testid="send-to-parents">
             {t('commune.sendToParents')}
           </Button>
+          {r.confirmerRole === 'SUBJECT' && <Badge tone="blue">{t('commune.confirmer_SUBJECT')}</Badge>}
           <span className="ml-auto text-sm">
             {savedState === 'notSaved' && <Badge tone="red">{t('commune.notSaved')}</Badge>}
             {savedState === 'saved' && <Badge tone="green">{t('commune.saved')}</Badge>}
@@ -448,6 +520,345 @@ function RegistrationEditor({ id, pending, onPendingDone }: { id: string; pendin
           </span>
         </div>
       )}
+    </div>
+  );
+}
+
+// ── Drafts the clerk starts: paper certificate, or a birth declared at the commune ──
+type ClerkMode = 'paper' | 'declaration';
+type Tier = 'ON_TIME' | 'LATE';
+type WitnessMethod = 'THUMBPRINT' | 'CAMDIGIKEY';
+/** Mirrors the server's assumed threshold (validation.ts) to tell the clerk what to collect; the server decides. */
+function tierOf(dob: string): Tier | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dob)) return null;
+  const now = new Date();
+  const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  const days = Math.round((today - Date.parse(`${dob}T00:00:00Z`)) / 86_400_000);
+  return days <= 30 ? 'ON_TIME' : 'LATE';
+}
+
+/** Paper certificate: has the issuing commune found the entry in its register book? Only that commune can record it. */
+function PaperVerification({ regId, v, editable, onDone }: { regId: string; v: I['VerificationViewDto']; editable: boolean; onDone: () => void }) {
+  const { t, i18n } = useTranslation();
+  const [checked, setChecked] = useState(v.check?.checked ?? false);
+  const [entryNo, setEntryNo] = useState(v.check?.entryNo ?? '');
+  const [note, setNote] = useState(v.check?.note ?? '');
+  const name = i18n.language === 'km' ? v.issuingCommune.nameKh : v.issuingCommune.nameEn;
+  const otherName = v.createdByCommune ? (i18n.language === 'km' ? v.createdByCommune.nameKh : v.createdByCommune.nameEn) : '';
+  const verify = useMutation({
+    mutationFn: () =>
+      call(
+        inst.POST('/moi/registrations/{id}/register-book-check', {
+          params: { path: { id: regId } },
+          body: { actingCommuneCode: v.issuingCommune.code, checked, ...(entryNo.trim() ? { entryNo: entryNo.trim() } : {}), ...(note.trim() ? { note: note.trim() } : {}) },
+        }),
+      ),
+    onSuccess: onDone,
+    onError: (e) => toastError(e),
+  });
+  const ok = v.status === 'VERIFIED';
+  return (
+    <div className={cx('mt-2 space-y-2 rounded-md border p-2', ok ? 'border-green-200 bg-green-50 text-green-900' : 'border-amber-300 bg-white')} data-testid="paper-verification">
+      <div className="flex flex-wrap items-center gap-2">
+        <b>{t('commune.bookCheck')}</b>
+        {ok ? <Badge tone="green">{t('commune.verifiedBook')}</Badge> : <Badge tone="amber">{t('commune.needsIssuing')}</Badge>}
+        <span>
+          {t('commune.issuingCommune')}: <b lang="km">{name}</b>
+        </span>
+        {v.check?.entryNo && (
+          <span>
+            {t('commune.bookEntryNo')}: <b className="font-mono">{v.check.entryNo}</b>
+          </span>
+        )}
+      </div>
+      {v.reason && <div>{t(`commune.verifyReason_${v.reason}`, { name: otherName })}</div>}
+      {!ok && editable && (
+        <div className="grid gap-2 sm:grid-cols-[auto_1fr_1fr_auto] sm:items-end">
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={checked} onChange={(e) => setChecked(e.target.checked)} data-testid="book-checked" /> {t('commune.bookChecked')}
+          </label>
+          <Field label={t('commune.bookEntryNo')}>
+            <Input value={entryNo} onChange={(e) => setEntryNo(e.target.value)} className="font-mono" data-testid="book-entry" />
+          </Field>
+          <Field label={t('commune.bookNote')}>
+            <Input value={note} onChange={(e) => setNote(e.target.value)} lang="km" />
+          </Field>
+          <Button variant="secondary" icon={<ShieldCheck className="size-4" />} loading={verify.isPending} onClick={() => verify.mutate()} data-testid="book-verify">
+            {t('commune.recordCheck', { name })}
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ClerkDraftForm({ mode, onCreated, onCancel }: { mode: ClerkMode; onCreated: (regId: string) => void; onCancel: () => void }) {
+  const { t } = useTranslation();
+  const label = useFieldLabel();
+  const [legacyType, setLegacyType] = useState<'BIRTH_CERTIFICATE' | 'BIRTH_CONFIRMATION'>('BIRTH_CERTIFICATE');
+  const [paper, setPaper] = useState({ registerBookNo: '', certificateNo: '', registeredAt: '', registrarName: '' });
+  const [atIssuing, setAtIssuing] = useState(true);
+  const [acting, setActing] = useState<AreaChainValue>(EMPTY_CHAIN);
+  const [book, setBook] = useState({ checked: false, entryNo: '', note: '' });
+  const [birthSetting, setBirthSetting] = useState<'HOME' | 'HEALTH_FACILITY' | 'OTHER'>('HOME');
+  const [witnesses, setWitnesses] = useState<{ nid: string; confirmedBy: WitnessMethod }[]>([
+    { nid: '', confirmedBy: 'THUMBPRINT' },
+    { nid: '', confirmedBy: 'THUMBPRINT' },
+  ]);
+  const [chief, setChief] = useState({ name: '', statementDate: '' });
+  const [lateReason, setLateReason] = useState('');
+  const [bornAt, setBornAt] = useState<AreaChainValue>(EMPTY_CHAIN);
+  const [bornAtDetail, setBornAtDetail] = useState('');
+  const [subjectIdNumber, setSubjectIdNumber] = useState('');
+  const [child, setChild] = useState({ lastNameKh: '', firstNameKh: '', lastNameEn: '', firstNameEn: '', gender: 'F' as 'M' | 'F', dob: '' });
+  const [home, setHome] = useState<AreaChainValue>(EMPTY_CHAIN);
+  const [mother, setMother] = useState<Parent | null>(blankParent());
+  const [father, setFather] = useState<Parent | null>(null);
+  const [issues, setIssues] = useState<Issue[]>([]);
+  const create = useMutation({
+    mutationFn: (body: { paper: I['CreatePaperDraftDto'] } | { declaration: I['CreateDeclarationDto'] }) =>
+      'paper' in body
+        ? call(inst.POST('/moi/registrations/paper', { body: body.paper }))
+        : call(inst.POST('/moi/registrations/declaration', { body: body.declaration })),
+    onSuccess: (r) => onCreated(r.registrationId),
+    onError: (e) => {
+      setIssues(issuesOf(e) ?? []);
+      toastError(e, t('commune.notSaved'));
+    },
+  });
+  const forField = (...fs: string[]) => issues.filter((i) => fs.includes(i.field));
+  const tier = mode === 'declaration' ? tierOf(child.dob) : null;
+  const actingCommuneCode = atIssuing ? home.communeCode : acting.communeCode;
+  const ready =
+    (mode === 'declaration' || (Object.values(paper).every((v) => v.trim()) && !!actingCommuneCode)) &&
+    (tier !== 'LATE' || !!lateReason.trim()) &&
+    [child.lastNameKh, child.firstNameKh, child.lastNameEn, child.firstNameEn, child.dob].every((v) => v.trim()) &&
+    !!home.villageCode;
+  const submit = () => {
+    const base = {
+      ...child,
+      residenceAtBirth: home,
+      mother: parentPatch(mother, null) ?? {},
+      ...(father ? { father: parentPatch(father, null) ?? {} } : {}),
+      ...(subjectIdNumber ? { subjectIdNumber } : {}),
+    };
+    if (mode === 'paper')
+      return create.mutate({
+        paper: {
+          ...base,
+          paper: { ...paper, legacyType },
+          actingCommuneCode,
+          registerBookCheck: {
+            checked: book.checked,
+            ...(book.entryNo.trim() ? { entryNo: book.entryNo.trim() } : {}),
+            ...(book.note.trim() ? { note: book.note.trim() } : {}),
+          },
+        },
+      });
+    const ws = witnesses.filter((w) => w.nid.trim());
+    const birthPlace = bornAt.villageCode || bornAtDetail.trim() ? { ...(bornAt.villageCode ? { villageCode: bornAt.villageCode } : {}), ...(bornAtDetail.trim() ? { detail: bornAtDetail.trim() } : {}) } : null;
+    create.mutate({
+      declaration: {
+        ...base,
+        birthSetting,
+        declaration: {
+          ...(ws.length ? { witnesses: ws } : {}),
+          ...(chief.name.trim() || chief.statementDate ? { villageChief: chief } : {}),
+          ...(lateReason.trim() ? { lateReason: lateReason.trim() } : {}),
+          ...(birthPlace ? { birthPlace } : {}),
+        },
+      },
+    });
+  };
+  const setP = (p: Partial<typeof paper>) => setPaper((v) => ({ ...v, ...p }));
+  const setC = (p: Partial<typeof child>) => setChild((v) => ({ ...v, ...p }));
+  const setW = (i: number, p: Partial<(typeof witnesses)[number]>) => setWitnesses((ws) => ws.map((w, j) => (j === i ? { ...w, ...p } : w)));
+  const shown = (i: Issue) =>
+    CHILD_FIELDS.includes(i.field) ||
+    i.field.startsWith('paper.') ||
+    (i.field.startsWith('declaration.') && i.field !== 'declaration') ||
+    i.field.startsWith('mother.') ||
+    i.field.startsWith('father.') ||
+    i.field === 'subjectIdNumber';
+  const Icon = mode === 'paper' ? ScrollText : UserCheck;
+
+  return (
+    <div className="space-y-4" data-testid={`${mode}-form`}>
+      <div>
+        <h3 className="flex items-center gap-2 font-display text-lg font-bold">
+          <Icon className="size-5" /> {t(mode === 'paper' ? 'commune.paperTitle' : 'commune.declareTitle')}
+        </h3>
+        <p className="text-sm text-slate-600">{t(mode === 'paper' ? 'commune.paperHint' : 'commune.declareHint')}</p>
+        <p className="text-xs text-slate-500" lang="km">{t('commune.fee')}</p>
+      </div>
+
+      {mode === 'declaration' && (
+        <div className="space-y-3 rounded-lg border border-sky-200 bg-sky-50 p-3" data-testid="declaration-evidence">
+          <Field label={t('commune.birthSetting')}>
+            <Select value={birthSetting} onChange={(e) => setBirthSetting(e.target.value as typeof birthSetting)}>
+              {(['HOME', 'HEALTH_FACILITY', 'OTHER'] as const).map((k) => (
+                <option key={k} value={k}>
+                  {t(`commune.setting_${k}`)}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label={t('commune.actualBirthPlace')} issues={forField('declaration.birthPlace')} hint={t('commune.placeIsResidence')}>
+              <VillagePicker villageCode={bornAt.villageCode || null} onChange={setBornAt} label={t('commune.actualBirthPlace')} />
+            </Field>
+            <Field label={t('commune.actualBirthPlaceDetail')}>
+              <Input value={bornAtDetail} onChange={(e) => setBornAtDetail(e.target.value)} lang="km" />
+            </Field>
+          </div>
+          <div className="text-sm font-bold text-sky-900">
+            {t('commune.evidence')}: {tier ? t(`commune.tier_${tier}`) : t('commune.tierNeedsDob')}
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label={t('commune.chiefName')} issues={forField('declaration.villageChief')}>
+              <Input value={chief.name} onChange={(e) => setChief((c) => ({ ...c, name: e.target.value }))} lang="km" />
+            </Field>
+            <Field label={t('commune.chiefDate')}>
+              <Input type="date" value={chief.statementDate} onChange={(e) => setChief((c) => ({ ...c, statementDate: e.target.value }))} />
+            </Field>
+            {witnesses.map((w, i) => (
+              <div key={i} className="contents">
+                <Field label={t('commune.witness', { n: i + 1 })} issues={forField(`declaration.witnesses.${i}`)}>
+                  <Input value={w.nid} onChange={(e) => setW(i, { nid: e.target.value.replace(/\D/g, '').slice(0, 9) })} className="font-mono" />
+                </Field>
+                <Field label={t('commune.witnessMethod', { n: i + 1 })}>
+                  <Select value={w.confirmedBy} onChange={(e) => setW(i, { confirmedBy: e.target.value as WitnessMethod })}>
+                    {(['THUMBPRINT', 'CAMDIGIKEY'] as const).map((k) => (
+                      <option key={k} value={k}>
+                        {t(`commune.method_${k}`)}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+              </div>
+            ))}
+            {tier === 'LATE' && (
+              <div className="sm:col-span-2">
+                <Field label={t('commune.lateReason')} issues={forField('declaration.lateReason')}>
+                  <Input value={lateReason} onChange={(e) => setLateReason(e.target.value)} lang="km" data-testid="late-reason" />
+                </Field>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {mode === 'paper' && (
+        <div className="space-y-3 rounded-lg border border-amber-200 bg-amber-50 p-3">
+          <div className="text-sm font-bold text-amber-900">{t('commune.paperEntry')}</div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="sm:col-span-2">
+              <Field label={t('commune.legacyType')} issues={forField('paper.legacyType')}>
+                <Select value={legacyType} onChange={(e) => setLegacyType(e.target.value as typeof legacyType)}>
+                  {(['BIRTH_CERTIFICATE', 'BIRTH_CONFIRMATION'] as const).map((k) => (
+                    <option key={k} value={k}>
+                      {t(`commune.legacy_${k}`)}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+            </div>
+            <Field label={t('commune.paperBookNo')} issues={forField('paper.registerBookNo')}>
+              <Input value={paper.registerBookNo} onChange={(e) => setP({ registerBookNo: e.target.value })} placeholder="03/2019" className="font-mono" />
+            </Field>
+            <Field label={t('commune.paperCertificateNo')} issues={forField('paper.certificateNo')}>
+              <Input value={paper.certificateNo} onChange={(e) => setP({ certificateNo: e.target.value })} placeholder="0157" className="font-mono" />
+            </Field>
+            <Field label={t('commune.paperRegisteredAt')} issues={forField('paper.registeredAt')}>
+              <Input type="date" value={paper.registeredAt} onChange={(e) => setP({ registeredAt: e.target.value })} />
+            </Field>
+            <Field label={t('commune.paperRegistrar')} issues={forField('paper.registrarName')}>
+              <Input value={paper.registrarName} onChange={(e) => setP({ registrarName: e.target.value })} lang="km" />
+            </Field>
+          </div>
+          <div className="space-y-2 rounded-md border border-amber-200 bg-white p-2 text-sm">
+            <div className="font-bold">{t('commune.bookCheck')}</div>
+            <label className="flex items-center gap-2">
+              <input type="checkbox" checked={atIssuing} onChange={(e) => setAtIssuing(e.target.checked)} /> {t('commune.atIssuingCommune')}
+            </label>
+            {!atIssuing && (
+              <Field label={t('commune.actingCommune')} hint={t('commune.needsIssuing')}>
+                <VillagePicker villageCode={acting.villageCode || null} onChange={setActing} label={t('commune.actingCommune')} />
+              </Field>
+            )}
+            <label className="flex items-center gap-2">
+              <input type="checkbox" checked={book.checked} onChange={(e) => setBook((b) => ({ ...b, checked: e.target.checked }))} disabled={!atIssuing} />{' '}
+              {t('commune.bookChecked')}
+            </label>
+            {atIssuing && book.checked && (
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field label={t('commune.bookEntryNo')}>
+                  <Input value={book.entryNo} onChange={(e) => setBook((b) => ({ ...b, entryNo: e.target.value }))} placeholder="0157" className="font-mono" />
+                </Field>
+                <Field label={t('commune.bookNote')}>
+                  <Input value={book.note} onChange={(e) => setBook((b) => ({ ...b, note: e.target.value }))} lang="km" />
+                </Field>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      <h3 className="font-display text-lg font-bold">{t('commune.child')}</h3>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label={label('lastNameKh')} issues={forField('lastNameKh')}>
+          <Input value={child.lastNameKh} onChange={(e) => setC({ lastNameKh: e.target.value })} lang="km" />
+        </Field>
+        <Field label={label('firstNameKh')} issues={forField('firstNameKh')}>
+          <Input value={child.firstNameKh} onChange={(e) => setC({ firstNameKh: e.target.value })} lang="km" />
+        </Field>
+        <Field label={label('lastNameEn')} issues={forField('lastNameEn')}>
+          <Input value={child.lastNameEn} onChange={(e) => setC({ lastNameEn: e.target.value.toUpperCase() })} />
+        </Field>
+        <Field label={label('firstNameEn')} issues={forField('firstNameEn')}>
+          <Input value={child.firstNameEn} onChange={(e) => setC({ firstNameEn: e.target.value.toUpperCase() })} />
+        </Field>
+        <Field label={label('gender')} issues={forField('gender')}>
+          <Select value={child.gender} onChange={(e) => setC({ gender: e.target.value as 'M' | 'F' })}>
+            <option value="M">{t('common.sex_M')}</option>
+            <option value="F">{t('common.sex_F')}</option>
+          </Select>
+        </Field>
+        <Field label={label('dob')} issues={forField('dob')}>
+          <Input type="date" value={child.dob} onChange={(e) => setC({ dob: e.target.value })} />
+        </Field>
+        <div className="sm:col-span-2">
+          <Field label={label('residenceAtBirth')} issues={forField('residenceAtBirth', 'placeOfBirth')}>
+            <VillagePicker villageCode={home.villageCode || null} onChange={setHome} label={label('residenceAtBirth')} />
+          </Field>
+        </div>
+        <div className="sm:col-span-2">
+          <Field label={t('commune.subjectId')} issues={forField('subjectIdNumber')} hint={t('commune.subjectIdHint')}>
+            <Input value={subjectIdNumber} onChange={(e) => setSubjectIdNumber(e.target.value.replace(/\D/g, '').slice(0, 9))} className="font-mono" data-testid="subject-id" />
+          </Field>
+        </div>
+      </div>
+
+      <h3 className="font-display text-lg font-bold">{t('fields.parents')}</h3>
+      <div className="grid gap-4 md:grid-cols-2">
+        <ParentColumn role="father" value={father} onChange={setFather} issues={issues} editable />
+        <ParentColumn role="mother" value={mother} onChange={setMother} issues={issues} editable />
+      </div>
+
+      {issues
+        .filter((i) => !shown(i))
+        .map((i) => (
+          <IssueLine key={i.code} issue={i} />
+        ))}
+
+      <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-4">
+        <Button icon={<Save className="size-4" />} loading={create.isPending} disabled={!ready} onClick={submit}>
+          {t('commune.createDraft')}
+        </Button>
+        <Button variant="secondary" onClick={onCancel}>
+          {t('common.cancel')}
+        </Button>
+      </div>
     </div>
   );
 }
@@ -861,6 +1272,8 @@ export default function Commune() {
   const [params, setParams] = useSearchParams();
   const tab = (params.get('tab') ?? 'inbox') as 'inbox' | 'records' | 'corrections';
   const regId = params.get('reg');
+  const newParam = params.get('new');
+  const clerkMode: ClerkMode | null = newParam === 'paper' || newParam === 'declaration' ? newParam : null;
   const recordParam = params.get('record');
   const [pendingEdit, setPendingEdit] = useState<PendingEdit | null>(null);
   const [pendingCorrection, setPendingCorrection] = useState<PendingCorrection | null>(null);
@@ -902,7 +1315,17 @@ export default function Commune() {
     }
     knownIds.current = ids;
   }, [inbox.data, t]);
-  const waiting = tab === 'inbox' && !regId && inbox.data?.length === 0;
+  const waiting = tab === 'inbox' && !regId && !clerkMode && inbox.data?.length === 0;
+  const clerkButtons = (
+    <div className="flex flex-wrap gap-2">
+      <Button variant="secondary" icon={<UserCheck className="size-4" />} onClick={() => go({ reg: null, new: 'declaration' })} data-testid="declaration-open">
+        {t('commune.declareButton')}
+      </Button>
+      <Button variant="secondary" icon={<ScrollText className="size-4" />} onClick={() => go({ reg: null, new: 'paper' })} data-testid="paper-open">
+        {t('commune.paperButton')}
+      </Button>
+    </div>
+  );
 
   const tabs = useMemo(
     () => [
@@ -937,14 +1360,24 @@ export default function Commune() {
             <span className="rr-breathe inline-block size-3 rounded-full bg-accent" aria-hidden />
             {t('commune.waitingNotice')}
           </div>
+          <div className="flex justify-center pb-4">{clerkButtons}</div>
         </Card>
       )}
       {tab === 'inbox' && !waiting && (
         <div className="grid gap-4 lg:grid-cols-[320px_1fr]">
           <Card title={t('commune.inbox')}>
-            <InboxList selected={regId} onSelect={(id) => go({ reg: id })} />
+            <div className="mb-3">{clerkButtons}</div>
+            <InboxList selected={regId} onSelect={(id) => go({ reg: id, new: null })} />
           </Card>
-          <Card>{regId ? <RegistrationEditor key={regId} id={regId} pending={pendingEdit} onPendingDone={() => setPendingEdit(null)} /> : <Empty>{t('commune.selectDraft')}</Empty>}</Card>
+          <Card>
+            {clerkMode ? (
+              <ClerkDraftForm key={clerkMode} mode={clerkMode} onCreated={(id) => go({ new: null, reg: id })} onCancel={() => go({ new: null })} />
+            ) : regId ? (
+              <RegistrationEditor key={regId} id={regId} pending={pendingEdit} onPendingDone={() => setPendingEdit(null)} />
+            ) : (
+              <Empty>{t('commune.selectDraft')}</Empty>
+            )}
+          </Card>
         </div>
       )}
       {tab === 'records' && <RecordsTab onCorrect={(id) => go({ tab: 'corrections', record: id })} />}

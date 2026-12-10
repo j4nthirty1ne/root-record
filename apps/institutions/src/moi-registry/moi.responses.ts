@@ -36,10 +36,77 @@ export class NotifiedDto {
   @ApiProperty({ description: 'ទីកន្លែងសម្រាល: village code of the hospital (shown to the clerk; never on the birth record)' }) placeOfDeliveryCode!: string;
 }
 
+/** The entry printed on a digitised paper certificate; the record keeps it on confirmation. */
+export class PaperEntryViewDto {
+  @ApiProperty({ enum: ['BIRTH_CERTIFICATE', 'BIRTH_CONFIRMATION'] }) legacyType!: string;
+  @ApiProperty({ example: '03/2019' }) registerBookNo!: string;
+  @ApiProperty({ example: '0157' }) certificateNo!: string;
+  @ApiProperty({ example: '2019-05-20' }) registeredAt!: string;
+  @ApiProperty({ example: 'ហេង សុខា' }) registrarName!: string;
+}
+
+export class WitnessViewDto {
+  @ApiProperty({ example: '100000005' }) nid!: string;
+  @ApiProperty({ enum: ['THUMBPRINT', 'CAMDIGIKEY'] }) confirmedBy!: string;
+  @ApiProperty({ type: String, nullable: true, description: 'From the national ID register; null when not found' }) nameKh!: string | null;
+  @ApiProperty({ type: String, nullable: true }) nameEn!: string | null;
+}
+
+export class VillageChiefViewDto {
+  @ApiProperty() name!: string;
+  @ApiProperty({ example: '2026-12-08' }) statementDate!: string;
+}
+
+export class ActualBirthPlaceViewDto {
+  @ApiProperty({ type: String, nullable: true }) villageCode!: string | null;
+  @ApiProperty({ type: String, nullable: true }) detail!: string | null;
+}
+
+/** A birth declared at the commune (no hospital notice): when, how late, and the evidence. */
+export class DeclarationViewDto {
+  @ApiProperty({ example: '2026-12-11' }) declaredAt!: string;
+  @ApiProperty({ enum: ['ON_TIME', 'LATE'], nullable: true, description: 'Declared within 30 days, or later (late registration)' })
+  tier!: 'ON_TIME' | 'LATE' | null;
+  @ApiProperty({ enum: ['HOME', 'HEALTH_FACILITY', 'OTHER'], description: 'Shown to the clerk only, never on the record' }) birthSetting!: string;
+  @ApiProperty({ type: [WitnessViewDto] }) witnesses!: WitnessViewDto[];
+  @ApiProperty({ type: VillageChiefViewDto, nullable: true }) villageChief!: VillageChiefViewDto | null;
+  @ApiProperty({ type: String, nullable: true, description: 'Reason for a late registration' }) lateReason!: string | null;
+  @ApiProperty({ type: ActualBirthPlaceViewDto, nullable: true, description: 'Where the child was actually born (evidence only, never on the record)' })
+  birthPlace!: ActualBirthPlaceViewDto | null;
+}
+
+export class RegisterBookCheckViewDto {
+  @ApiProperty() checked!: boolean;
+  @ApiProperty({ type: String, nullable: true }) entryNo!: string | null;
+  @ApiProperty({ type: String, nullable: true }) note!: string | null;
+  @ApiProperty({ example: '120101' }) byCommuneCode!: string;
+  @ApiProperty() at!: string;
+}
+
+/** Paper certificate: the issuing commune's register-book check. */
+export class VerificationViewDto {
+  @ApiProperty({ enum: ['VERIFIED', 'NEEDS_VERIFICATION'] }) status!: string;
+  @ApiProperty({ enum: ['NOT_CHECKED', 'OTHER_COMMUNE', 'NO_MATCH'], nullable: true }) reason!: string | null;
+  @ApiProperty({ type: ReceivingCommuneDto }) issuingCommune!: ReceivingCommuneDto;
+  @ApiProperty({ type: ReceivingCommuneDto, nullable: true }) createdByCommune!: ReceivingCommuneDto | null;
+  @ApiProperty({ type: RegisterBookCheckViewDto, nullable: true }) check!: RegisterBookCheckViewDto | null;
+}
+
 export class RegistrationDto {
   @ApiProperty() registrationId!: string;
-  @ApiProperty({ enum: ['DRAFT', 'AWAITING_PARENT', 'CONFIRMED'] }) status!: string;
+  @ApiProperty({ enum: ['DRAFT', 'NEEDS_VERIFICATION', 'AWAITING_PARENT', 'CONFIRMED'] }) status!: string;
   @ApiProperty({ type: String, nullable: true }) notificationRef!: string | null;
+  @ApiProperty({
+    enum: ['HOSPITAL_NOTICE', 'PAPER_CERTIFICATE', 'BIRTH_DECLARATION'],
+    description: 'A hospital birth notice, a paper certificate the clerk digitised, or a birth declared at the commune',
+  })
+  source!: string;
+  @ApiProperty({ type: PaperEntryViewDto, nullable: true, description: 'Only for a digitised paper certificate' }) paper!: PaperEntryViewDto | null;
+  @ApiProperty({ type: VerificationViewDto, nullable: true, description: 'Only for a digitised paper certificate' }) verification!: VerificationViewDto | null;
+  @ApiProperty({ type: DeclarationViewDto, nullable: true, description: 'Only for a birth declared at the commune' }) declaration!: DeclarationViewDto | null;
+  @ApiProperty({ type: String, nullable: true, description: 'The person’s own ID card number (clerk-started drafts)' }) subjectIdNumber!: string | null;
+  @ApiProperty({ enum: ['PARENT', 'SUBJECT'], description: 'Who confirms in CamDigiKey: a parent, or the person themself (15+, with an ID card)' })
+  confirmerRole!: string;
   @ApiProperty({ type: ReceivingCommuneDto, description: 'Commune/sangkat of the parents’ residence: receives the notice and issues the record' }) commune!: ReceivingCommuneDto;
   @ApiProperty({ type: DraftFieldsDto }) fields!: DraftFieldsDto;
   @ApiProperty({ type: PlaceDto, description: 'Place of birth resolved to names' }) placeOfBirth!: PlaceDto;

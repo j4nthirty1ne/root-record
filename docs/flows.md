@@ -6,6 +6,9 @@ how the prototype works. See the [README](../README.md) for the data model and A
 
 1. [System overview](#1-system-overview)
 2. [Birth registration](#2-birth-registration)
+   - [Existing paper certificate](#existing-paper-certificate)
+   - [Birth declared at the commune](#birth-declared-at-the-commune)
+   - [Who confirms in CamDigiKey](#who-confirms-in-camdigikey)
    - [Family book after birth (future plan)](#family-book-after-birth-future-plan)
 3. [Reusing the record (school, ID office, passport)](#3-reusing-the-record-school-id-office-passport)
 4. [Corrections](#4-corrections)
@@ -95,6 +98,104 @@ sequenceDiagram
   V->>M: Scan certificate QR
   M-->>V: valid · commune · issue date (no personal data)
 ```
+
+### Existing paper certificate
+
+A person born before the system has no hospital notice, but usually has a paper document: a birth certificate or,
+before 2025, a birth confirmation certificate (`legacyType: BIRTH_CERTIFICATE | BIRTH_CONFIRMATION`). The commune
+clerk enters it (`POST /moi/registrations/paper`). Before it can go for confirmation, **the issuing commune** (the
+commune on the certificate) checks its own register book and records the entry it found
+(`registerBookCheck: { checked, entryNo?, note? }`). After that it is the path above: the same checks, clerk edits,
+and a confirmation in CamDigiKey. The record gets a KIDC and a signed QR, but keeps the certificate's own register
+book, certificate number, registration date and signing chief instead of a new entry.
+
+| Register book check | Draft status | Can be sent for confirmation |
+|---|---|---|
+| checked by the issuing commune, entry no. matches the certificate no. | `DRAFT` | yes |
+| not checked, or the entry no. does not match | `NEEDS_VERIFICATION` | no (`409 NEEDS_VERIFICATION`) |
+| draft entered by another commune | `NEEDS_VERIFICATION`, shown as “ត្រូវការការបញ្ជាក់ពីឃុំ/សង្កាត់ដែលចេញសំបុត្រ” | no, until the issuing commune records its check (`POST /moi/registrations/:id/register-book-check`; any other commune → `403 NOT_ISSUING_COMMUNE`) |
+
+The same certificate cannot be entered twice: issuing commune + register book no. + certificate no. → `409`.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant K as Commune clerk
+  participant I as Issuing commune
+  participant M as Commune (MoI)
+  participant G as CamDX gateway
+  participant C as CamDigiKey
+  participant P as Parent or person (15+)
+
+  K->>M: Paper document (type, book, number, date, chief)<br/>child, residence at birth, parent ID numbers,<br/>own ID card no. (15+, optional), register book check
+  M->>M: Same certificate already in? → 409
+  M->>M: Fill parents from the ID register, validate<br/>+ registered on or after the birth, not in the future
+  M-->>K: Draft: DRAFT, or NEEDS_VERIFICATION (errors → 422, nothing saved)
+  opt NEEDS_VERIFICATION
+    I->>M: register-book-check (entry found, entry no.)
+    M->>M: Issuing commune and entry no. = certificate no.? → DRAFT
+  end
+  M->>G: event registration.awaiting_parent (who confirms)
+  G->>C: deliver
+  C->>P: "Confirm the birth registration"
+  P->>C: Confirm
+  C->>G: confirmRegistration
+  G->>M: signed request
+  M->>M: Issue KIDC + signed QR<br/>keep the paper book, number and date
+  M->>G: event record.created (source PAPER_CERTIFICATE)
+```
+
+### Birth declared at the commune
+
+A child born at home, or never registered at all, has neither a hospital notice nor a certificate. The clerk declares
+the birth at the counter (`POST /moi/registrations/declaration`) with evidence, and from then on it is the usual path.
+On confirmation the record gets the next entry in this year's register book, like a hospital birth. The place of
+birth on the certificate is the parents' permanent residence (the same rule as hospital births); where the child was
+actually born is kept only as declaration evidence. What evidence is needed depends on how late the birth is declared
+(*based on the MoI civil registration handbook and 2024 GDI guidance — verify with GDI*):
+
+| Declared | Evidence |
+|---|---|
+| within 30 days | a village chief statement (default) **or** 2 witnesses |
+| 31 days to 1 year | 2 witnesses **and** a village chief statement **and** the reason for late registration |
+| over 1 year | the same as 31 days to 1 year. **No court decision**: a court is only needed to change an existing record, not to register late |
+
+Witnesses must be in the national ID register, aged 18 or over, and not a parent; each one's confirmation method is
+recorded (`THUMBPRINT` on the declaration, or `CAMDIGIKEY`). Fees are not modelled: the form says
+“ថ្លៃសេវាតាមបទប្បញ្ញត្តិជាធរមាន” (as set by the regulations in force).
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant K as Commune clerk
+  participant M as Commune (MoI)
+  participant G as CamDX gateway
+  participant C as CamDigiKey
+  participant P as Parent or person (15+)
+
+  K->>M: Declaration: child, residence, parents, where born,<br/>witnesses + method, village chief, reason if late
+  M->>M: Witnesses in the ID register, 18+, not a parent
+  M->>M: Lateness = birth → today: which evidence is needed
+  M-->>K: Draft (errors → 422, nothing saved)
+  M->>G: event registration.awaiting_parent (who confirms)
+  G->>C: deliver
+  C->>P: "Confirm the birth registration"
+  P->>C: Confirm
+  C->>G: confirmRegistration
+  G->>M: signed request
+  M->>M: Issue KIDC + register book 01/<year> + signed QR
+  M->>G: event record.created (source BIRTH_DECLARATION)
+```
+
+### Who confirms in CamDigiKey
+
+After either form, the event says who may confirm (`confirmerRole`):
+
+| The person | Confirms |
+|---|---|
+| under 15 | a parent named on the record |
+| 15 or over, with their own ID card number entered on the draft | only the person themself; a parent gets `403 SUBJECT_MUST_CONFIRM` |
+| 15 or over, no ID card yet | a parent named on the record |
 
 ### Family book after birth (future plan)
 

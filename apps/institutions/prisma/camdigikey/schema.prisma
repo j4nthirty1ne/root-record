@@ -83,7 +83,10 @@ model Consent {
 /// MOI asked (via a gateway event) for parents to confirm a draft birth registration.
 model PendingConfirmation {
   registrationId String   @id @map("registration_id")
+  /// Who may confirm: the parents, or the person themself (confirmerRole SUBJECT).
   parentNids     String[] @map("parent_nids")
+  /// PARENT | SUBJECT (a person aged 15+ with an ID card confirms their own registration)
+  confirmerRole  String   @default("PARENT") @map("confirmer_role")
   childNameKh    String   @map("child_name_kh")
   childNameLatin String   @map("child_name_latin")
   childSex       String   @map("child_sex")

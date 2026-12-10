@@ -6,7 +6,7 @@ import { IsInt, IsOptional, IsString, Matches, Min } from 'class-validator';
 import { apiError } from '../common/api-error';
 import { NationalIdCardDto, RootRecordDto } from '../common/api-docs';
 import { GatewayRequest, GatewayRequestGuard } from '../common/gateway-request.guard';
-import { CorrectionDto, CreateDraftDto, ParentConfirmDto, RegisterNationalIdDto, UpdateDraftDto } from './dto';
+import { CorrectionDto, CreateDeclarationDto, CreateDraftDto, CreatePaperDraftDto, ParentConfirmDto, RegisterNationalIdDto, UpdateDraftDto, VerifyRegisterBookDto } from './dto';
 import {
   AdminAreaDto,
   AdminAreaWithPathDto,
@@ -46,7 +46,7 @@ export class RegistrationsController {
   constructor(private readonly moi: MoiService) {}
 
   @Get()
-  @ApiOperation({ summary: '[clerk] Registrar inbox: registrations created from hospital notifications' })
+  @ApiOperation({ summary: '[clerk] Registrar inbox: hospital notifications, digitised paper certificates and births declared at the commune' })
   @ApiOkResponse({ type: [RegistrationDto] })
   inbox(@Query() q: InboxQuery) {
     return this.moi.listRegistrations((q.status ?? '').split(',').filter(Boolean), q.commune);
@@ -59,6 +59,26 @@ export class RegistrationsController {
   @ApiCreatedResponse({ type: RegistrationDto })
   createDraft(@Body() dto: CreateDraftDto) {
     return this.moi.createDraft(dto);
+  }
+
+  @Post('paper')
+  @ApiOperation({
+    summary:
+      '[clerk] Digitise an existing paper birth certificate or birth confirmation certificate (a child born before the system). Without a matching register-book check by the issuing commune it is NEEDS_VERIFICATION and cannot be sent. On confirmation the record keeps the certificate’s book, number and date. Any ERROR → 422, nothing saved; the same issuing commune + book + number twice → 409',
+  })
+  @ApiCreatedResponse({ type: RegistrationDto })
+  createPaperDraft(@Body() dto: CreatePaperDraftDto) {
+    return this.moi.createPaperDraft(dto);
+  }
+
+  @Post('declaration')
+  @ApiOperation({
+    summary:
+      '[clerk] Declare a birth with no hospital notice (born at home, or never registered). Evidence: within 30 days a village chief statement or 2 witnesses; later 2 witnesses, a village chief statement and the reason for the late registration (no court decision). The place of birth on the record is the parents’ residence. Any ERROR → 422, nothing saved',
+  })
+  @ApiCreatedResponse({ type: RegistrationDto })
+  createDeclaration(@Body() dto: CreateDeclarationDto) {
+    return this.moi.createDeclaration(dto);
   }
 
   @Get(':id')
@@ -83,9 +103,20 @@ export class RegistrationsController {
     return this.moi.updateDraft(id, dto, true);
   }
 
+  @Post(':id/register-book-check')
+  @HttpCode(200)
+  @ApiOperation({
+    summary:
+      '[clerk] Paper certificate: the issuing commune checks its register book. Another commune → 403 NOT_ISSUING_COMMUNE. A matching entry → DRAFT (can be sent); otherwise NEEDS_VERIFICATION',
+  })
+  @ApiOkResponse({ type: RegistrationDto })
+  verifyRegisterBook(@Param('id') id: string, @Body() dto: VerifyRegisterBookDto) {
+    return this.moi.verifyRegisterBook(id, dto);
+  }
+
   @Post(':id/send-to-parents')
   @HttpCode(200)
-  @ApiOperation({ summary: '[clerk] Validate, set AWAITING_PARENT and ask the parents via CamDigiKey (event)' })
+  @ApiOperation({ summary: '[clerk] Validate, set AWAITING_PARENT and ask for confirmation via CamDigiKey (event): a parent, or the person themself from 15 with an ID card. NEEDS_VERIFICATION → 409' })
   @ApiOkResponse({ type: RegistrationDto })
   sendToParents(@Param('id') id: string) {
     return this.moi.sendToParents(id);

@@ -101,6 +101,8 @@ class InboxRegistrationDto {
   @ApiProperty({ enum: ['PENDING', 'CONFIRMED'] }) status!: string;
   @ApiProperty({ type: ChildSummaryDto }) child!: ChildSummaryDto;
   @ApiProperty({ type: String, nullable: true, description: 'Place of birth (the hospital name stays with MoH)' }) placeOfBirth!: string | null;
+  @ApiProperty({ enum: ['PARENT', 'SUBJECT'], description: 'SUBJECT: the signed-in person confirms their own birth registration (15+)' })
+  confirmerRole!: string;
   @ApiProperty({ type: String, nullable: true, description: 'KIDC once confirmed' }) kidc!: string | null;
   @ApiProperty() createdAt!: string;
 }

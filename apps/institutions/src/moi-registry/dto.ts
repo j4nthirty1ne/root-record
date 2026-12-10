@@ -1,7 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { ALL_CORRECTION_TYPES, COURT_ONLY_CORRECTION_TYPES, HEIGHT_CM_RANGE } from '@rr/shared';
 import { Type } from 'class-transformer';
-import { IsIn, IsInt, IsISO8601, IsNotEmpty, IsObject, IsOptional, IsString, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsISO8601, IsNotEmpty, IsObject, IsOptional, IsString, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 import { AdminCodesDto } from '../common/admin-codes.dto';
 
 const NID = /^\d{9}$/;
@@ -78,6 +78,135 @@ export class UpdateDraftDto {
   @ApiPropertyOptional({ example: '12020203', description: 'Village code of the place of birth' }) @IsOptional() @Matches(AREA) placeOfBirthCode?: string;
   @ApiPropertyOptional({ type: ParentPatchDto }) @IsOptional() @ValidateNested() @Type(() => ParentPatchDto) mother?: ParentPatchDto;
   @ApiPropertyOptional({ type: ParentPatchDto }) @IsOptional() @ValidateNested() @Type(() => ParentPatchDto) father?: ParentPatchDto;
+}
+
+const COMMUNE = /^\d{6}$/;
+
+/** The entry printed on an existing paper birth certificate (សំបុត្រកំណើត): kept as is on the digital record. */
+export class PaperEntryDto {
+  @ApiProperty({
+    enum: ['BIRTH_CERTIFICATE', 'BIRTH_CONFIRMATION'],
+    description: 'Birth certificate, or (records before 2025) a birth confirmation certificate',
+  })
+  @IsIn(['BIRTH_CERTIFICATE', 'BIRTH_CONFIRMATION'])
+  legacyType!: 'BIRTH_CERTIFICATE' | 'BIRTH_CONFIRMATION';
+  @ApiProperty({ example: '03/2019', description: 'Register book number, as printed' }) @IsString() @IsNotEmpty() @MaxLength(20) registerBookNo!: string;
+  @ApiProperty({ example: '0157', description: 'Certificate / entry number, as printed' }) @IsString() @IsNotEmpty() @MaxLength(20) certificateNo!: string;
+  @ApiProperty({ example: '2019-05-20', description: 'Registration date, as printed' }) @Matches(DATE) registeredAt!: string;
+  @ApiProperty({ example: 'ហេង សុខា', description: 'Name of the chief who signed the certificate' }) @IsString() @IsNotEmpty() @MaxLength(80) registrarName!: string;
+}
+
+/** The issuing commune's check of its own register book. */
+export class RegisterBookCheckDto {
+  @ApiProperty({ description: 'The clerk found the entry in the commune’s register book' }) @IsBoolean() checked!: boolean;
+  @ApiPropertyOptional({ example: '0157', description: 'Entry number found in the register book (must be the certificate number)' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  entryNo?: string;
+  @ApiPropertyOptional({ example: 'Entry found, page 42' }) @IsOptional() @IsString() @MaxLength(200) note?: string;
+}
+
+/** [clerk] The issuing commune checks its register book for a paper certificate draft. */
+export class VerifyRegisterBookDto extends RegisterBookCheckDto {
+  @ApiProperty({ example: '120101', description: 'Commune/sangkat of the clerk doing the check: only the issuing commune can verify' })
+  @Matches(COMMUNE)
+  actingCommuneCode!: string;
+}
+
+/** What the clerk enters for a draft started at the commune (paper certificate or declaration): child, residence, parents. */
+export class ClerkDraftDto {
+  @ApiProperty({ example: 'កែវ' }) @IsString() @IsNotEmpty() lastNameKh!: string;
+  @ApiProperty({ example: 'សុវណ្ណ' }) @IsString() @IsNotEmpty() firstNameKh!: string;
+  @ApiProperty({ example: 'KEO' }) @IsString() @IsNotEmpty() lastNameEn!: string;
+  @ApiProperty({ example: 'SOVANN' }) @IsString() @IsNotEmpty() firstNameEn!: string;
+  @ApiProperty({ enum: ['M', 'F'] }) @IsIn(['M', 'F']) gender!: 'M' | 'F';
+  @ApiProperty({ example: '2019-05-12' }) @Matches(DATE) dob!: string;
+  @ApiProperty({
+    type: AdminCodesDto,
+    description: 'Residence at birth (the parents’ permanent residence). It is the place of birth on the certificate, and its commune/sangkat keeps the record.',
+  })
+  @ValidateNested()
+  @Type(() => AdminCodesDto)
+  residenceAtBirth!: AdminCodesDto;
+  @ApiProperty({ type: ParentPatchDto, description: 'With an ID number the mother is filled from the national ID register' })
+  @ValidateNested()
+  @Type(() => ParentPatchDto)
+  mother!: ParentPatchDto;
+  @ApiPropertyOptional({ type: ParentPatchDto }) @IsOptional() @ValidateNested() @Type(() => ParentPatchDto) father?: ParentPatchDto;
+  @ApiPropertyOptional({ example: '100000010', description: 'The person’s own national ID card number. From 15, with it, only they confirm in CamDigiKey' })
+  @IsOptional()
+  @Matches(NID)
+  subjectIdNumber?: string;
+}
+
+/**
+ * [clerk] Digitise an existing paper birth certificate for a child born before the system. Only the issuing commune
+ * can check its register book; without a matching check the draft is NEEDS_VERIFICATION and cannot be sent for
+ * confirmation. Then the same path as a hospital draft.
+ */
+export class CreatePaperDraftDto extends ClerkDraftDto {
+  @ApiProperty({ type: PaperEntryDto }) @ValidateNested() @Type(() => PaperEntryDto) paper!: PaperEntryDto;
+  @ApiProperty({ example: '120101', description: 'Commune/sangkat of the clerk entering it (may differ from the issuing commune)' })
+  @Matches(COMMUNE)
+  actingCommuneCode!: string;
+  @ApiPropertyOptional({ type: RegisterBookCheckDto, description: 'Only counts when the clerk is at the issuing commune' })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => RegisterBookCheckDto)
+  registerBookCheck?: RegisterBookCheckDto;
+  @ApiPropertyOptional({ example: '12010103', description: 'Village code of the place of birth as printed; defaults to the residence at birth' })
+  @IsOptional()
+  @Matches(AREA)
+  placeOfBirthCode?: string;
+}
+
+export class VillageChiefStatementDto {
+  @ApiProperty({ example: 'សុខ ពិសិដ្ឋ', description: 'Name of the village chief who confirms the birth' }) @IsString() @IsNotEmpty() @MaxLength(80) name!: string;
+  @ApiProperty({ example: '2026-12-08', description: 'Date of the chief’s statement' }) @Matches(DATE) statementDate!: string;
+}
+
+export class WitnessDto {
+  @ApiProperty({ example: '100000004', description: 'National ID number' }) @Matches(NID) nid!: string;
+  @ApiProperty({ enum: ['THUMBPRINT', 'CAMDIGIKEY'], description: 'How the witness confirmed: thumbprint on the form, or in CamDigiKey' })
+  @IsIn(['THUMBPRINT', 'CAMDIGIKEY'])
+  confirmedBy!: 'THUMBPRINT' | 'CAMDIGIKEY';
+}
+
+/** Where the child was actually born: evidence only, never on the record (the place of birth is the residence). */
+export class ActualBirthPlaceDto {
+  @ApiPropertyOptional({ example: '12010103', description: 'Village code, when in Cambodia' }) @IsOptional() @Matches(AREA) villageCode?: string;
+  @ApiPropertyOptional({ example: 'At home, house 12, street 308' }) @IsOptional() @IsString() @MaxLength(200) detail?: string;
+}
+
+/**
+ * Evidence for a birth with no hospital notice (based on the MoI civil registration handbook and 2024 GDI guidance —
+ * verify with GDI). Within 30 days: a village chief statement or 2 witnesses. Later: 2 witnesses, a village chief
+ * statement and the reason for the late registration. No court decision is needed to register late.
+ */
+export class DeclarationEvidenceDto {
+  @ApiPropertyOptional({ type: [WitnessDto] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(2)
+  @ValidateNested({ each: true })
+  @Type(() => WitnessDto)
+  witnesses?: WitnessDto[];
+  @ApiPropertyOptional({ type: VillageChiefStatementDto }) @IsOptional() @ValidateNested() @Type(() => VillageChiefStatementDto) villageChief?: VillageChiefStatementDto;
+  @ApiPropertyOptional({ example: 'Born at home during the rainy season; the family lived far from the commune office', description: 'Required when declared more than 30 days after the birth' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  lateReason?: string;
+  @ApiPropertyOptional({ type: ActualBirthPlaceDto }) @IsOptional() @ValidateNested() @Type(() => ActualBirthPlaceDto) birthPlace?: ActualBirthPlaceDto;
+}
+
+/** [clerk] Declare a birth that has no hospital notice: a child born at home, or one never registered. */
+export class CreateDeclarationDto extends ClerkDraftDto {
+  @ApiProperty({ enum: ['HOME', 'HEALTH_FACILITY', 'OTHER'], description: 'Where the child was born (evidence only, never on the record)' })
+  @IsIn(['HOME', 'HEALTH_FACILITY', 'OTHER'])
+  birthSetting!: 'HOME' | 'HEALTH_FACILITY' | 'OTHER';
+  @ApiProperty({ type: DeclarationEvidenceDto }) @ValidateNested() @Type(() => DeclarationEvidenceDto) declaration!: DeclarationEvidenceDto;
 }
 
 export class ParentConfirmDto {

@@ -4,7 +4,7 @@ import { computeLunarDate } from './lunar';
 import { placesFromNotification } from './places';
 import { certificateStatus, QrPayload } from './qr';
 import { checkRomanisation } from './romanisation';
-import { DraftFields, ValidationContext, validateDraft } from './validation';
+import { DeclarationEvidence, DraftFields, ValidationContext, confirmersFor, declarationTier, registerBookStatus, validateDraft } from './validation';
 
 /** Synthetic codes (the real list is loaded from data/admin by the seed). */
 const areas = new Map<string, AreaRef>(
@@ -110,6 +110,113 @@ describe('MOI validation (9 error types)', () => {
   it('dates: future and hospital mismatch', () => {
     const c = codes({ dob: '2026-12-01', lunarDob: computeLunarDate('2026-12-01') }, { expectedLunar: computeLunarDate('2026-12-01') });
     expect(c).toEqual(expect.arrayContaining(['DOB_IN_FUTURE', 'DOB_MISMATCH_HOSPITAL']));
+  });
+
+  it('digitised paper certificate: registered on or after the birth, and not in the future', () => {
+    const older = { dob: '2019-05-12', lunarDob: computeLunarDate('2019-05-12') };
+    const paper = (paperRegisteredAt: string) => codes(older, { notification: null, expectedLunar: computeLunarDate('2019-05-12'), paperRegisteredAt });
+    expect(paper('2019-05-20')).toEqual([]);
+    expect(paper('2019-05-12')).toEqual([]);
+    expect(paper('2019-05-11')).toEqual(['PAPER_REGISTERED_BEFORE_BIRTH']);
+    expect(paper('2026-11-26')).toEqual(['PAPER_REGISTERED_IN_FUTURE']);
+    expect(paper('20/05/2019')).toEqual(['PAPER_REGISTERED_AT_INVALID']);
+    // A hospital draft has no paper date: no paper rule applies.
+    expect(codes({})).toEqual([]);
+  });
+
+  it('declared birth: on time up to 30 days, late after (at any age)', () => {
+    expect(declarationTier('2026-01-01', '2026-01-31')).toBe('ON_TIME'); // day 30
+    expect(declarationTier('2026-01-01', '2026-02-01')).toBe('LATE'); // day 31
+    expect(declarationTier('2020-01-01', '2026-01-01')).toBe('LATE'); // years later: still LATE, no third tier
+  });
+
+  it('declared birth: evidence by lateness; over a year needs no court decision', () => {
+    const witness = (nid: string, dob = '1980-01-01', confirmedBy: 'THUMBPRINT' | 'CAMDIGIKEY' = 'THUMBPRINT') => ({
+      nid,
+      confirmedBy,
+      ref: { nid, lastNameKh: 'ចាន់', firstNameKh: 'ដារា', lastNameEn: 'CHAN', firstNameEn: 'DARA', dob, gender: 'M' },
+    });
+    const W = [witness('100000005'), witness('100000006', '1985-02-02', 'CAMDIGIKEY')];
+    const chief = { name: 'សុខ ពិសិដ្ឋ', statementDate: '2026-11-20' };
+    const reason = 'Born at home; the family lived far from the commune office';
+    const declared = (dob: string, ev: Partial<DeclarationEvidence>) =>
+      codes(
+        { dob, lunarDob: computeLunarDate(dob) },
+        {
+          notification: null,
+          expectedLunar: computeLunarDate(dob),
+          declaration: { declaredAt: '2026-11-25', witnesses: [], villageChief: null, lateReason: null, ...ev },
+        },
+      ).filter((c) => !c.startsWith('PARENT_AGE')); // the older dates move the parents' ages, not under test here
+    // Within 30 days: the village chief statement, or 2 witnesses.
+    expect(declared('2026-11-20', { villageChief: chief })).toEqual([]);
+    expect(declared('2026-11-20', { witnesses: W })).toEqual([]);
+    expect(declared('2026-11-20', { witnesses: [W[0]!] })).toEqual(['DECLARATION_EVIDENCE_MISSING']);
+    // 31 days to a year: 2 witnesses AND the chief AND a reason.
+    expect(declared('2026-06-01', { witnesses: W, villageChief: chief, lateReason: reason })).toEqual(['DECLARATION_LATE']);
+    expect(declared('2026-06-01', { witnesses: W, lateReason: reason })).toEqual(['DECLARATION_LATE', 'DECLARATION_EVIDENCE_MISSING']);
+    expect(declared('2026-06-01', { witnesses: W, villageChief: chief })).toEqual(['DECLARATION_LATE', 'LATE_REASON_MISSING']);
+    expect(declared('2026-06-01', { witnesses: W, villageChief: chief, lateReason: '  ' })).toEqual(['DECLARATION_LATE', 'LATE_REASON_MISSING']);
+    // Over a year: the same three things, and NO court decision (a court only changes an existing record).
+    expect(declared('2019-04-10', { witnesses: W, villageChief: chief, lateReason: reason })).toEqual(['DECLARATION_LATE']);
+    expect(declared('2019-04-10', { villageChief: chief, lateReason: reason })).toEqual(['DECLARATION_LATE', 'DECLARATION_EVIDENCE_MISSING']);
+    // Witnesses: in the register, adult, not a parent, not twice.
+    const one = (w: DeclarationEvidence['witnesses'][number]) => declared('2026-11-20', { witnesses: [w, W[1]!] });
+    expect(one({ nid: '100000009', confirmedBy: 'THUMBPRINT', ref: null })).toContain('WITNESS_NOT_IN_REGISTER');
+    expect(one(witness('100000005', '2010-01-01'))).toContain('WITNESS_UNDER_18');
+    expect(one(witness(mother.idNumber!))).toContain('WITNESS_IS_PARENT');
+    expect(one(W[1]!)).toContain('WITNESS_DUPLICATED');
+    expect(declared('2026-11-20', { villageChief: { name: ' ', statementDate: '2026-11-20' } })).toEqual(
+      expect.arrayContaining(['VILLAGE_CHIEF_STATEMENT_INVALID', 'DECLARATION_EVIDENCE_MISSING']),
+    );
+  });
+
+  it('paper certificate: a birth confirmation certificate is expected before 2025 (legacyType)', () => {
+    const older = { dob: '2019-05-12', lunarDob: computeLunarDate('2019-05-12') };
+    const paper = (paperLegacyType: 'BIRTH_CERTIFICATE' | 'BIRTH_CONFIRMATION', paperRegisteredAt: string) =>
+      codes(older, { notification: null, expectedLunar: computeLunarDate('2019-05-12'), paperRegisteredAt, paperLegacyType });
+    expect(paper('BIRTH_CONFIRMATION', '2019-05-20')).toEqual([]);
+    expect(paper('BIRTH_CERTIFICATE', '2019-05-20')).toEqual([]);
+    expect(paper('BIRTH_CONFIRMATION', '2025-03-01')).toEqual(['LEGACY_TYPE_UNEXPECTED']); // a warning only
+    expect(run(older, { notification: null, expectedLunar: computeLunarDate('2019-05-12'), paperRegisteredAt: '2025-03-01', paperLegacyType: 'BIRTH_CONFIRMATION' })[0]).toMatchObject({
+      severity: 'WARNING',
+    });
+  });
+
+  it('paper certificate: only a matching check by the issuing commune verifies it', () => {
+    const cert = { communeCode: '120101', certificateNo: '0157' };
+    const check = (c: Partial<Parameters<typeof registerBookStatus>[0] & object>) =>
+      registerBookStatus({ checked: true, entryNo: '0157', note: null, byCommuneCode: '120101', ...c }, cert);
+    expect(registerBookStatus(null, cert)).toEqual({ status: 'NEEDS_VERIFICATION', reason: 'NOT_CHECKED' });
+    expect(check({ checked: false })).toEqual({ status: 'NEEDS_VERIFICATION', reason: 'NOT_CHECKED' });
+    expect(check({ byCommuneCode: '120202' })).toEqual({ status: 'NEEDS_VERIFICATION', reason: 'OTHER_COMMUNE' });
+    expect(check({ entryNo: '0158' })).toEqual({ status: 'NEEDS_VERIFICATION', reason: 'NO_MATCH' });
+    expect(check({ entryNo: null })).toEqual({ status: 'NEEDS_VERIFICATION', reason: 'NO_MATCH' });
+    expect(check({})).toEqual({ status: 'VERIFIED', reason: null });
+    expect(check({ entryNo: '157' })).toEqual({ status: 'VERIFIED', reason: null }); // "0157" = "157"
+  });
+
+  it('who confirms: a parent under 15; from 15 the person with an ID card; without a card still a parent', () => {
+    const r = { today: '2026-11-25', motherIdNumber: '100000001', fatherIdNumber: '100000002' };
+    expect(confirmersFor({ ...r, dob: '2019-05-12', subjectIdNumber: null })).toEqual({ role: 'PARENT', nids: ['100000001', '100000002'] });
+    expect(confirmersFor({ ...r, dob: '2019-05-12', subjectIdNumber: '100000010' })).toEqual({ role: 'PARENT', nids: ['100000001', '100000002'] });
+    expect(confirmersFor({ ...r, dob: '2011-11-25', subjectIdNumber: '100000010' })).toEqual({ role: 'SUBJECT', nids: ['100000010'] }); // 15 today
+    expect(confirmersFor({ ...r, dob: '2011-11-26', subjectIdNumber: '100000010' })).toEqual({ role: 'PARENT', nids: ['100000001', '100000002'] }); // 15 tomorrow
+    expect(confirmersFor({ ...r, dob: '1990-01-01', subjectIdNumber: null })).toEqual({ role: 'PARENT', nids: ['100000001', '100000002'] });
+  });
+
+  it('the person’s own ID card: in the register with the same date of birth; then no parent ID is needed', () => {
+    const adult = { dob: '1996-04-02', lunarDob: computeLunarDate('1996-04-02') };
+    const ownCard = { nid: '100000010', lastNameKh: 'ស៊ុន', firstNameKh: 'ដារ៉ា', lastNameEn: 'SUN', firstNameEn: 'DARA', dob: '1996-04-02', gender: 'M' };
+    const noParentIds = { mother: { ...mother, idNumber: null }, father: null };
+    const c = (subject: ValidationContext['subject']) =>
+      codes({ ...adult, ...noParentIds }, { notification: null, expectedLunar: computeLunarDate('1996-04-02'), mother: null, father: null, subject }).filter(
+        (x) => !x.startsWith('PARENT_AGE'),
+      );
+    expect(c({ nid: '100000010', ref: ownCard })).toEqual([]);
+    expect(c(null)).toContain('PARENT_ID_MISSING');
+    expect(c({ nid: '100000099', ref: null })).toEqual(expect.arrayContaining(['SUBJECT_ID_NOT_FOUND', 'PARENT_ID_MISSING']));
+    expect(c({ nid: '100000010', ref: { ...ownCard, dob: '1996-04-03' } })).toContain('SUBJECT_DOB_MISMATCH');
   });
 
   it('stale lunar date is flagged', () => {

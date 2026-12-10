@@ -91,6 +91,7 @@ const STATUS_TONE: Record<string, keyof typeof TONE> = {
   AWAITING_BIOMETRICS: 'amber',
   ISSUED: 'green',
   DRAFT: 'slate',
+  NEEDS_VERIFICATION: 'amber',
   AWAITING_PARENT: 'amber',
   REQUESTED: 'amber',
   PENDING: 'amber',
