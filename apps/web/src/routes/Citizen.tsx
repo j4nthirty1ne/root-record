@@ -174,7 +174,7 @@ function InboxTab({ userId, token }: { userId: string; token: string }) {
     onSuccess: (r) => {
       toast.success(t('citizen.confirmedBirth', { id: r.kidc }));
       void q.refetch();
-      void qc.invalidateQueries({ queryKey: ['live', 'cdk-family', userId] });
+      void qc.invalidateQueries({ queryKey: ['cdk-family', userId] });
     },
     onError: (e) => toastError(e),
   });
@@ -232,8 +232,19 @@ function InboxTab({ userId, token }: { userId: string; token: string }) {
   );
 }
 
+/** A birth record is issued or corrected: the family list may have changed. */
+const FAMILY_CHANGES = /^EVENT record\.(created|corrected) \(publish\)$/;
+
+/**
+ * Not a 'live' query: reading the family is itself a CamDX message (getChildren), which would invalidate every live
+ * query and so call getChildren again, several times a second. It refreshes only when a record is created or corrected.
+ */
 function useFamily(userId: string, token: string) {
-  return useQuery({ queryKey: ['live', 'cdk-family', userId], queryFn: () => call(inst.GET('/camdigikey/me/family', { params: H(token) })) });
+  const { subscribe } = useExchange();
+  const q = useQuery({ queryKey: ['cdk-family', userId], queryFn: () => call(inst.GET('/camdigikey/me/family', { params: H(token) })) });
+  const { refetch } = q;
+  useEffect(() => subscribe((row) => FAMILY_CHANGES.test(row.service) && void refetch()), [subscribe, refetch]);
+  return q;
 }
 
 /** The signed-in young person and their children, as one list of birth records. */
