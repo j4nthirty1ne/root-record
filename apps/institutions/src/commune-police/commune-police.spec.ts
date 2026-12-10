@@ -10,7 +10,10 @@ const book = (bookNo: string, lines: Array<[string, string | null, string | null
   members: lines.map(([relationship, nid, kidc], i) => ({ seq: i + 1, relationship, nid, kidc })),
 });
 
-describe('chooseFamilyBook', () => {
+/** Family book: a prototype outside the MVP. These tests run only in `pnpm test:future` (RR_TEST_FUTURE=1). */
+const describeFuture = process.env.RR_TEST_FUTURE === '1' ? describe : describe.skip;
+
+describeFuture('chooseFamilyBook', () => {
   const ab = book('FB-A', [
     [R.HEAD, FATHER, null],
     [R.WIFE, MOTHER, null],
@@ -137,7 +140,7 @@ const request = (over: Partial<{ motherNid: string | null; fatherNid: string | n
   ...over,
 });
 
-describe('CommunePoliceService.addMember', () => {
+describeFuture('CommunePoliceService.addMember', () => {
   const familyA = [
     {
       id: 'b1',

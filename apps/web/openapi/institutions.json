@@ -3679,7 +3679,9 @@
             "$ref": "#/components/schemas/RootRecordDto"
           },
           "familyBook": {
-            "description": "family-book-member-add (commune police, via CamDX): the child added to the parents’ family book, or a pending task",
+            "nullable": true,
+            "description": "family-book-member-add (commune police, via CamDX): the child added to the parents’ family book, or a pending task. null while FEATURE_FAMILY_BOOK is off (future plan).",
+            "type": "object",
             "allOf": [
               {
                 "$ref": "#/components/schemas/FamilyBookOutcomeDto"
@@ -5173,7 +5175,9 @@
             "type": "string"
           },
           "familyBook": {
-            "description": "The commune police added the child to the family book (or opened a task)",
+            "nullable": true,
+            "description": "The commune police added the child to the family book (or opened a task); null while FEATURE_FAMILY_BOOK is off",
+            "type": "object",
             "allOf": [
               {
                 "$ref": "#/components/schemas/FamilyBookOutcomeDto"

@@ -6,6 +6,7 @@
  * ID application at 15 (no ID card yet, so a parent consents) → first ID card issued (register assigns the number) →
  * the teen opens CamDigiKey with the card and decides from then on → correction propagates → CamDigiKey KYC (mirrored API) →
  * audit log + minimisation report (down to parent fields).
+ * The family book (future plan) is checked only when the servers run with FEATURE_FAMILY_BOOK=true (`pnpm test:future`).
  * Every expectation is checked; the script exits 1 if any check fails.
  */
 import {
@@ -123,7 +124,13 @@ async function main(): Promise<void> {
   const [hg, hi] = await Promise.all([http(`GET`, `${GW}/health`), http('GET', `${INST}/health`)]);
   check('gateway healthy', hg.status === 200);
   check('institutions healthy', hi.status === 200);
+  // The family book is a prototype outside the MVP: its checks run only when the servers have it on.
+  const FAMILY_BOOK = (hi.body as Any)?.features?.familyBook === true;
+  info('family book (FEATURE_FAMILY_BOOK)', FAMILY_BOOK ? 'on: future-plan checks included' : 'off (MVP)');
   const registry = (await http<Any>('GET', `${GW}/registry`)).body;
+  if (!FAMILY_BOOK) {
+    check('MVP: the CamDX registry has no commune police member and no family-book service', !JSON.stringify(registry).match(/COMMUNE_POLICE|family-book/));
+  }
   for (const a of registry.acl as Any[]) {
     info(`ACL ${a.client.padEnd(36)} → ${a.service}`, `${a.allowedFields.join(', ') || '(no personal data)'}${a.minSubjectAge ? `  [subject ≥ ${a.minSubjectAge}]` : ''}`);
   }
@@ -241,29 +248,33 @@ async function main(): Promise<void> {
   const vRe = await http<Any>('GET', `${INST}/moi/verify/${reencoded}`);
   check('non-canonical signature encoding → status=invalid', vRe.body.status === 'invalid');
 
-  step('Family book: MOI told the commune police over CamDX (family-book-member-add) right after issuing the record');
-  const fbA = cA.body.familyBook as Any;
-  info('family book', fbA);
-  check(
-    "child added to the parents' family book FB-120101-0035 as កូន (line 3)",
-    fbA?.status === 'ADDED' && fbA.familyBookNo === 'FB-120101-0035' && fbA.seq === 3 && fbA.relationship === 'កូន',
-    fbA,
-  );
-  const bookA = await http<Any>('GET', `${INST}/commune-police/office/family-books/FB-120101-0035`);
-  const lineA = (bookA.body.members as Any[] | undefined)?.find((m: Any) => m.kidc === ridA);
-  check(
-    'the line came from MOI, with the birth record (certificate no., version 1) as evidence',
-    lineA?.source === 'MOI' && lineA.evidence?.recordRef?.certificateNo === recA.certificateNo && lineA.evidence?.recordRef?.version === 1,
-    lineA,
-  );
-  const fbMsg = ((await http<Any[]>('GET', `${GW}/exchange/requests/${fbA?.gatewayRequestId}`)).body ?? []).find((r: Any) => r.service?.endsWith('/family-book-member-add'));
-  const fieldsA = [...new Set(((fbMsg?.fieldsSent ?? []) as string[]).map((x) => x.split('.')[0]))].sort();
-  info('fields MOI sent', fieldsA.join(', '));
-  check(
-    "minimal: KIDC, name, sex, date of birth, parents' IDs, record ref (no informant, no occupation, no place of birth)",
-    fieldsA.join() === 'dob,fatherNid,firstNameEn,firstNameKh,gender,kidc,lastNameEn,lastNameKh,motherNid,recordRef',
-    fieldsA,
-  );
+  if (FAMILY_BOOK) {
+    step('Family book: MOI told the commune police over CamDX (family-book-member-add) right after issuing the record');
+    const fbA = cA.body.familyBook as Any;
+    info('family book', fbA);
+    check(
+      "child added to the parents' family book FB-120101-0035 as កូន (line 3)",
+      fbA?.status === 'ADDED' && fbA.familyBookNo === 'FB-120101-0035' && fbA.seq === 3 && fbA.relationship === 'កូន',
+      fbA,
+    );
+    const bookA = await http<Any>('GET', `${INST}/commune-police/office/family-books/FB-120101-0035`);
+    const lineA = (bookA.body.members as Any[] | undefined)?.find((m: Any) => m.kidc === ridA);
+    check(
+      'the line came from MOI, with the birth record (certificate no., version 1) as evidence',
+      lineA?.source === 'MOI' && lineA.evidence?.recordRef?.certificateNo === recA.certificateNo && lineA.evidence?.recordRef?.version === 1,
+      lineA,
+    );
+    const fbMsg = ((await http<Any[]>('GET', `${GW}/exchange/requests/${fbA?.gatewayRequestId}`)).body ?? []).find((r: Any) => r.service?.endsWith('/family-book-member-add'));
+    const fieldsA = [...new Set(((fbMsg?.fieldsSent ?? []) as string[]).map((x) => x.split('.')[0]))].sort();
+    info('fields MOI sent', fieldsA.join(', '));
+    check(
+      "minimal: KIDC, name, sex, date of birth, parents' IDs, record ref (no informant, no occupation, no place of birth)",
+      fieldsA.join() === 'dob,fatherNid,firstNameEn,firstNameKh,gender,kidc,lastNameEn,lastNameKh,motherNid,recordRef',
+      fieldsA,
+    );
+  } else {
+    check('MVP: MOI did not call the commune police (familyBook: null)', (cA.body as Any).familyBook === null, (cA.body as Any).familyBook);
+  }
 
   // ══ Scenario B ══════════════════════════════════════════════════════════
   section('B. Inconsistent data is caught by validation before saving');
@@ -291,10 +302,12 @@ async function main(): Promise<void> {
   const cB2 = await sendAndConfirm(draftB.registrationId, NID.B_MOTHER);
   expectStatus(cB2, 200, 'send to parents + mother confirms');
   info('KIDC', cB2.body.kidc);
-  const fbB = (cB2.body as Any).familyBook as Any;
-  check('the mother holds no family book → task “ត្រូវបង្កើតសៀវភៅគ្រួសារ” at the police post, the birth still registered', fbB?.status === 'PENDING_TASK' && fbB.task?.titleKh === 'ត្រូវបង្កើតសៀវភៅគ្រួសារ', fbB);
-  const tasksB = await http<Any[]>('GET', `${INST}/commune-police/office/tasks?status=OPEN`);
-  check('the task is open for this child', (tasksB.body ?? []).some((x: Any) => x.child?.kidc === cB2.body.kidc && x.status === 'OPEN'), tasksB.body);
+  if (FAMILY_BOOK) {
+    const fbB = (cB2.body as Any).familyBook as Any;
+    check('the mother holds no family book → task “ត្រូវបង្កើតសៀវភៅគ្រួសារ” at the police post, the birth still registered', fbB?.status === 'PENDING_TASK' && fbB.task?.titleKh === 'ត្រូវបង្កើតសៀវភៅគ្រួសារ', fbB);
+    const tasksB = await http<Any[]>('GET', `${INST}/commune-police/office/tasks?status=OPEN`);
+    check('the task is open for this child', (tasksB.body ?? []).some((x: Any) => x.child?.kidc === cB2.body.kidc && x.status === 'OPEN'), tasksB.body);
+  }
 
   // ══ Scenario C ══════════════════════════════════════════════════════════
   section(`C. School enrolment (${nameEn(S.C)}, ${S.C.kidc}, born ${S.C.dob})`);
@@ -563,6 +576,10 @@ async function main(): Promise<void> {
   const forbidden = ['placeOfBirth', 'lunarDob', 'residenceAtBirth', 'mother.idNumber', 'father.idNumber', 'mother.dob', 'father.dob'];
   check('MOEYS never received placeOfBirth / lunarDob / residence / parent ID numbers or DOBs', !moeysGot.some((f) => forbidden.some((x) => pathCovers(f, x) || pathCovers(x, f))), moeysGot);
   check('PASSPORT received nothing (only under-age request was refused)', !received.has('PASSPORT'));
+  if (!FAMILY_BOOK) {
+    const police = all.filter((a: Any) => a.providerMember === 'COMMUNE_POLICE' || String(a.service).includes('family-book'));
+    check('MVP: no message to the commune police in the whole audit log', police.length === 0, police);
+  }
 
   // ══ Tamper-evident audit log ════════════════════════════════════════════
   section('Audit hash chain — each entry hashes the one before it');
@@ -572,7 +589,7 @@ async function main(): Promise<void> {
 
   // ══ Summary ═════════════════════════════════════════════════════════════
   section('Summary');
-  console.log(`     ${passed} checks passed, ${failures.length} failed`);
+  console.log(`     ${passed} checks passed, ${failures.length} failed  (${FAMILY_BOOK ? 'with the family book: FEATURE_FAMILY_BOOK=true' : 'MVP: family book off'})`);
   for (const f of failures) console.log(`     ${C.red}✘ ${f}${C.reset}`);
   process.exit(failures.length ? 1 : 0);
 }

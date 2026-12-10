@@ -5,6 +5,7 @@ import { StrictMode, Suspense, lazy } from 'react';
 import { createRoot } from 'react-dom/client';
 import { RouterProvider, createBrowserRouter } from 'react-router';
 import { IS_EMBEDDED } from './lib/env';
+import { FEATURES, loadFeatures } from './lib/features';
 import { PrefsProvider } from './lib/prefs';
 import { listenRemote } from './lib/remote';
 import { initZoom } from './lib/zoom';
@@ -31,7 +32,8 @@ const queryClient = new QueryClient({
 
 const page = (el: React.ReactNode) => <Suspense fallback={<div className="p-8 text-slate-500">…</div>}>{el}</Suspense>;
 
-const router = createBrowserRouter([
+// The family book (/police) is a prototype outside the MVP: the route exists only with the feature on.
+const routes = () => [
   { path: '/', element: <Home /> },
   { path: '/presenter', element: page(<Presenter />) },
   { path: '/hospital', element: page(<Hospital />) },
@@ -40,28 +42,35 @@ const router = createBrowserRouter([
   { path: '/citizen', element: page(<Citizen />) },
   { path: '/school', element: page(<School />) },
   { path: '/id-office', element: page(<IdOffice />) },
-  { path: '/police', element: page(<Police />) },
+  ...(FEATURES.familyBook ? [{ path: '/police', element: page(<Police />) }] : []),
   { path: '/verify', element: page(<Verify />) },
   { path: '/exchange', element: page(<Exchange />) },
   { path: '*', element: <Home /> },
-]);
+];
 
 initZoom();
-// Presenter: move this pane to another URL of the same screen without reloading it (keeps toasts and scroll).
-if (IS_EMBEDDED) {
-  listenRemote<{ url: string }>('pane.navigate', async ({ url }) => {
-    await router.navigate(url, { replace: true });
-  });
+
+function start() {
+  const router = createBrowserRouter(routes());
+  // Presenter: move this pane to another URL of the same screen without reloading it (keeps toasts and scroll).
+  if (IS_EMBEDDED) {
+    listenRemote<{ url: string }>('pane.navigate', async ({ url }) => {
+      await router.navigate(url, { replace: true });
+    });
+  }
+
+  createRoot(document.getElementById('root')!).render(
+    <StrictMode>
+      <QueryClientProvider client={queryClient}>
+        <PrefsProvider>
+          <ExchangeProvider>
+            <RouterProvider router={router} />
+          </ExchangeProvider>
+        </PrefsProvider>
+      </QueryClientProvider>
+    </StrictMode>,
+  );
 }
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <PrefsProvider>
-        <ExchangeProvider>
-          <RouterProvider router={router} />
-        </ExchangeProvider>
-      </PrefsProvider>
-    </QueryClientProvider>
-  </StrictMode>,
-);
+// Which prototype features are on decides the routes and the presenter's steps: read it before the first render.
+void loadFeatures().then(start);

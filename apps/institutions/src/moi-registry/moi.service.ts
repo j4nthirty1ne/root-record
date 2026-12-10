@@ -25,6 +25,7 @@ import {
   RootRecordView,
   ServiceCode,
   ageInYears,
+  familyBookEnabled,
   areaLevel,
   areaPath,
   dateOnly,
@@ -697,7 +698,8 @@ export class MoiService {
 
     const qrToken = this.qrFor(rec);
     await this.publishSafe(EventType.RecordCreated, rec.rootRecordId, { kidc: rec.rootRecordId, notificationRef: reg.notificationRef });
-    const familyBook = await this.addToFamilyBook(rec);
+    // Family book: a prototype outside the MVP (FEATURE_FAMILY_BOOK). Off, MOI does not call the commune police at all.
+    const familyBook = familyBookEnabled() ? await this.addToFamilyBook(rec) : null;
     return {
       kidc: rec.rootRecordId,
       status: 'CONFIRMED',

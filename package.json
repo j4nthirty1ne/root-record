@@ -21,6 +21,7 @@
     "start": "tsx scripts/start-all.ts",
     "demo": "tsx scripts/demo.ts",
     "test:e2e": "jest -c tests/jest.config.js --runInBand",
+    "test:future": "tsx scripts/test-future.ts",
     "start:all": "tsx scripts/start-all.ts --web",
     "web:dev": "pnpm --filter @rr/web dev",
     "web:gen-api": "pnpm --filter @rr/web gen:api",

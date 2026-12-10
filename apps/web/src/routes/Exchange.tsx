@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { call, gw } from '../api/client';
 import { isOk, okStatus, shortService } from '../lib/exchange';
+import { FEATURES } from '../lib/features';
 import { useFieldLabel } from '../lib/fields';
 import { usePrefs } from '../lib/prefs';
 import { useExchange, useLiveInterval, type FeedRow } from '../realtime/ExchangeProvider';
@@ -13,8 +14,19 @@ import { Shell } from '../ui/Shell';
 import { cx } from '../ui/ui';
 
 type Node = 'MOH' | 'MOI' | 'CAMDIGIKEY' | 'MOEYS' | 'GDI' | 'PASSPORT' | 'COMMUNE_POLICE' | 'GATEWAY';
-/** Seven members on a ring around CamDX, clockwise from MoI at the top. */
-const POS: Record<Node, [number, number]> = {
+type Ring = Partial<Record<Node, [number, number]>>;
+/** The MVP: six members on a ring around CamDX. */
+const RING_MVP: Ring = {
+  GATEWAY: [50, 50],
+  MOH: [17, 30],
+  MOI: [50, 11],
+  CAMDIGIKEY: [83, 30],
+  MOEYS: [83, 70],
+  GDI: [50, 89],
+  PASSPORT: [17, 70],
+};
+/** With the family book on: seven members, clockwise from MoI at the top. */
+const RING_FAMILY_BOOK: Ring = {
   GATEWAY: [50, 50],
   MOI: [50, 11],
   CAMDIGIKEY: [79, 25],
@@ -27,7 +39,8 @@ const POS: Record<Node, [number, number]> = {
 const ICON: Record<Node, typeof Baby> = { MOH: Baby, MOI: Building2, CAMDIGIKEY: KeyRound, MOEYS: GraduationCap, GDI: IdCard, PASSPORT: Plane, COMMUNE_POLICE: BookUser, GATEWAY: Network };
 const COLOR: Record<Node, string> = { MOH: '#14b8a6', MOI: '#818cf8', CAMDIGIKEY: '#60a5fa', MOEYS: '#4ade80', GDI: '#fbbf24', PASSPORT: '#f472b6', COMMUNE_POLICE: '#fb923c', GATEWAY: '#38bdf8' };
 
-const asNode = (m: string): Node => (m in POS ? (m as Node) : 'GATEWAY');
+const ring = (): Ring => (FEATURES.familyBook ? RING_FAMILY_BOOK : RING_MVP);
+const asNode = (m: string): Node => (m in ring() ? (m as Node) : 'GATEWAY');
 
 interface Dot {
   id: string;
@@ -53,6 +66,7 @@ function Diagram() {
   const { subscribe } = useExchange();
   const [dots, setDots] = useState<(Dot & { delay: number })[]>([]);
   const [flash, setFlash] = useState<Record<string, { at: number; ok: boolean }>>({});
+  const POS = ring() as Record<Node, [number, number]>;
 
   useEffect(
     () =>

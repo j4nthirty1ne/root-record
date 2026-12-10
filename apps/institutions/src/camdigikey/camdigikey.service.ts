@@ -15,6 +15,7 @@ import {
   ServiceCode,
   ageInYears,
   dateOnly,
+  familyBookEnabled,
   fullNameEn,
   fullNameKh,
   kycIncorrectFields,
@@ -413,7 +414,8 @@ export class CamdigikeyService {
   /** The family book the signed-in holder keeps, from the commune police (family-book-get via CamDX). */
   async familyBook(authorization: string | undefined): Promise<{ book: unknown }> {
     const user = await this.userFromSession(authorization);
-    if (!user.nid) return { book: null };
+    // Family book: a prototype outside the MVP. Off, there is no book to read and no call to the commune police.
+    if (!user.nid || !familyBookEnabled()) return { book: null };
     const res = await this.gateway.raw({ method: 'GET', member: MemberCode.COMMUNE_POLICE, service: ServiceCode.familyBookGet, path: user.nid });
     if (res.status === 404) return { book: null };
     if (res.status >= 400) throw new HttpException(res.body as object, res.status);

@@ -1,11 +1,12 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, ChevronDown, Circle, ExternalLink, Loader2, PanelLeftClose, PanelLeftOpen, Play, RefreshCw, RotateCcw, Settings, Timer, XCircle } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { call, gw, inst } from '../api/client';
 import { errorCode, explain, toastError } from '../lib/errors';
+import { FEATURES } from '../lib/features';
 import { usePrefs } from '../lib/prefs';
 import { useDemoUsers } from '../lib/queries';
 import { sendRemote } from '../lib/remote';
@@ -13,7 +14,21 @@ import { ZOOMS, loadZoom, saveZoom, type Zoom } from '../lib/zoom';
 import { LivePill, Shell, THEMES } from '../ui/Shell';
 import { cx } from '../ui/ui';
 import { ExchangeLane } from './presenter/ExchangeLane';
-import { SCENARIOS, forgetSessions, resolveIds, type DemoCtx, type Panes, type Step } from './presenter/scenarios';
+import {
+  PATHS,
+  estimate,
+  forgetSessions,
+  formatSecs,
+  onPath,
+  resolveIds,
+  scenariosFor,
+  type DemoCtx,
+  type DemoPath,
+  type Panes,
+  type PathKey,
+  type Scenario,
+  type Step,
+} from './presenter/scenarios';
 
 type StepState = { status: 'idle' | 'running' | 'done' | 'failed'; message?: string };
 type ScenarioTimer = { scenario: string; start: number; end?: number };
@@ -35,15 +50,50 @@ function loadState(): State {
   }
 }
 
-/** `sidebar`: the scenario list is open (docked) on wide screens; collapsed, it is a slim rail. */
-type UiPrefs = { short: boolean; auto: boolean; single: boolean; sidebar: boolean };
+/** `path`: what "Next" walks through (3 or 5 minutes, or everything). `sidebar`: the scenario list is open (docked) on wide screens; collapsed, it is a slim rail. */
+type UiPrefs = { path: PathKey; auto: boolean; single: boolean; sidebar: boolean };
 function loadUi(): UiPrefs {
-  const d: UiPrefs = { short: true, auto: true, single: false, sidebar: true };
+  const d: UiPrefs = { path: '3', auto: true, single: false, sidebar: true };
   try {
-    return { ...d, ...(JSON.parse(localStorage.getItem(UI_KEY) ?? '{}') as Partial<UiPrefs>) };
+    const saved = { ...d, ...(JSON.parse(localStorage.getItem(UI_KEY) ?? '{}') as Partial<UiPrefs>) };
+    return PATHS.some((p) => p.key === saved.path) ? saved : { ...saved, path: d.path };
   } catch {
     return d;
   }
+}
+
+/** The demo path picker: 3 or 5 minutes, or everything, each with its number of presses and estimated time on stage. */
+function PathPicker({ value, onChange, scenarios }: { value: PathKey; onChange: (p: PathKey) => void; scenarios: Scenario[] }) {
+  const { t } = useTranslation();
+  const { n } = usePrefs();
+  const name: Record<PathKey, string> = { '3': t('presenter.path3'), '5': t('presenter.path5'), all: t('presenter.pathAll') };
+  return (
+    <div role="radiogroup" aria-label={t('presenter.path')} className="flex items-stretch gap-0.5 rounded-lg bg-white/10 p-0.5" data-testid="path-picker">
+      {PATHS.map((p) => {
+        const e = estimate(p, scenarios);
+        const active = p.key === value;
+        return (
+          <button
+            key={p.key}
+            type="button"
+            role="radio"
+            aria-checked={active}
+            data-testid={`path-${p.key}`}
+            onClick={() => onChange(p.key)}
+            title={p.scenarios.join(' · ')}
+            className={cx('rounded-md px-2 py-0.5 text-left leading-tight', active ? 'bg-white text-slate-900' : 'text-white/80 hover:bg-white/15')}
+          >
+            <span className="block whitespace-nowrap text-sm font-bold">
+              {name[p.key]} <span className="font-mono text-xs font-semibold opacity-60">{p.scenarios.join('')}</span>
+            </span>
+            <span className="block whitespace-nowrap text-[0.7rem] font-semibold opacity-80" data-testid={`path-${p.key}-estimate`}>
+              {n(e.steps)} {t('presenter.steps')} · ≈ {n(formatSecs(e.secs))}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
 }
 
 /** From this width the scenario list docks beside the screens; below it, it opens as a drawer over them. */
@@ -109,7 +159,8 @@ function PaneHeader({ pane, url, onChange, onReload }: { pane: 'L' | 'R'; url: s
     ...(users.data ?? []).map((u) => ({ url: `/citizen?as=${u.id}`, inst: 'citizen' as const, label: `CamDigiKey — ${u.nameLatin}` })),
     { url: '/school', inst: 'school', label: t('screens.school') },
     { url: '/id-office', inst: 'idOffice', label: t('screens.idOffice') },
-    { url: '/police', inst: 'police', label: t('screens.police') },
+    // Family book: a prototype outside the MVP, offered only with the feature on.
+    ...(FEATURES.familyBook ? [{ url: '/police', inst: 'police' as const, label: t('screens.police') }] : []),
     { url: '/verify', inst: 'verify', label: t('screens.verify') },
     { url: '/exchange', inst: 'exchange', label: t('screens.exchange') },
   ];
@@ -315,9 +366,6 @@ function SettingsMenu({ ui, setUi, resetting, onReset }: { ui: UiPrefs; setUi: (
       {open && (
         <div className="absolute right-0 top-full z-50 mt-2 w-80 divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white p-3 text-slate-800 shadow-2xl" data-testid="settings-menu">
           <div className="pb-2">
-            <Toggle checked={ui.short} onChange={(v) => setUi({ short: v })} testid="opt-short">
-              {t('presenter.short')}
-            </Toggle>
             <Toggle checked={ui.auto} onChange={(v) => setUi({ auto: v })} testid="opt-auto">
               {t('presenter.autoLayout')}
             </Toggle>
@@ -461,6 +509,9 @@ export default function Presenter() {
     [setPane],
   );
 
+  // Steps of prototype features (the family book) appear only when the feature is on.
+  const SCENARIOS = useMemo(() => scenariosFor(FEATURES), []);
+  const path: DemoPath = PATHS.find((p) => p.key === ui.path) ?? PATHS[0]!;
   const scenario = SCENARIOS.find((s) => s.key === state.scenario) ?? SCENARIOS[0]!;
   const setStep = (id: string, s: StepState) => setState((cur) => ({ ...cur, steps: { ...cur.steps, [id]: s } }));
 
@@ -469,7 +520,10 @@ export default function Presenter() {
     return ctx;
   }, []);
 
-  const eligible = (s: Step, steps = state.steps) => !(ui.short && s.optional) && steps[s.id]?.status !== 'done';
+  const onThisPath = (sc: Scenario) => path.scenarios.includes(sc.key);
+  /** What "Next" runs in a scenario: the path's steps; in a scenario outside the path (opened from its tab), its main steps. */
+  const counts = (sc: Scenario, s: Step) => (onThisPath(sc) ? onPath(path, sc, s) : !s.optional);
+  const eligible = (sc: Scenario, s: Step, steps = state.steps) => counts(sc, s) && steps[s.id]?.status !== 'done';
 
   const runStep = async (step: Step) => {
     const ctx = await ensureIds({ ...state.ctx }).catch((e: unknown) => {
@@ -487,7 +541,7 @@ export default function Presenter() {
     const finish = (s: StepState, extra: Partial<State> = {}) =>
       setState((cur) => {
         const steps = { ...cur.steps, [step.id]: s };
-        const left = owner.steps.some((x) => !(ui.short && x.optional) && steps[x.id]?.status !== 'done');
+        const left = owner.steps.some((x) => eligible(owner, x, steps));
         const timer = !left && cur.timer?.scenario === owner.key && !cur.timer.end ? { ...cur.timer, end: Date.now() } : cur.timer;
         return { ...cur, ...extra, steps, timer };
       });
@@ -515,17 +569,17 @@ export default function Presenter() {
     }
   };
 
-  const nextStep = scenario.steps.find((s) => eligible(s));
+  const nextStep = scenario.steps.find((s) => eligible(scenario, s));
   const scenarioIdx = SCENARIOS.findIndex((s) => s.key === state.scenario);
-  const nextScenario = SCENARIOS[scenarioIdx + 1];
+  const nextScenario = SCENARIOS.slice(scenarioIdx + 1).find(onThisPath);
+  const nextScenarioStep = nextScenario?.steps.find((s) => eligible(nextScenario, s));
 
   /** "Next": run the next step; at the end of a scenario, move on and run the next scenario's first step. */
   const goNext = () => {
     if (nextStep) return void runStep(nextStep);
     if (!nextScenario) return;
     setState((cur) => ({ ...cur, scenario: nextScenario.key }));
-    const first = nextScenario.steps.find((s) => eligible(s));
-    if (first) void runStep(first);
+    if (nextScenarioStep) void runStep(nextScenarioStep);
   };
   const busy = Object.values(state.steps).some((s) => s.status === 'running');
   const goNextRef = useRef(goNext);
@@ -595,7 +649,7 @@ export default function Presenter() {
   };
 
   const toggleSidebar = () => (docked ? setUi({ sidebar: !ui.sidebar }) : setDrawer((d) => !d));
-  const scenarioDone = (s: (typeof SCENARIOS)[number]) => s.steps.every((st) => (ui.short && st.optional) || state.steps[st.id]?.status === 'done');
+  const scenarioDone = (s: Scenario) => s.steps.every((st) => !counts(s, st) || state.steps[st.id]?.status === 'done');
 
   /** The full scenario list: docked beside the screens, or in the drawer on smaller screens. */
   const scenarioPanel = (
@@ -604,16 +658,20 @@ export default function Presenter() {
         {SCENARIOS.map((s) => {
           const done = scenarioDone(s);
           const active = state.scenario === s.key;
+          const off = !onThisPath(s);
           return (
             <button
               key={s.key}
               role="tab"
               aria-selected={active}
               data-testid={`scenario-${s.key}`}
+              data-on-path={!off}
+              title={off ? t('presenter.offPath') : undefined}
               onClick={() => setState((cur) => ({ ...cur, scenario: s.key }))}
               className={cx(
                 'flex min-w-0 items-center gap-1.5 rounded-lg px-2 py-1.5 text-left text-sm font-semibold',
                 active ? 'bg-slate-900 text-white' : done ? 'bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200' : 'bg-slate-100 text-slate-700 hover:bg-slate-200',
+                off && !active && 'border border-dashed border-slate-300 opacity-60',
               )}
             >
               <span className={cx('grid size-6 shrink-0 place-items-center rounded-md font-display font-bold', active ? 'bg-white/15' : 'bg-white')}>{done && !active ? '✓' : s.key}</span>
@@ -623,11 +681,12 @@ export default function Presenter() {
         })}
       </div>
       <div className="px-3 pb-1 font-display text-base font-bold leading-snug text-slate-900">{scenario.title[lang]}</div>
+      {!onThisPath(scenario) && <div className="mx-3 mb-1 rounded-md bg-amber-50 px-2 py-1 text-xs font-semibold text-amber-800">{t('presenter.offPath')}</div>}
       <ol ref={stepsRef} className="min-h-0 flex-1 space-y-1.5 overflow-y-auto px-2 pb-2">
         {scenario.steps.map((step) => {
           const st = state.steps[step.id] ?? { status: 'idle' };
           const isNext = nextStep?.id === step.id;
-          const skipped = ui.short && step.optional && st.status !== 'done';
+          const skipped = !counts(scenario, step) && st.status !== 'done';
           return (
             <li
               key={step.id}
@@ -685,11 +744,13 @@ export default function Presenter() {
       {SCENARIOS.map((s) => {
         const done = scenarioDone(s);
         const active = state.scenario === s.key;
+        const off = !onThisPath(s);
         return (
           <button
             key={s.key}
             type="button"
             aria-pressed={active}
+            data-on-path={!off}
             data-testid={`rail-scenario-${s.key}`}
             onClick={() => setState((cur) => ({ ...cur, scenario: s.key }))}
             title={`${s.key} · ${s.short[lang]}`}
@@ -697,6 +758,7 @@ export default function Presenter() {
             className={cx(
               'grid size-9 shrink-0 place-items-center rounded-lg font-display font-bold',
               active ? 'bg-slate-900 text-white' : done ? 'bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200' : 'bg-slate-100 text-slate-700 hover:bg-slate-200',
+              off && !active && 'border border-dashed border-slate-300 opacity-60',
             )}
           >
             {done && !active ? '✓' : s.key}
@@ -707,7 +769,7 @@ export default function Presenter() {
       {scenario.steps.map((step) => {
         const st = state.steps[step.id] ?? { status: 'idle' };
         const isNext = nextStep?.id === step.id;
-        const skipped = ui.short && step.optional && st.status !== 'done';
+        const skipped = !counts(scenario, step) && st.status !== 'done';
         return (
           <span
             key={step.id}
@@ -763,6 +825,7 @@ export default function Presenter() {
           </button>
           <LivePill dark />
           <ScenarioClock timer={state.timer} scenario={state.scenario} />
+          <PathPicker value={path.key} onChange={(p) => setUi({ path: p })} scenarios={SCENARIOS} />
           <div className="ml-auto flex items-center gap-2">
             <SettingsMenu ui={ui} setUi={setUi} resetting={resetting} onReset={() => void reset()} />
             <button
@@ -775,9 +838,7 @@ export default function Presenter() {
             >
               {busy ? <Loader2 className="size-5 animate-spin" /> : null}
               {nextStep || nextScenario ? `${t('presenter.next')} →` : '✓'}
-              {(nextStep ?? nextScenario?.steps.find((s) => eligible(s))) && (
-                <span className="rounded bg-white/20 px-1.5 font-mono text-sm">{(nextStep ?? nextScenario!.steps.find((s) => eligible(s)))!.id}</span>
-              )}
+              {(nextStep ?? nextScenarioStep) && <span className="rounded bg-white/20 px-1.5 font-mono text-sm">{(nextStep ?? nextScenarioStep)!.id}</span>}
             </button>
           </div>
         </header>

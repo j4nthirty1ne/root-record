@@ -1,4 +1,5 @@
 import { ApiError, call, gw, inst, type I } from '../../api/client';
+import type { Features } from '../../lib/features';
 import { localDateTimeInput } from '../../lib/format';
 import { sendRemote } from '../../lib/remote';
 import { PRESETS } from '../Hospital';
@@ -37,8 +38,14 @@ export interface Step {
   run?: (ctx: DemoCtx) => Promise<StepResult>;
   overlay?: { en: string; km: string };
   expectsRejection?: boolean;
-  /** Skipped by "Next" in the 3-minute short version. */
+  /** Not on the 3- and 5-minute paths: run it from its ▶, or with the "All" path. */
   optional?: boolean;
+  /** Rough time on stage in seconds (saying the line + the step running), for the path estimates. */
+  secs: number;
+  /** Shown only with this prototype feature on (future plan, outside the MVP). */
+  feature?: keyof Features;
+  /** The MVP version of a step that the feature changes: shown only with the feature off. */
+  withoutFeature?: keyof Features;
 }
 
 export interface Scenario {
@@ -165,6 +172,8 @@ export const SCENARIOS: Scenario[] = [
     steps: [
       {
         id: 'A1',
+
+        secs: 20,
         label: { en: 'Hospital sends notice', km: 'មន្ទីរពេទ្យផ្ញើសេចក្តីជូនដំណឹង' },
         say: {
           en: 'A baby boy is born at Calmette, in Wat Phnom. His family lives in Tonle Basak, so the hospital notifies Tonle Basak — weight stays at MoH.',
@@ -178,6 +187,8 @@ export const SCENARIOS: Scenario[] = [
       },
       {
         id: 'A2',
+
+        secs: 12,
         label: { en: 'Registrar sends to parents', km: 'មន្ត្រីផ្ញើទៅឪពុកម្តាយ' },
         say: { en: 'Everything was pre-filled and all checks pass. One click asks the parents in CamDigiKey.', km: 'ទិន្នន័យបំពេញរួច និងត្រឹមត្រូវ។ ចុចម្តង ស្នើឪពុកម្តាយក្នុង CamDigiKey។' },
         panes: (ctx) => [`/commune?reg=${ctx.regA ?? ''}`, cit(U.motherA)],
@@ -189,6 +200,8 @@ export const SCENARIOS: Scenario[] = [
       },
       {
         id: 'A3',
+
+        secs: 15,
         label: { en: 'Mother confirms', km: 'ម្តាយបញ្ជាក់' },
         say: {
           en: 'The mother confirms on her phone. The birth record gets its KIDC, a register-book entry and a signed QR.',
@@ -205,6 +218,8 @@ export const SCENARIOS: Scenario[] = [
       },
       {
         id: 'A4',
+
+        secs: 22,
         label: { en: 'Certificate & public QR check', km: 'សំបុត្រកំណើត និងការផ្ទៀងផ្ទាត់ QR' },
         say: {
           en: "Anyone can verify the certificate — valid, which certificate, the child's name, which commune, which date. No parents' data, no KIDC.",
@@ -220,6 +235,9 @@ export const SCENARIOS: Scenario[] = [
       },
       {
         id: 'A5',
+
+        secs: 15,
+        feature: 'familyBook',
         label: { en: 'Family book updated automatically', km: 'សៀវភៅគ្រួសារធ្វើបច្ចុប្បន្នភាពដោយស្វ័យប្រវត្តិ' },
         say: {
           en: "When MOI issued the record it called the commune police over CamDX (family-book-member-add) with only the KIDC, the baby's name, sex and date of birth, and the parents' IDs. SOVANN is already a child (កូន) in his parents' family book. Nobody brings the birth certificate to the police post.",
@@ -246,6 +264,8 @@ export const SCENARIOS: Scenario[] = [
     steps: [
       {
         id: 'B1',
+
+        secs: 12,
         label: { en: 'Hospital notice with a name typo', km: 'សេចក្តីជូនដំណឹងមានឈ្មោះខុស' },
         say: { en: 'Family name “ចាន់” was typed as “KHAN”. The commune sees the rule immediately.', km: 'នាមត្រកូល “ចាន់” ត្រូវបានវាយជា “KHAN”។ ឃុំឃើញច្បាប់ភ្លាមៗ។' },
         panes: () => ['/hospital', '/commune'],
@@ -256,6 +276,8 @@ export const SCENARIOS: Scenario[] = [
       },
       {
         id: 'B2',
+
+        secs: 12,
         label: { en: 'Clerk types the wrong gender', km: 'មន្ត្រីវាយភេទខុស' },
         say: { en: 'The clerk changes gender to male; the hospital said female. Not saved — the rule is shown inline.', km: 'មន្ត្រីប្តូរភេទជាប្រុស ប៉ុន្តែមន្ទីរពេទ្យថាស្រី។ មិនរក្សាទុក — ច្បាប់បង្ហាញភ្លាម។' },
         panes: (ctx) => [`/commune?reg=${ctx.regB ?? ''}`, '/exchange'],
@@ -271,6 +293,8 @@ export const SCENARIOS: Scenario[] = [
       },
       {
         id: 'B3',
+
+        secs: 10,
         optional: true,
         label: { en: 'Clerk fixes the Latin family name', km: 'មន្ត្រីកែនាមត្រកូលឡាតាំង' },
         say: { en: 'CHAN SOPHEA — all checks pass.', km: 'CHAN SOPHEA — ការត្រួតពិនិត្យទាំងអស់ត្រឹមត្រូវ។' },
@@ -285,7 +309,27 @@ export const SCENARIOS: Scenario[] = [
       },
       {
         id: 'B4',
+
+        secs: 15,
         optional: true,
+        withoutFeature: 'familyBook',
+        label: { en: 'Send to parents → mother confirms', km: 'ផ្ញើទៅឪពុកម្តាយ → ម្តាយបញ្ជាក់' },
+        say: { en: 'Only now are the parents asked, and the record is issued.', km: 'ទើបតែពេលនេះ ទើបស្នើឪពុកម្តាយ ហើយកំណត់ត្រាត្រូវបានចេញ។' },
+        panes: (ctx) => [`/commune?reg=${ctx.regB ?? ''}`, cit(U.motherB)],
+        run: async (ctx) => {
+          if (!ctx.regB) throw new ApiError(0, 'ORDER', 'Run B1 first');
+          await call(inst.POST('/moi/registrations/{id}/send-to-parents', { params: { path: { id: ctx.regB } } }));
+          await new Promise((r) => setTimeout(r, 1800)); // let the audience see the request arrive
+          const r = await confirmAs(U.motherB, ctx.regB);
+          return { message: r.kidc };
+        },
+      },
+      {
+        id: 'B4',
+
+        secs: 15,
+        optional: true,
+        feature: 'familyBook',
         label: { en: 'Send to parents → mother confirms', km: 'ផ្ញើទៅឪពុកម្តាយ → ម្តាយបញ្ជាក់' },
         say: {
           en: 'Only now are the parents asked, and the record is issued. The mother has no family book yet, so the police post gets a task instead.',
@@ -297,7 +341,7 @@ export const SCENARIOS: Scenario[] = [
           await call(inst.POST('/moi/registrations/{id}/send-to-parents', { params: { path: { id: ctx.regB } } }));
           await new Promise((r) => setTimeout(r, 1800)); // let the audience see the request arrive
           const r = await confirmAs(U.motherB, ctx.regB);
-          return { message: `${r.kidc} · ${r.familyBook.task?.titleKh ?? r.familyBook.status}`, panes: ['/police', cit(U.motherB)] };
+          return { message: `${r.kidc} · ${r.familyBook?.task?.titleKh ?? r.familyBook?.status ?? ''}`, panes: ['/police', cit(U.motherB)] };
         },
       },
     ],
@@ -309,6 +353,8 @@ export const SCENARIOS: Scenario[] = [
     steps: [
       {
         id: 'C1',
+
+        secs: 15,
         label: { en: 'School tries without consent', km: 'សាលាព្យាយាមដោយគ្មានការយល់ព្រម' },
         say: { en: 'CamDX refuses: the record holds personal data and nobody in the family agreed.', km: 'CamDX បដិសេធ៖ គ្មាននរណាម្នាក់ក្នុងគ្រួសារយល់ព្រម។' },
         panes: () => ['/school', '/exchange'],
@@ -320,6 +366,8 @@ export const SCENARIOS: Scenario[] = [
       },
       {
         id: 'C2',
+
+        secs: 16,
         label: { en: 'School requests access', km: 'សាលាស្នើសុំការអនុញ្ញាត' },
         say: {
           en: 'The school asks for the child’s names, date of birth, gender and the parents’ names — not their ID numbers. The request goes to the parents’ CamDigiKey.',
@@ -335,6 +383,8 @@ export const SCENARIOS: Scenario[] = [
       },
       {
         id: 'C3',
+
+        secs: 12,
         optional: true,
         label: { en: 'A stranger tries to approve', km: 'អ្នកដទៃព្យាយាមយល់ព្រម' },
         say: { en: 'The birth record proves who the parents are — anyone else is refused.', km: 'សំបុត្រកំណើតបញ្ជាក់ថាអ្នកណាជាឪពុកម្តាយ — អ្នកដទៃត្រូវបដិសេធ។' },
@@ -348,6 +398,8 @@ export const SCENARIOS: Scenario[] = [
       },
       {
         id: 'C4',
+
+        secs: 16,
         label: { en: 'Mother approves', km: 'ម្តាយយល់ព្រម' },
         say: { en: 'One tap. The school form fills itself — read-only, straight from the root record.', km: 'ចុចម្តង។ ទម្រង់សាលាបំពេញដោយខ្លួនឯង — ពីកំណត់ត្រាដើម។' },
         panes: () => ['/school', cit(U.motherC)],
@@ -363,6 +415,8 @@ export const SCENARIOS: Scenario[] = [
       },
       {
         id: 'C5',
+
+        secs: 10,
         optional: true,
         label: { en: 'Enrol in grade 1', km: 'ចុះឈ្មោះថ្នាក់ទី ១' },
         say: { en: 'Staff only choose the class. Nothing typed about the child.', km: 'បុគ្គលិកជ្រើសរើសតែថ្នាក់។ មិនវាយអ្វីអំពីកុមារ។' },
@@ -382,6 +436,8 @@ export const SCENARIOS: Scenario[] = [
     steps: [
       {
         id: 'D1',
+
+        secs: 8,
         label: { en: 'Fast-forward to age 15', km: 'រំលងទៅអាយុ ១៥' },
         say: {
           en: 'PICH MAKARA turns 15 today and applies for his first ID card. No ID card yet means no CamDigiKey account.',
@@ -392,6 +448,8 @@ export const SCENARIOS: Scenario[] = [
       },
       {
         id: 'D2',
+
+        secs: 15,
         label: { en: 'ID office requests consent', km: 'ការិយាល័យស្នើការយល់ព្រម' },
         say: { en: 'Makara can’t approve without CamDigiKey, so the request goes to his parents.', km: 'មករាមិនអាចយល់ព្រមបានទេ ព្រោះគ្មាន CamDigiKey ដូច្នេះសំណើទៅឪពុកម្តាយ។' },
         panes: () => ['/id-office', cit(U.fatherD)],
@@ -404,6 +462,8 @@ export const SCENARIOS: Scenario[] = [
       },
       {
         id: 'D3',
+
+        secs: 15,
         label: { en: 'Father approves', km: 'ឪពុកយល់ព្រម' },
         say: {
           en: 'His father approves. The application fills itself from the birth record; Makara comes in person for photo and fingerprints.',
@@ -423,6 +483,8 @@ export const SCENARIOS: Scenario[] = [
       },
       {
         id: 'D4',
+
+        secs: 20,
         label: { en: 'Photo, fingerprints → ID card', km: 'រូបថត ស្នាមម្រាមដៃ → អត្តសញ្ញាណប័ណ្ណ' },
         say: {
           en: 'At the counter: photo, fingerprints, height. The national ID register gives Makara his number.',
@@ -445,6 +507,8 @@ export const SCENARIOS: Scenario[] = [
       },
       {
         id: 'D5',
+
+        secs: 18,
         label: { en: 'Makara opens CamDigiKey with his card', km: 'មករាបើក CamDigiKey ដោយប័ណ្ណរបស់គាត់' },
         say: {
           en: 'With his new card Makara opens his own CamDigiKey account. From now on, he decides.',
@@ -467,6 +531,8 @@ export const SCENARIOS: Scenario[] = [
       },
       {
         id: 'D6',
+
+        secs: 15,
         optional: true,
         label: { en: 'Now only Makara decides', km: 'ឥឡូវមានតែមករាសម្រេច' },
         say: {
@@ -485,6 +551,8 @@ export const SCENARIOS: Scenario[] = [
       },
       {
         id: 'D7',
+
+        secs: 15,
         optional: true,
         label: { en: 'Under 15? Nothing is released', km: 'ក្រោម ១៥? គ្មានទិន្នន័យបញ្ចេញ' },
         say: { en: 'The ID office tries a 6-year-old. Even with the mother’s consent, CamDX releases nothing.', km: 'ការិយាល័យព្យាយាមកុមារអាយុ ៦ ឆ្នាំ។ ទោះម្តាយយល់ព្រម CamDX មិនបញ្ចេញអ្វីទេ។' },
@@ -510,6 +578,8 @@ export const SCENARIOS: Scenario[] = [
     steps: [
       {
         id: 'E1',
+
+        secs: 12,
         label: { en: 'Setup: school + ID office hold the record', km: 'រៀបចំ៖ សាលា និងការិយាល័យអត្តសញ្ញាណមានកំណត់ត្រា' },
         say: {
           en: 'TEP CHANMONEY (16) is enrolled and has applied for an ID; her mother approved both (no ID card yet, so no CamDigiKey). The Latin name was misspelled at birth.',
@@ -530,6 +600,8 @@ export const SCENARIOS: Scenario[] = [
       },
       {
         id: 'E2',
+
+        secs: 20,
         label: { en: 'Clerk corrects the spelling', km: 'មន្ត្រីកែអក្ខរាវិរុទ្ធ' },
         say: { en: 'One administrative correction at the commune… and the school updates by itself.', km: 'ការកែតម្រូវរដ្ឋបាលមួយនៅឃុំ… ហើយសាលាធ្វើបច្ចុប្បន្នភាពដោយខ្លួនឯង។' },
         panes: (ctx) => [`/commune?tab=corrections&record=${ctx.ids?.E ?? ''}`, '/school?school=S-PP-002'],
@@ -540,6 +612,8 @@ export const SCENARIOS: Scenario[] = [
       },
       {
         id: 'E3',
+
+        secs: 10,
         optional: true,
         label: { en: 'ID office updated too', km: 'ការិយាល័យអត្តសញ្ញាណក៏បានធ្វើបច្ចុប្បន្នភាព' },
         say: { en: 'Only institutions that already hold the record are told, and only about fields they hold.', km: 'មានតែស្ថាប័នដែលមានកំណត់ត្រាប៉ុណ្ណោះត្រូវបានជូនដំណឹង ហើយតែចន្លោះដែលពួកគេមាន។' },
@@ -554,6 +628,8 @@ export const SCENARIOS: Scenario[] = [
     steps: [
       {
         id: 'F1',
+
+        secs: 20,
         label: { en: 'Clerk tries a completely different name', km: 'មន្ត្រីព្យាយាមដាក់ឈ្មោះខុសគ្នាទាំងស្រុង' },
         say: { en: '“SAO VICHEKA” is not a spelling fix. The commune cannot do it: COURT_ORDER_REQUIRED.', km: '“SAO VICHEKA” មិនមែនជាការកែអក្ខរាវិរុទ្ធ។ ឃុំមិនអាចធ្វើបាន៖ ត្រូវការដីកាតុលាការ។' },
         panes: (ctx) => [`/commune?tab=corrections&record=${ctx.ids?.E ?? ''}`, '/exchange'],
@@ -566,6 +642,48 @@ export const SCENARIOS: Scenario[] = [
     ],
   },
 ];
+
+// ── demo paths ─────────────────────────────────────────────────────────────
+export type PathKey = '3' | '5' | 'all';
+export interface DemoPath {
+  key: PathKey;
+  /** Scenarios "Next" walks through, in order. The others stay available from their tabs. */
+  scenarios: Scenario['key'][];
+  /** Also run the optional steps. */
+  optional: boolean;
+}
+/**
+ * 3 minutes: register a birth, reuse it at school with consent, correct it once. 5 minutes adds the hand-over to the
+ * teen at 15 and the court-order refusal. B (errors caught) is on neither path: open it from its tab when asked.
+ */
+export const PATHS: DemoPath[] = [
+  { key: '3', scenarios: ['A', 'C', 'E'], optional: false },
+  { key: '5', scenarios: ['A', 'C', 'D', 'E', 'F'], optional: false },
+  { key: 'all', scenarios: ['A', 'B', 'C', 'D', 'E', 'F'], optional: true },
+];
+/** Opening and closing lines, on top of the steps. */
+export const FRAME_SECS = 25;
+
+/** The scenarios with only the steps the current features allow (A5 and the family-book B4 need the family book). */
+export function scenariosFor(f: Features): Scenario[] {
+  const shown = (s: Step) => (!s.feature || f[s.feature]) && (!s.withoutFeature || !f[s.withoutFeature]);
+  return SCENARIOS.map((sc) => ({ ...sc, steps: sc.steps.filter(shown) }));
+}
+
+/** Whether a step is part of a path. */
+export const onPath = (path: DemoPath, sc: Scenario, s: Step) => path.scenarios.includes(sc.key) && (path.optional || !s.optional);
+
+/** Presses and estimated time on stage for a path. */
+export function estimate(path: DemoPath, scenarios: Scenario[]): { steps: number; secs: number } {
+  const steps = scenarios.flatMap((sc) => sc.steps.filter((s) => onPath(path, sc, s)));
+  return { steps: steps.length, secs: FRAME_SECS + steps.reduce((t, s) => t + s.secs, 0) };
+}
+
+/** "m:ss", rounded to 5 s. */
+export function formatSecs(secs: number): string {
+  const r = Math.round(secs / 5) * 5;
+  return `${Math.floor(r / 60)}:${String(r % 60).padStart(2, '0')}`;
+}
 
 /** Exposed for the rehearsal script. */
 export const _internals = { login, waitFor };

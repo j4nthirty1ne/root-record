@@ -6,7 +6,7 @@ how the prototype works. See the [README](../README.md) for the data model and A
 
 1. [System overview](#1-system-overview)
 2. [Birth registration](#2-birth-registration)
-   - [Family book after birth](#family-book-after-birth)
+   - [Family book after birth (future plan)](#family-book-after-birth-future-plan)
 3. [Reusing the record (school, ID office, passport)](#3-reusing-the-record-school-id-office-passport)
 4. [Corrections](#4-corrections)
 5. [CamDigiKey KYC](#5-camdigikey-kyc)
@@ -41,7 +41,7 @@ flowchart LR
     MOEYS[MoEYS school]
     GDI[GDI ID office]
     PASS[Passport office]
-    POL[Commune police<br/>family books]
+    POL[Commune police<br/>family books<br/>future plan: FEATURE_FAMILY_BOOK]
   end
 
   MOH <--> GW
@@ -96,9 +96,12 @@ sequenceDiagram
   M-->>V: valid · commune · issue date (no personal data)
 ```
 
-### Family book after birth
+### Family book after birth (future plan)
 
-Right after the record is issued, MoI adds the child to the parents' family book at the commune police post
+> Prototype outside the MVP, off unless `FEATURE_FAMILY_BOOK=true`. Off, MoI does not make this call and the commune
+> police services do not exist on the gateway.
+
+With the flag on, right after the record is issued, MoI adds the child to the parents' family book at the commune police post
 (ប៉ុស្តិ៍នគរបាលរដ្ឋបាល). It sends only what the book needs. If neither parent holds a book (as head of family or
 spouse), the police post gets a task instead; the registration stands either way.
 

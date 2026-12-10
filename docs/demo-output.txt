@@ -8,6 +8,8 @@
 [1m[01] Both services up; gateway ACL matrix[0m
      [32m✔[0m gateway healthy
      [32m✔[0m institutions healthy
+     [2mfamily book (FEATURE_FAMILY_BOOK):[0m off (MVP)
+     [32m✔[0m MVP: the CamDX registry has no commune police member and no family-book service
      [2mACL CAMBODIA/GOV/MOH/BIRTH_NOTIFY        → MOI/CIVIL_REGISTRY/createDraft:[0m (no personal data)
      [2mACL CAMBODIA/GOV/MOH/BIRTH_NOTIFY        → MOI/CIVIL_REGISTRY/lookupParent:[0m nid, lastNameKh, firstNameKh, lastNameEn, firstNameEn, residence
      [2mACL CAMBODIA/GOV/CAMDIGIKEY/CONSENT      → MOI/CIVIL_REGISTRY/getGuardians:[0m kidc, lastNameKh, firstNameKh, lastNameEn, firstNameEn, dob, guardians
@@ -15,8 +17,6 @@
      [2mACL CAMBODIA/GOV/CAMDIGIKEY/CONSENT      → MOI/CIVIL_REGISTRY/confirmRegistration:[0m (no personal data)
      [2mACL CAMBODIA/GOV/GDI/ID_REGISTRY         → MOI/CIVIL_REGISTRY/registerNationalId:[0m nid, lastNameKh, firstNameKh, lastNameEn, firstNameEn, gender, dob, nationality, heightCm, placeOfBirth, address, distinguishingMarks, issuedDate, expiredDate, mrz
      [2mACL CAMBODIA/GOV/CAMDIGIKEY/CONSENT      → MOI/CIVIL_REGISTRY/getIdCard:[0m nid, lastNameKh, firstNameKh, lastNameEn, firstNameEn, gender, dob, nationality, heightCm, placeOfBirth, address, distinguishingMarks, issuedDate, expiredDate, mrz
-     [2mACL CAMBODIA/GOV/MOI/CIVIL_REGISTRY      → COMMUNE_POLICE/HOUSEHOLD_REGISTRY/family-book-member-add:[0m (no personal data)
-     [2mACL CAMBODIA/GOV/CAMDIGIKEY/CONSENT      → COMMUNE_POLICE/HOUSEHOLD_REGISTRY/family-book-get:[0m (no personal data)
      [2mACL CAMBODIA/GOV/MOEYS/SIS               → CAMDIGIKEY/CONSENT/createConsentRequest:[0m (no personal data)
      [2mACL CAMBODIA/GOV/GDI/ID_REGISTRY         → CAMDIGIKEY/CONSENT/createConsentRequest:[0m (no personal data)
      [2mACL CAMBODIA/GOV/PASSPORT/PASSPORT_REGISTRY → CAMDIGIKEY/CONSENT/createConsentRequest:[0m (no personal data)
@@ -40,8 +40,8 @@
 
 [1m[02] MOH: hospital birth notification (→ MOI draft via gateway)[0m
      [32m✔[0m POST /moh/notifications → HTTP 201
-     [2mMOH notification:[0m f266c417-6288-43ee-943d-b282e33fd1f1 status=SENT_TO_MOI
-     [2mMOI draft:[0m 09475672-b3f9-4430-8835-8c6b0484fd66 child=កែវ សុវណ្ណ / KEO SOVANN gender=M dob=2026-12-10
+     [2mMOH notification:[0m e2a013fc-0bf8-4383-8cb5-aef5a246beca status=SENT_TO_MOI
+     [2mMOI draft:[0m 060ccf1c-e03f-4b8e-bde9-af74f0879eb0 child=កែវ សុវណ្ណ / KEO SOVANN gender=M dob=2026-12-10
      [2mparents (filled from the national ID register):[0m mother=SOK CHANNARY 1995-03-12, father=KEO RITHY
      [2mplace of birth:[0m {"code":"12010103","village":"ភូមិ៣","commune":"សង្កាត់ទន្លេបាសាក់","district":"ខណ្ឌចំការមន","province":"រាជធានីភ្នំពេញ","country":"កម្ពុជា"}
      [2mresidence at birth (from the mother):[0m {"code":"12010103","village":"ភូមិ៣","commune":"សង្កាត់ទន្លេបាសាក់","district":"ខណ្ឌចំការមន","province":"រាជធានីភ្នំពេញ"}
@@ -63,8 +63,8 @@
 
 [1m[05] Mother confirms in CamDigiKey → CONFIRMED, KIDC + register entry + signed QR[0m
      [32m✔[0m confirm → HTTP 200
-     [2mKIDC:[0m 1419027964
-     [2mQR token:[0m eyJxIjoicG83VGRtVHFOaEJfUlZkdiIsImMiOiIxMjAxMDEiLCJkIjoiMjAy…
+     [2mKIDC:[0m 1033761133
+     [2mQR token:[0m eyJxIjoiOUxmdHBjM1pZUGFDS3I3dyIsImMiOiIxMjAxMDEiLCJkIjoiMjAy…
      [32m✔[0m KIDC (prototype): 1 + 8 random digits + Mod 11 check digit
      [32m✔[0m record.created event delivered → MOH notification linked to the KIDC
 
@@ -88,61 +88,53 @@
      [2mforged token (issue date changed to 2001-01-01):[0m {"status":"invalid","reason":"SIGNATURE_INVALID"}
      [32m✔[0m forged QR → status=invalid
      [32m✔[0m non-canonical signature encoding → status=invalid
-
-[1m[08] Family book: MOI told the commune police over CamDX (family-book-member-add) right after issuing the record[0m
-     [2mfamily book:[0m {"status":"ADDED","familyBookNo":"FB-120101-0035","seq":3,"relationship":"កូន","task":null,"gatewayRequestId":"426c7a04-63f4-41ba-94d3-e9ac42d0b2f6"}
-     [32m✔[0m child added to the parents' family book FB-120101-0035 as កូន (line 3)
-     [32m✔[0m the line came from MOI, with the birth record (certificate no., version 1) as evidence
-     [2mfields MOI sent:[0m dob, fatherNid, firstNameEn, firstNameKh, gender, kidc, lastNameEn, lastNameKh, motherNid, recordRef
-     [32m✔[0m minimal: KIDC, name, sex, date of birth, parents' IDs, record ref (no informant, no occupation, no place of birth)
+     [32m✔[0m MVP: MOI did not call the commune police (familyBook: null)
 
 [1m[36m━━━ B. Inconsistent data is caught by validation before saving ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━[0m
 
-[1m[09] Hospital typed the Latin name inconsistently: Kh "ចាន់ សុភា" vs Latin "KHAN SOPHEA"[0m
+[1m[08] Hospital typed the Latin name inconsistently: Kh "ចាន់ សុភា" vs Latin "KHAN SOPHEA"[0m
      [2missue ERROR:[0m NAME_ROMANISATION_MISMATCH (NAME_LATIN_SPELLING) — Child: Latin family name "KHAN" is not a plausible romanisation of "ចាន់"
      [32m✔[0m draft flagged NAME_ROMANISATION_MISMATCH
 
-[1m[10] Registrar tries to send the flawed draft to the parents[0m
+[1m[09] Registrar tries to send the flawed draft to the parents[0m
      [32m✔[0m blocked with VALIDATION_FAILED (parents are not asked)
 
-[1m[11] Clerk edit with a gender typo (M, hospital said F) — must NOT be saved[0m
+[1m[10] Clerk edit with a gender typo (M, hospital said F) — must NOT be saved[0m
      [2missue ERROR:[0m NAME_ROMANISATION_MISMATCH — Child: Latin family name "KHAN" is not a plausible romanisation of "ចាន់"
      [2missue ERROR:[0m GENDER_MISMATCH_HOSPITAL — Gender M does not match the hospital birth notification (F)
      [32m✔[0m 422 VALIDATION_FAILED incl. GENDER_MISMATCH_HOSPITAL
      [32m✔[0m stored draft unchanged (gender still F)
 
-[1m[12] Clerk fixes the Latin family name → saved clean; mother confirms[0m
+[1m[11] Clerk fixes the Latin family name → saved clean; mother confirms[0m
      [32m✔[0m PATCH lastNameEn=CHAN → HTTP 200
      [32m✔[0m no remaining issues
      [32m✔[0m send to parents + mother confirms → HTTP 200
-     [2mKIDC:[0m 1432208063
-     [32m✔[0m the mother holds no family book → task “ត្រូវបង្កើតសៀវភៅគ្រួសារ” at the police post, the birth still registered
-     [32m✔[0m the task is open for this child
+     [2mKIDC:[0m 1601164262
 
 [1m[36m━━━ C. School enrolment (HENG DALIN, 1760895687, born 2020-10-26) ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━[0m
 
-[1m[13] Isolation probe: MOEYS calls MOI /moi/records directly, bypassing CamDX[0m
+[1m[12] Isolation probe: MOEYS calls MOI /moi/records directly, bypassing CamDX[0m
      [2mattempt:[0m GET http://localhost:4100/moi/records/1760895687 (direct, no gateway)
      [2mresult:[0m HTTP 403 {"error":"GATEWAY_SIGNATURE_REQUIRED","message":"This endpoint is only reachable through the CamDX gateway"}
      [32m✔[0m direct call refused: 403 GATEWAY_SIGNATURE_REQUIRED
 
-[1m[14] Consent probe: MOEYS calls the gateway for the record with NO consent token[0m
-     [2mresult:[0m HTTP 403 {"error":"CONSENT_REQUIRED","message":"This service returns personal data: an X-Consent-Token from CamDigiKey is required","requestId":"0529334d-5750-4713-9924-8d8550125b18"}
+[1m[13] Consent probe: MOEYS calls the gateway for the record with NO consent token[0m
+     [2mresult:[0m HTTP 403 {"error":"CONSENT_REQUIRED","message":"This service returns personal data: an X-Consent-Token from CamDigiKey is required","requestId":"ddd95a38-f706-4ca6-8890-5390b0c17fdf"}
      [32m✔[0m gateway refused: 403 CONSENT_REQUIRED
 
-[1m[15] MOEYS asks CamDigiKey for consent (over-asks: whole parents incl. ID numbers + placeOfBirth)[0m
-     [2mconsent request:[0m 2cb0d350-983e-4e07-b56a-7d67be94a22d
+[1m[14] MOEYS asks CamDigiKey for consent (over-asks: whole parents incl. ID numbers + placeOfBirth)[0m
+     [2mconsent request:[0m 9a495247-91ba-42d7-b1c2-3e1771578926
 
-[1m[16] A stranger (SAM VEASNA, not on the birth record) tries to approve[0m
+[1m[15] A stranger (SAM VEASNA, not on the birth record) tries to approve[0m
      [32m✔[0m 403 NOT_A_GUARDIAN
 
-[1m[17] Mother (LIM SOPHAL — proven by the birth record) approves[0m
+[1m[16] Mother (LIM SOPHAL — proven by the birth record) approves[0m
      [32m✔[0m approve → HTTP 200
      [32m✔[0m the phone does not receive the token
      [32m✔[0m token can be collected only once (410)
      [2mconsent token claims:[0m {"aud":"MOEYS","sub":"1760895687","purpose":"SCHOOL_ENROLLMENT","fields":["lastNameKh","firstNameKh","lastNameEn","firstNameEn","dob","gender","mother","father","placeOfBirth"],"approver":{"userId":"U-100000004","role":"GUARDIAN"},"ttlMin":15}
 
-[1m[18] School enrols the child — no manual typing of names/DOB/gender/parents[0m
+[1m[17] School enrols the child — no manual typing of names/DOB/gender/parents[0m
      [32m✔[0m POST /moeys/enrollments → HTTP 201
      [2mstudent:[0m ហេង ដាលីន / HENG DALIN, F, 2020-10-26
      [2mparents as the school sees them:[0m {"mother":{"lastNameEn":"LIM","lastNameKh":"លឹម","firstNameEn":"SOPHAL","firstNameKh":"សុផល"},"father":{"lastNameEn":"HENG","lastNameKh":"ហេង","firstNameEn":"VUTHY","firstNameKh":"វុទ្ធី"}}
@@ -150,72 +142,72 @@
      [32m✔[0m placeOfBirth stripped by gateway (ACL ∩ consent)
      [32m✔[0m parents narrowed to names: no ID number, DOB or place of birth of either parent
 
-[1m[19] The same consent token replayed by GDI (wrong requester)[0m
-     [2mresult:[0m {"error":"CONSENT_INVALID","message":"Consent token rejected: WRONG_REQUESTER","requestId":"31a83536-3550-45e1-a0ca-37c124b30d0e"}
+[1m[18] The same consent token replayed by GDI (wrong requester)[0m
+     [2mresult:[0m {"error":"CONSENT_INVALID","message":"Consent token rejected: WRONG_REQUESTER","requestId":"8dd231ab-f4d4-456e-9eb1-06fde0e40e6a"}
      [32m✔[0m 403 CONSENT_INVALID (WRONG_REQUESTER)
 
 [1m[36m━━━ D. First national ID at 15 (PICH MAKARA, 1155679172, born 2011-12-10) ━━━━━━━━━━━━━━━━━━━━━[0m
 
-[1m[20] No ID card yet → no CamDigiKey account (an account is opened with a national ID card)[0m
+[1m[19] No ID card yet → no CamDigiKey account (an account is opened with a national ID card)[0m
      [32m✔[0m login with the birth record number is refused (400)
      [2mapprover rule:[0m GUARDIAN
      [32m✔[0m rule GUARDIAN: a parent decides until the teen has their own account
 
-[1m[21] A stranger cannot approve; the father (PICH SAMBATH) approves for his 15-year-old[0m
+[1m[20] A stranger cannot approve; the father (PICH SAMBATH) approves for his 15-year-old[0m
      [32m✔[0m 403 NOT_A_GUARDIAN
      [2mmessage:[0m The subject is 15 but has no CamDigiKey account yet (no national ID card): only a parent/guardian listed on the birth record may approve
      [32m✔[0m approve → HTTP 200
      [32m✔[0m approved as GUARDIAN
 
-[1m[22] GDI: ID application pre-filled from the birth record (incl. both parents)[0m
+[1m[21] GDI: ID application pre-filled from the birth record (incl. both parents)[0m
      [32m✔[0m POST /gdi/id-applications → HTTP 201
      [2mstatus:[0m AWAITING_BIOMETRICS
      [2mpre-filled:[0m {"dob":"2011-12-10","kidc":"1155679172","father":{"dob":"1980-10-10","idNumber":"100000007","lastNameEn":"PICH","lastNameKh":"ពេជ្រ","firstNameEn":"SAMBATH","firstNameKh":"សម្បត្តិ","nationality":"KHM","placeOfBirth":{"code":"02030101","commune":"សង្កាត់រតនៈ","country":"កម្ពុជា","village":"ភូមិរំចេក","district":"ក្រុងបាត់ដំបង","province":"ខេត្តបាត់ដំបង"}},"gender":"M","mother":{"dob":"1982-02-02","idNumber":"100000006","lastNameEn":"MEAS","lastNameKh":"មាស","firstNameEn":"BOPHA","firstNameKh":"បុប្ផា","nationality":"KHM","placeOfBirth":{"code":"17100201","commune":"សង្កាត់ស្លក្រាម","country":"កម្ពុជា","village":"ភូមិវត្តបូព៌","district":"ក្រុងសៀមរាប","province":"ខេត្តសៀមរាប"}},"lunarDob":"ថ្ងៃសៅរ៍ ១៥កើត ខែមិគសិរ ឆ្នាំថោះ ត្រីស័ក ពុទ្ធសករាជ ២៥៥៥","lastNameEn":"PICH","lastNameKh":"ពេជ្រ","firstNameEn":"MAKARA","firstNameKh":"មករា","nationality":"KHM","placeOfBirth":{"code":"17100201","commune":"សង្កាត់ស្លក្រាម","country":"កម្ពុជា","village":"ភូមិវត្តបូព៌","district":"ក្រុងសៀមរាប","province":"ខេត្តសៀមរាប"},"registeredAt":"2011-12-13T03:00:00.000Z","certificateNo":"0001","issuedAtPlace":"សង្កាត់ស្លក្រាម","registrarName":"ឈឹម ចាន់ធី","registerBookNo":"01/2011","residenceAtBirth":{"code":"17100201","commune":"សង្កាត់ស្លក្រាម","village":"ភូមិវត្តបូព៌","district":"ក្រុងសៀមរាប","province":"ខេត្តសៀមរាប"}}
      [32m✔[0m status AWAITING_BIOMETRICS
      [32m✔[0m GDI received the parents in full (ID numbers included)
 
-[1m[23] Photo and fingerprints taken → GDI issues the card; the national ID register (MOI) assigns the number via CamDX[0m
+[1m[22] Photo and fingerprints taken → GDI issues the card; the national ID register (MOI) assigns the number via CamDX[0m
      [32m✔[0m POST /gdi/id-applications/:id/issue → HTTP 201
-     [2mcard:[0m {"nid":"292613792","name":"ពេជ្រ មករា / PICH MAKARA","heightCm":168,"valid":"2026-12-10 → 2036-12-10"}
-     [2mMRZ:[0m IDKHM2926137929<<<<<<<<<<<<<<<
-     [2mMRZ:[0m 1112108M3612107KHM<<<<<<<<<<<8
+     [2mcard:[0m {"nid":"447971986","name":"ពេជ្រ មករា / PICH MAKARA","heightCm":168,"valid":"2026-12-10 → 2036-12-10"}
+     [2mMRZ:[0m IDKHM4479719865<<<<<<<<<<<<<<<
+     [2mMRZ:[0m 1112108M3612107KHM<<<<<<<<<<<6
      [2mMRZ:[0m PICH<<MAKARA<<<<<<<<<<<<<<<<<<
      [32m✔[0m status ISSUED with a 9-digit national ID number
      [32m✔[0m card filled from the root record (names, sex, date of birth)
      [32m✔[0m a second issue is refused (409 — one card per person)
 
-[1m[24] With the new card the teen opens CamDigiKey: the card details are checked against the ID card table (national_id.issued)[0m
+[1m[23] With the new card the teen opens CamDigiKey: the card details are checked against the ID card table (national_id.issued)[0m
      [32m✔[0m KYC info-v2.1 knows the new card → score 100
      [32m✔[0m a wrong date of birth → 422 IDENTITY_NOT_VERIFIED [dob]
      [32m✔[0m POST /camdigikey/register → HTTP 201
-     [2maccount:[0m {"id":"U-292613792","nid":"292613792","rootRecordId":"1155679172","kind":"YOUNG_PERSON"}
+     [2maccount:[0m {"id":"U-447971986","nid":"447971986","rootRecordId":"1155679172","kind":"YOUNG_PERSON"}
      [32m✔[0m account linked to his birth record
      [32m✔[0m digital ID card read from the register via CamDX (getIdCard)
      [32m✔[0m the same card cannot open a second account (409)
 
-[1m[25] Now only the teen decides: passport office (18+) asks; the father is refused, the teen approves, the gateway refuses[0m
+[1m[24] Now only the teen decides: passport office (18+) asks; the father is refused, the teen approves, the gateway refuses[0m
      [32m✔[0m father → 403 SUBJECT_MUST_APPROVE
      [32m✔[0m teen approves as SUBJECT
-     [2mresult:[0m {"error":"SUBJECT_TOO_YOUNG","message":"PASSPORT may only receive records of subjects aged 18+ (subject is 15) — nothing released","requestId":"10f3155c-a4c9-4ccc-8560-89ed52cf88be"}
+     [2mresult:[0m {"error":"SUBJECT_TOO_YOUNG","message":"PASSPORT may only receive records of subjects aged 18+ (subject is 15) — nothing released","requestId":"5866106d-38c0-4027-84f5-f23c7c071ef6"}
      [32m✔[0m 403 SUBJECT_TOO_YOUNG — nothing released to PASSPORT
 
 [1m[36m━━━ E. Correction made once, pushed everywhere (TEP CHANMONEY → TEP CHANMONY, 1479837113) ━━━━━[0m
 
-[1m[26] Setup: the 16-year-old has no ID card (so no CamDigiKey); her mother consents to a high school and to GDI (both now hold a copy)[0m
+[1m[25] Setup: the 16-year-old has no ID card (so no CamDigiKey); her mother consents to a high school and to GDI (both now hold a copy)[0m
      [32m✔[0m school enrolment → HTTP 201
      [32m✔[0m GDI application → HTTP 201
      [2mschool copy:[0m TEP CHANMONEY
      [2mGDI copy:[0m TEP CHANMONEY
 
-[1m[27] Commune clerk: NAME_LATIN_SPELLING correction (once)[0m
+[1m[26] Commune clerk: NAME_LATIN_SPELLING correction (once)[0m
      [2mcopy signed by:[0m ចៅសង្កាត់ស្តីទី ស៊ុន សុភាព
      [32m✔[0m acting sangkat chief → ចៅសង្កាត់ស្តីទី on the certificate
      [32m✔[0m POST corrections → HTTP 201
-     [2mresult:[0m {"version":2,"changedFields":["firstNameEn"],"before":{"firstNameEn":"CHANMONEY"},"after":{"firstNameEn":"CHANMONY"},"eventId":"2b8ae929-0914-4a26-a6e4-51672576e43e"}
+     [2mresult:[0m {"version":2,"changedFields":["firstNameEn"],"before":{"firstNameEn":"CHANMONEY"},"after":{"firstNameEn":"CHANMONY"},"eventId":"ca252bdf-8731-4b7f-ae0c-0da892249457"}
      [2mQR of the old copy / the reprint:[0m superseded / valid
      [32m✔[0m old printed copy → superseded; reprint (v2) → valid
 
-[1m[28] Outbox delivers record.corrected to the holders (MOEYS, GDI) — not to PASSPORT[0m
+[1m[27] Outbox delivers record.corrected to the holders (MOEYS, GDI) — not to PASSPORT[0m
      [32m✔[0m school student record updated
      [32m✔[0m GDI application updated
      [2mMOEYS change log:[0m ["firstNameEn: \"CHANMONEY\" → \"CHANMONY\" (NAME_LATIN_SPELLING)"]
@@ -225,61 +217,61 @@
 
 [1m[36m━━━ F. A completely different name is not a correction ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━[0m
 
-[1m[29] Clerk tries NAME_LATIN_SPELLING "TEP CHANMONY" → "SAO VICHEKA"[0m
+[1m[28] Clerk tries NAME_LATIN_SPELLING "TEP CHANMONY" → "SAO VICHEKA"[0m
      [2mresult:[0m {"error":"COURT_ORDER_REQUIRED","message":"Changing \"TEP CHANMONY\" to \"SAO VICHEKA\" (11 edits) is a change of name, not a spelling correction — requires a court order","details":{"type":"NAME_LATIN_SPELLING","changes":{"lastNameEn":"SAO","firstNameEn":"VICHEKA"}}}
      [32m✔[0m 422 COURT_ORDER_REQUIRED
 
-[1m[30] Clerk tries a type outside the 9 (NAME_CHANGE)[0m
+[1m[29] Clerk tries a type outside the 9 (NAME_CHANGE)[0m
      [2mresult:[0m {"error":"COURT_ORDER_REQUIRED","message":"\"NAME_CHANGE\" is not one of the 9 administrative correction types — this change requires a court order","details":{"type":"NAME_CHANGE","changes":{"lastNameEn":"SAO","firstNameEn":"VICHEKA"}}}
      [32m✔[0m 422 COURT_ORDER_REQUIRED
      [32m✔[0m record still at version 2 (only the spelling fix applied)
 
 [1m[36m━━━ G. CamDigiKey KYC — /r1/CAMBODIA/GOV/CAMDX-20201222/CAMDIGIKEY_KYC/{endpoint} ━━━━━━━━━━━━━[0m
 
-[1m[31] MOH checks a mother's ID card details with info-v2.1 (all fields match)[0m
+[1m[30] MOH checks a mother's ID card details with info-v2.1 (all fields match)[0m
      [2mresponse:[0m {"error":0,"message":"Success","data":{"idNumber":"100000001","score":100,"incorrectFields":[]}}
      [32m✔[0m error 0, score 100, incorrectFields []
 
-[1m[32] Same card with a wrong date of birth and Latin family name (ocr-idcard-v2.1)[0m
+[1m[31] Same card with a wrong date of birth and Latin family name (ocr-idcard-v2.1)[0m
      [2mresponse:[0m {"error":0,"message":"Success","data":{"idNumber":"100000001","score":75,"incorrectFields":["lastNameEn","dob"]}}
      [32m✔[0m incorrectFields lists lastNameEn and dob; score < 100
 
-[1m[33] Unknown ID number; and a school (not on the KYC ACL) tries the API[0m
+[1m[32] Unknown ID number; and a school (not on the KYC ACL) tries the API[0m
      [32m✔[0m unknown ID → error ≠ 0, data null
      [32m✔[0m MOEYS → 403 ACCESS_DENIED at the gateway
 
 [1m[36m━━━ Audit log (family view) — C: HENG DALIN 1760895687 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━[0m
      time(UTC) client                      service       status                    purpose                  consent   fields returned
-     08:40:18  MOEYS/SIS                   getRecord     DENIED CONSENT_REQUIRED   -                        -         -
-     08:40:18  CAMDIGIKEY/CONSENT          getGuardians  OK                        -                        -         kidc, lastNameKh, firstNameKh, lastNameEn, firstNameEn, dob, guardians
-     08:40:18  MOEYS/SIS                   CAMDIGIKEY/CONSENT/createConsentRequestOK                        -                        -         -
-     08:40:18  CAMDIGIKEY/CONSENT          getGuardians  OK                        -                        -         kidc, lastNameKh, firstNameKh, lastNameEn, firstNameEn, dob, guardians
-     08:40:18  CAMDIGIKEY/CONSENT          getGuardians  OK                        -                        -         kidc, lastNameKh, firstNameKh, lastNameEn, firstNameEn, dob, guardians
-     08:40:19  CAMDIGIKEY/CONSENT          EVENT consent.decided (publish)ACCEPTED                  -                        -         -
-     08:40:19  MOEYS/SIS                   getRecord     OK                        SCHOOL_ENROLLMENT        4873e6f7  kidc, lastNameKh, firstNameKh, lastNameEn, firstNameEn, gender, dob, father.lastNameEn, father.lastNameKh, father.firstNameEn, father.firstNameKh, mother.lastNameEn, mother.lastNameKh, mother.firstNameEn, mother.firstNameKh
-     08:40:19  GDI/ID_REGISTRY             getRecord     DENIED CONSENT_INVALID    -                        -         -
-     08:40:19  MOEYS                       EVENT consent.decided (delivery)DELIVERED                 -                        -         -
+     09:30:39  MOEYS/SIS                   getRecord     DENIED CONSENT_REQUIRED   -                        -         -
+     09:30:39  CAMDIGIKEY/CONSENT          getGuardians  OK                        -                        -         kidc, lastNameKh, firstNameKh, lastNameEn, firstNameEn, dob, guardians
+     09:30:39  MOEYS/SIS                   CAMDIGIKEY/CONSENT/createConsentRequestOK                        -                        -         -
+     09:30:39  CAMDIGIKEY/CONSENT          getGuardians  OK                        -                        -         kidc, lastNameKh, firstNameKh, lastNameEn, firstNameEn, dob, guardians
+     09:30:39  CAMDIGIKEY/CONSENT          getGuardians  OK                        -                        -         kidc, lastNameKh, firstNameKh, lastNameEn, firstNameEn, dob, guardians
+     09:30:39  CAMDIGIKEY/CONSENT          EVENT consent.decided (publish)ACCEPTED                  -                        -         -
+     09:30:39  MOEYS/SIS                   getRecord     OK                        SCHOOL_ENROLLMENT        953dbeb2  kidc, lastNameKh, firstNameKh, lastNameEn, firstNameEn, gender, dob, father.lastNameEn, father.lastNameKh, father.firstNameEn, father.firstNameKh, mother.lastNameEn, mother.lastNameKh, mother.firstNameEn, mother.firstNameKh
+     09:30:39  GDI/ID_REGISTRY             getRecord     DENIED CONSENT_INVALID    -                        -         -
+     09:30:39  MOEYS                       EVENT consent.decided (delivery)DELIVERED                 -                        -         -
      [32m✔[0m C: every access is audited (9 rows)
 
 [1m[36m━━━ Audit log (family view) — D: PICH MAKARA 1155679172 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━[0m
      time(UTC) client                      service       status                    purpose                  consent   fields returned
-     08:40:19  CAMDIGIKEY/CONSENT          getGuardians  OK                        -                        -         kidc, lastNameKh, firstNameKh, lastNameEn, firstNameEn, dob, guardians
-     08:40:19  GDI/ID_REGISTRY             CAMDIGIKEY/CONSENT/createConsentRequestOK                        -                        -         -
-     08:40:19  CAMDIGIKEY/CONSENT          getGuardians  OK                        -                        -         kidc, lastNameKh, firstNameKh, lastNameEn, firstNameEn, dob, guardians
-     08:40:19  CAMDIGIKEY/CONSENT          getGuardians  OK                        -                        -         kidc, lastNameKh, firstNameKh, lastNameEn, firstNameEn, dob, guardians
-     08:40:19  CAMDIGIKEY/CONSENT          EVENT consent.decided (publish)ACCEPTED                  -                        -         -
-     08:40:19  GDI/ID_REGISTRY             getRecord     OK                        NATIONAL_ID_APPLICATION  f36093a8  kidc, lastNameKh, firstNameKh, lastNameEn, firstNameEn, gender, dob, lunarDob, nationality, placeOfBirth, father, mother, residenceAtBirth, registerBookNo, certificateNo, registeredAt, issuedAtPlace, registrarName
-     08:40:19  MOI/CIVIL_REGISTRY          EVENT national_id.issued (publish)ACCEPTED                  -                        -         -
-     08:40:19  GDI/ID_REGISTRY             registerNationalIdOK                        -                        -         nid, lastNameKh, firstNameKh, lastNameEn, firstNameEn, gender, dob, nationality, heightCm, placeOfBirth, address, distinguishingMarks, issuedDate, expiredDate, mrz
-     08:40:19  GDI                         EVENT consent.decided (delivery)DELIVERED                 -                        -         -
-     08:40:19  CAMDIGIKEY                  EVENT national_id.issued (delivery)DELIVERED                 -                        -         -
-     08:40:20  CAMDIGIKEY/CONSENT          getGuardians  OK                        -                        -         kidc, lastNameKh, firstNameKh, lastNameEn, firstNameEn, dob, guardians
-     08:40:20  PASSPORT/PASSPORT_REGISTRY  CAMDIGIKEY/CONSENT/createConsentRequestOK                        -                        -         -
-     08:40:20  CAMDIGIKEY/CONSENT          getGuardians  OK                        -                        -         kidc, lastNameKh, firstNameKh, lastNameEn, firstNameEn, dob, guardians
-     08:40:20  CAMDIGIKEY/CONSENT          getGuardians  OK                        -                        -         kidc, lastNameKh, firstNameKh, lastNameEn, firstNameEn, dob, guardians
-     08:40:20  CAMDIGIKEY/CONSENT          EVENT consent.decided (publish)ACCEPTED                  -                        -         -
-     08:40:20  PASSPORT/PASSPORT_REGISTRY  getRecord     DENIED SUBJECT_TOO_YOUNG  PASSPORT_APPLICATION     26b4be3f  -
-     08:40:20  PASSPORT                    EVENT consent.decided (delivery)DELIVERED                 -                        -         -
+     09:30:39  CAMDIGIKEY/CONSENT          getGuardians  OK                        -                        -         kidc, lastNameKh, firstNameKh, lastNameEn, firstNameEn, dob, guardians
+     09:30:39  GDI/ID_REGISTRY             CAMDIGIKEY/CONSENT/createConsentRequestOK                        -                        -         -
+     09:30:39  CAMDIGIKEY/CONSENT          getGuardians  OK                        -                        -         kidc, lastNameKh, firstNameKh, lastNameEn, firstNameEn, dob, guardians
+     09:30:39  CAMDIGIKEY/CONSENT          getGuardians  OK                        -                        -         kidc, lastNameKh, firstNameKh, lastNameEn, firstNameEn, dob, guardians
+     09:30:39  CAMDIGIKEY/CONSENT          EVENT consent.decided (publish)ACCEPTED                  -                        -         -
+     09:30:39  GDI/ID_REGISTRY             getRecord     OK                        NATIONAL_ID_APPLICATION  12cd3cb9  kidc, lastNameKh, firstNameKh, lastNameEn, firstNameEn, gender, dob, lunarDob, nationality, placeOfBirth, father, mother, residenceAtBirth, registerBookNo, certificateNo, registeredAt, issuedAtPlace, registrarName
+     09:30:39  MOI/CIVIL_REGISTRY          EVENT national_id.issued (publish)ACCEPTED                  -                        -         -
+     09:30:39  GDI/ID_REGISTRY             registerNationalIdOK                        -                        -         nid, lastNameKh, firstNameKh, lastNameEn, firstNameEn, gender, dob, nationality, heightCm, placeOfBirth, address, distinguishingMarks, issuedDate, expiredDate, mrz
+     09:30:40  GDI                         EVENT consent.decided (delivery)DELIVERED                 -                        -         -
+     09:30:40  CAMDIGIKEY                  EVENT national_id.issued (delivery)DELIVERED                 -                        -         -
+     09:30:41  CAMDIGIKEY/CONSENT          getGuardians  OK                        -                        -         kidc, lastNameKh, firstNameKh, lastNameEn, firstNameEn, dob, guardians
+     09:30:41  PASSPORT/PASSPORT_REGISTRY  CAMDIGIKEY/CONSENT/createConsentRequestOK                        -                        -         -
+     09:30:41  CAMDIGIKEY/CONSENT          getGuardians  OK                        -                        -         kidc, lastNameKh, firstNameKh, lastNameEn, firstNameEn, dob, guardians
+     09:30:41  CAMDIGIKEY/CONSENT          getGuardians  OK                        -                        -         kidc, lastNameKh, firstNameKh, lastNameEn, firstNameEn, dob, guardians
+     09:30:41  CAMDIGIKEY/CONSENT          EVENT consent.decided (publish)ACCEPTED                  -                        -         -
+     09:30:41  PASSPORT/PASSPORT_REGISTRY  getRecord     DENIED SUBJECT_TOO_YOUNG  PASSPORT_APPLICATION     6e122cd1  -
+     09:30:41  PASSPORT                    EVENT consent.decided (delivery)DELIVERED                 -                        -         -
      [32m✔[0m D: every access is audited (17 rows)
      [2mCamDigiKey consents for D:[0m ["GDI/NATIONAL_ID_APPLICATION: APPROVED by GUARDIAN","PASSPORT/PASSPORT_APPLICATION: APPROVED by SUBJECT"]
 
@@ -296,10 +288,11 @@
      [32m✔[0m PASSPORT: received ⊆ ACL
      [32m✔[0m MOEYS never received placeOfBirth / lunarDob / residence / parent ID numbers or DOBs
      [32m✔[0m PASSPORT received nothing (only under-age request was refused)
+     [32m✔[0m MVP: no message to the commune police in the whole audit log
 
 [1m[36m━━━ Audit hash chain — each entry hashes the one before it ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━[0m
-     [2mchain:[0m 70 entries, head #70 574ac7a3979d7033…
-     [32m✔[0m audit log is an intact hash chain (70 entries)
+     [2mchain:[0m 69 entries, head #69 8500dc392c5809d9…
+     [32m✔[0m audit log is an intact hash chain (69 entries)
 
 [1m[36m━━━ Summary ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━[0m
-     93 checks passed, 0 failed
+     91 checks passed, 0 failed  (MVP: family book off)

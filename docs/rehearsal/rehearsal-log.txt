@@ -1,81 +1,77 @@
-A1 [done] 2440ms · exchange +3 rows · "Draft d33da409 — 0 issues"
-    L ✓ Sent to Tonle Basak via CamDX (+43ms)
-    R ✓ All checks passed (+35ms)
-    exchange ✓ /createDraft/ (+7ms)
-A2 [done] 1459ms · exchange +2 rows · "AWAITING_PARENT → CamDigiKey inbox"
-    L ✓ Waiting for the parents (+34ms)
-    R ✓ Confirm your baby’s birth registration (+898ms)
-    exchange ✓ /registration\.awaiting_parent/ (+4ms)
-A3 [done] 1414ms · exchange +4 rows · "1475756666"
-    L ✓ Registered — birth record issued (+10ms)
-    L ✓ /\b1\d{9}\b/ (+9ms)
-    exchange ✓ /confirmRegistration/ (+5ms)
-    exchange ✓ /family-book-member-add/ (+4ms)
-A4 [done] 963ms · exchange +0 rows · "QR valid"
-    L ✓ សេចក្តីចម្លងសំបុត្រកំណើត (+32ms)
-    L ✓ Copy of birth certificate — prototype (+12ms)
-    R ✓ Valid certificate (+31ms)
-A5 [done] 1492ms · exchange +0 rows · "FB-120101-0035 · 3. កូន · MOI v1"
-    L ✓ From MOI ✓ — no need to bring the birth certificate (+43ms)
-    L ✓ KEO SOVANN (+13ms)
-    exchange ✓ /family-book-member-add/ (+6ms)
-    lane ✓ MOI → commune police family-book-member-add
-B1 [done] 1953ms · exchange +2 rows · "NAME_ROMANISATION_MISMATCH"
-    R ✓ NAME_ROMANISATION_MISMATCH (+36ms)
-B2 [done] 1409ms · exchange +0 rows · "Not saved: please fix the highlighted fields (VALIDATION_FAILED)"
-    L ✓ GENDER_MISMATCH_HOSPITAL (+30ms)
-    L ✓ Not saved (+10ms)
-B3 [done] 1402ms · exchange +0 rows · "Saved — 0 issues"
-    L ✓ All checks passed (+12ms)
-B4 [done] 2958ms · exchange +6 rows · "1462593763 · ត្រូវបង្កើតសៀវភៅគ្រួសារ"
-    L ✓ ត្រូវបង្កើតសៀវភៅគ្រួសារ (+90ms)
-    R ✓ /\b1\d{9}\b/ (+129ms)
-C1 [done] 1481ms · exchange +1 rows · "Rejected: no consent from the family (CONSENT_REQUIRED)"
-    exchange ✓ /CONSENT_REQUIRED/ (+6ms)
-C2 [done] 1404ms · exchange +2 rows · "Waiting for approval (733dba0f)"
-    L ✓ Waiting for a parent to approve (+33ms)
-    R ✓ School system (MoEYS) (+35ms)
-    exchange ✓ /createConsentRequest/ (+6ms)
-C3 [done] 1403ms · exchange +1 rows · "Rejected: only a parent named on the birth record can approve (NOT_A_GUARDIAN)"
+A1 [done] 1937ms · exchange +3 rows · "Draft 4da99298 — 0 issues"
+    L ✓ Sent to Tonle Basak via CamDX (+24ms)
+    R ✓ All checks passed (+18ms)
+    exchange ✓ /createDraft/ (+3ms)
+A2 [done] 1424ms · exchange +2 rows · "AWAITING_PARENT → CamDigiKey inbox"
+    L ✓ Waiting for the parents (+19ms)
+    R ✓ Confirm your baby’s birth registration (+851ms)
+    exchange ✓ /registration\.awaiting_parent/ (+3ms)
+A3 [done] 1377ms · exchange +3 rows · "1352520397"
+    L ✓ Registered — birth record issued (+5ms)
+    L ✓ /\b1\d{9}\b/ (+5ms)
+    exchange ✓ /confirmRegistration/ (+4ms)
+    lane ✓ no family-book packet (MVP)
+A4 [done] 1408ms · exchange +0 rows · "QR valid"
+    L ✓ សេចក្តីចម្លងសំបុត្រកំណើត (+21ms)
+    L ✓ Copy of birth certificate — prototype (+6ms)
+    R ✓ Valid certificate (+17ms)
+B1 [done] 1876ms · exchange +2 rows · "NAME_ROMANISATION_MISMATCH"
+    R ✓ NAME_ROMANISATION_MISMATCH (+20ms)
+B2 [done] 1371ms · exchange +0 rows · "Not saved: please fix the highlighted fields (VALIDATION_FAILED)"
+    L ✓ GENDER_MISMATCH_HOSPITAL (+20ms)
+    L ✓ Not saved (+7ms)
+B3 [done] 1397ms · exchange +0 rows · "Saved — 0 issues"
+    L ✓ All checks passed (+6ms)
+B4 [done] 2913ms · exchange +5 rows · "1393221289"
+    L ✓ Registered — birth record issued (+232ms)
+    R ✓ /\b1\d{9}\b/ (+20ms)
+    lane ✓ no family-book packet (MVP)
+C1 [done] 1404ms · exchange +1 rows · "Rejected: no consent from the family (CONSENT_REQUIRED)"
+    exchange ✓ /CONSENT_REQUIRED/ (+3ms)
+C2 [done] 1379ms · exchange +2 rows · "Waiting for approval (84bf30d0)"
+    L ✓ Waiting for a parent to approve (+17ms)
+    R ✓ School system (MoEYS) (+16ms)
+    exchange ✓ /createConsentRequest/ (+3ms)
+C3 [done] 1377ms · exchange +1 rows · "Rejected: only a parent named on the birth record can approve (NOT_A_GUARDIAN)"
     
-C4 [done] 2417ms · exchange +5 rows · "READY: kidc, lastNameKh, firstNameKh, lastNameEn, firstNameEn, dob, gender, father, mother"
-    L ✓ Filled from the root record via CamDX (+9ms)
-    L ✓ HENG DALIN (+8ms)
-    exchange ✓ /getRecord/ (+5ms)
-C5 [done] 1397ms · exchange +0 rows · "HENG DALIN enrolled"
-    L ✓ /Enrolled|HENG DALIN/ (+12ms)
-D1 [done] 85ms · exchange +0 rows · "PICH MAKARA turns 15 today and applies for his first ID card. No ID card yet means no CamDigiKey account."
+C4 [done] 1888ms · exchange +5 rows · "READY: kidc, lastNameKh, firstNameKh, lastNameEn, firstNameEn, dob, gender, father, mother"
+    L ✓ Filled from the root record via CamDX (+5ms)
+    L ✓ HENG DALIN (+4ms)
+    exchange ✓ /getRecord/ (+3ms)
+C5 [done] 1379ms · exchange +0 rows · "HENG DALIN enrolled"
+    L ✓ /Enrolled|HENG DALIN/ (+5ms)
+D1 [done] 48ms · exchange +0 rows · "PICH MAKARA turns 15 today and applies for his first ID card. No ID card yet means no CamDigiKey account."
     
-D2 [done] 1385ms · exchange +2 rows · "Request sent — rule: GUARDIAN (no CamDigiKey account yet)"
-    R ✓ /PICH MAKARA is 15 but has no ID card yet/ (+31ms)
-    exchange ✓ /createConsentRequest/ (+5ms)
-D3 [done] 2923ms · exchange +0 rows · "AWAITING_BIOMETRICS"
-    L ✓ Awaiting photo & fingerprints (+33ms)
-    L ✓ PICH MAKARA (+9ms)
-D4 [done] 3452ms · exchange +0 rows · "ID card 917805255"
-    L ✓ /Issued: \d{9}/ (+13ms)
-    exchange ✓ /registerNationalId/ (+5ms)
-    exchange ✓ /national_id\.issued · delivery/ (+7ms)
-D5 [done] 2953ms · exchange +0 rows · "CamDigiKey account for ID 917805255"
-    R ✓ PICH<<MAKARA (+185ms)
-    exchange ✓ /getIdCard/ (+5ms)
-D6 [done] 2453ms · exchange +0 rows · "Rejected: the young person has their own CamDigiKey account — only they can approve (SUBJECT_MUST_APPROVE)"
-    R ✓ /Only .*PICH MAKARA.* can approve now/ (+33ms)
-D7 [done] 1958ms · exchange +0 rows · "Rejected: the person is too young for this service — no data was released (SUBJECT_TOO_YOUNG)"
-    L ✓ under 15 (+43ms)
-    exchange ✓ /SUBJECT_TOO_YOUNG/ (+5ms)
-E1 [done] 2446ms · exchange +0 rows · "Both hold “TEP CHANMONEY”"
-    L ✓ TEP CHANMONEY (+32ms)
-    R ✓ TEP CHANMONEY (+34ms)
-E2 [done] 2976ms · exchange +0 rows · "v2: firstNameEn → pushed"
-    R ✓ Updated from root record (+914ms)
-    R ✓ TEP CHANMONY (+13ms)
-    exchange ✓ /record\.corrected · delivery/ (+5ms)
-E3 [done] 74ms · exchange +0 rows · "Only institutions that already hold the record are told, and only about fields they hold."
-    L ✓ TEP CHANMONY (+184ms)
-F1 [done] 1399ms · exchange +0 rows · "Rejected: this is not a simple correction — a court order is required (COURT_ORDER_REQUIRED)"
-    L ✓ Court order required (+35ms)
-    exchange ✓ /COURT_ORDER_REQUIRED/ (+7ms)
+D2 [done] 1376ms · exchange +2 rows · "Request sent — rule: GUARDIAN (no CamDigiKey account yet)"
+    R ✓ /PICH MAKARA is 15 but has no ID card yet/ (+18ms)
+    exchange ✓ /createConsentRequest/ (+3ms)
+D3 [done] 2922ms · exchange +2 rows · "AWAITING_BIOMETRICS"
+    L ✓ Awaiting photo & fingerprints (+17ms)
+    L ✓ PICH MAKARA (+6ms)
+D4 [done] 3412ms · exchange +0 rows · "ID card 943836171"
+    L ✓ /Issued: \d{9}/ (+21ms)
+    exchange ✓ /registerNationalId/ (+3ms)
+    exchange ✓ /national_id\.issued · delivery/ (+4ms)
+D5 [done] 3430ms · exchange +0 rows · "CamDigiKey account for ID 943836171"
+    R ✓ PICH<<MAKARA (+19ms)
+    exchange ✓ /getIdCard/ (+3ms)
+D6 [done] 2416ms · exchange +0 rows · "Rejected: the young person has their own CamDigiKey account — only they can approve (SUBJECT_MUST_APPROVE)"
+    R ✓ /Only .*PICH MAKARA.* can approve now/ (+18ms)
+D7 [done] 2412ms · exchange +0 rows · "Rejected: the person is too young for this service — no data was released (SUBJECT_TOO_YOUNG)"
+    L ✓ under 15 (+21ms)
+    exchange ✓ /SUBJECT_TOO_YOUNG/ (+4ms)
+E1 [done] 2417ms · exchange +0 rows · "Both hold “TEP CHANMONEY”"
+    L ✓ TEP CHANMONEY (+22ms)
+    R ✓ TEP CHANMONEY (+19ms)
+E2 [done] 2957ms · exchange +0 rows · "v2: firstNameEn → pushed"
+    R ✓ Updated from root record (+902ms)
+    R ✓ TEP CHANMONY (+6ms)
+    exchange ✓ /record\.corrected · delivery/ (+6ms)
+E3 [done] 49ms · exchange +0 rows · "Only institutions that already hold the record are told, and only about fields they hold."
+    L ✓ TEP CHANMONY (+96ms)
+F1 [done] 1409ms · exchange +0 rows · "Rejected: this is not a simple correction — a court order is required (COURT_ORDER_REQUIRED)"
+    L ✓ Court order required (+23ms)
+    exchange ✓ /COURT_ORDER_REQUIRED/ (+5ms)
     lane ✓ refused packet (red)
 exchange detail ✓ signed headers + stripped fields
 

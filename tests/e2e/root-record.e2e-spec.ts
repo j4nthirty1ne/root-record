@@ -16,7 +16,7 @@ import {
 import request from 'supertest';
 import { CITIZENS, FIRST_CARD_D, HOSPITALS, NID, VILLAGES, scenarios } from '../../apps/institutions/prisma/fixtures';
 import { waitFor } from '../../scripts/lib/http';
-import { GW, INST } from './env';
+import { GW, INST, isFuture } from './env';
 
 const S = scenarios();
 /** Calmette: the hospital is in សង្កាត់វត្តភ្នំ (Wat Phnom); family A and C live in សង្កាត់ទន្លេបាសាក់ (Tonle Basak). */
@@ -30,6 +30,39 @@ const as = (member: string, subsystem: string) => ({
   authorization: `Bearer ${requireEnv(`MEMBER_KEY_${member}`)}`,
 });
 const MOEYS = as('MOEYS', 'SIS');
+const POLICE = (service: string, p = '') => route('COMMUNE_POLICE', 'HOUSEHOLD_REGISTRY', service, p);
+/** Family book: a prototype outside the MVP. Its tests run only in `pnpm test:future` (servers with FEATURE_FAMILY_BOOK=true). */
+const FUTURE = isFuture();
+const describeFuture = FUTURE ? describe : describe.skip;
+const describeMvp = FUTURE ? describe.skip : describe;
+
+/** Hospital notice → send to parents → a parent confirms in CamDigiKey; returns CamDigiKey's confirm answer. */
+async function registerBirth(notice: Record<string, unknown>, parentNid: string) {
+  const n = await request(INST)
+    .post('/moh/notifications')
+    .send({ ...notice, birthDatetime: new Date(Date.now() - 60_000).toISOString() })
+    .expect(201);
+  const regId = n.body.moiDraft.registrationId;
+  await request(INST).post(`/moi/registrations/${regId}/send-to-parents`).expect(200);
+  const login = await request(INST).post('/camdigikey/login').send({ nid: parentNid }).expect(200);
+  const auth = { authorization: `Bearer ${login.body.sessionToken}` };
+  await waitFor(async () => (await request(INST).get('/camdigikey/me/inbox').set(auth)).body.registrations?.some((r: { registrationId: string }) => r.registrationId === regId));
+  return (await request(INST).post(`/camdigikey/me/registrations/${regId}/confirm`).set(auth).expect(200)).body;
+}
+
+/** A baby girl for family E (parents live in Wat Phnom; their family book is FB-120202-0064 when the feature is on). */
+const BIRTH_E = {
+  hospitalId: CALMETTE.id,
+  motherNid: NID.E_MOTHER,
+  fatherNid: NID.E_FATHER,
+  childGender: 'F',
+  parentsResidence: { provinceCode: '12', districtCode: '1202', communeCode: WAT_PHNOM, villageCode: VILLAGES[WAT_PHNOM] },
+  birthWeightGrams: 3050,
+  proposedLastNameKh: 'ទេព',
+  proposedFirstNameKh: 'វិច្ឆិកា',
+  proposedLastNameEn: 'TEP',
+  proposedFirstNameEn: 'VICHHEKA',
+};
 
 const SUBSYS: Record<string, string> = { MOEYS: 'SIS', GDI: 'ID_REGISTRY', PASSPORT: 'PASSPORT_REGISTRY' };
 
@@ -386,40 +419,39 @@ describe('birth registration + QR', () => {
   });
 });
 
-describe('family book after birth (commune police)', () => {
-  const POLICE = (service: string, p = '') => route('COMMUNE_POLICE', 'HOUSEHOLD_REGISTRY', service, p);
+describeMvp('MVP scope: the family book is switched off (FEATURE_FAMILY_BOOK=false)', () => {
+  it('MOI registers a birth without calling the commune police; its services and routes do not exist', async () => {
+    const health = (await request(INST).get('/health').expect(200)).body;
+    expect(health.features).toEqual({ familyBook: false });
+    expect(health.modules).not.toContain('commune-police');
+    expect((await request(GW).get('/health').expect(200)).body.features).toEqual({ familyBook: false });
+    const registry = (await request(GW).get('/registry').expect(200)).body;
+    expect(registry.members.map((m: { code: string }) => m.code)).not.toContain('COMMUNE_POLICE');
+    expect(JSON.stringify([registry.services, registry.acl])).not.toMatch(/COMMUNE_POLICE|family-book/);
+
+    // The birth is registered as before; MOI does not call family-book-member-add.
+    const c = await registerBirth(BIRTH_E, NID.E_MOTHER);
+    expect(isValidKidc(c.kidc)).toBe(true);
+    expect(c.familyBook).toBeNull();
+    await request(INST).get(`/moi/clerk/records/${c.kidc}/certificate`).expect(200);
+    const feed = (await request(GW).get('/exchange/feed').query({ limit: 500 }).expect(200)).body as { service: string; providerMember: string | null }[];
+    expect(feed.some((r) => r.service.includes('confirmRegistration'))).toBe(true);
+    expect(feed.filter((r) => r.providerMember === 'COMMUNE_POLICE' || r.service.includes('family-book'))).toEqual([]);
+
+    // Even MOI's own call finds no such service; the police post's routes are not registered; CamDigiKey has no book.
+    const refused = await request(GW).post(POLICE('family-book-member-add')).set(as('MOI', 'CIVIL_REGISTRY')).send({});
+    expect([refused.status, refused.body.error]).toEqual([404, 'SERVICE_NOT_FOUND']);
+    await request(INST).get('/commune-police/office/family-books').expect(404);
+    const holder = await request(INST).post('/camdigikey/login').send({ nid: NID.A_FATHER }).expect(200);
+    expect((await request(INST).get('/camdigikey/me/family-book').set('authorization', `Bearer ${holder.body.sessionToken}`).expect(200)).body).toEqual({ book: null });
+  });
+});
+
+describeFuture('family book after birth (commune police) [future plan: FEATURE_FAMILY_BOOK=true]', () => {
   const MINIMAL_FIELDS = ['dob', 'fatherNid', 'firstNameEn', 'firstNameKh', 'gender', 'kidc', 'lastNameEn', 'lastNameKh', 'motherNid', 'recordRef'];
 
-  /** Hospital notice → send to parents → a parent confirms in CamDigiKey; returns CamDigiKey's confirm answer. */
-  async function registerBirth(notice: Record<string, unknown>, parentNid: string) {
-    const n = await request(INST)
-      .post('/moh/notifications')
-      .send({ ...notice, birthDatetime: new Date(Date.now() - 60_000).toISOString() })
-      .expect(201);
-    const regId = n.body.moiDraft.registrationId;
-    await request(INST).post(`/moi/registrations/${regId}/send-to-parents`).expect(200);
-    const login = await request(INST).post('/camdigikey/login').send({ nid: parentNid }).expect(200);
-    const auth = { authorization: `Bearer ${login.body.sessionToken}` };
-    await waitFor(async () => (await request(INST).get('/camdigikey/me/inbox').set(auth)).body.registrations?.some((r: { registrationId: string }) => r.registrationId === regId));
-    return (await request(INST).post(`/camdigikey/me/registrations/${regId}/confirm`).set(auth).expect(200)).body;
-  }
-
   it("MOI adds the newborn to the parents' family book over CamDX, with the birth record version as evidence", async () => {
-    const c = await registerBirth(
-      {
-        hospitalId: CALMETTE.id,
-        motherNid: NID.E_MOTHER,
-        fatherNid: NID.E_FATHER,
-        childGender: 'F',
-        parentsResidence: { provinceCode: '12', districtCode: '1202', communeCode: WAT_PHNOM, villageCode: VILLAGES[WAT_PHNOM] },
-        birthWeightGrams: 3050,
-        proposedLastNameKh: 'ទេព',
-        proposedFirstNameKh: 'វិច្ឆិកា',
-        proposedLastNameEn: 'TEP',
-        proposedFirstNameEn: 'VICHHEKA',
-      },
-      NID.E_MOTHER,
-    );
+    const c = await registerBirth(BIRTH_E, NID.E_MOTHER);
     // Family E's book (seeded): 1 head, 2 wife, 3 TEP CHANMONEY → the baby is line 4.
     expect(c.familyBook).toMatchObject({ status: 'ADDED', familyBookNo: 'FB-120202-0064', seq: 4, relationship: 'កូន', task: null, gatewayRequestId: expect.any(String) });
 

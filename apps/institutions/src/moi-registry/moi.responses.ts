@@ -65,8 +65,12 @@ export class ConfirmResultDto {
   @ApiProperty() verifyUrl!: string;
   @ApiProperty({ type: [ValidationIssueDto] }) warnings!: ValidationIssueDto[];
   @ApiProperty({ type: RootRecordDto }) record!: RootRecordDto;
-  @ApiProperty({ type: FamilyBookOutcomeDto, description: 'family-book-member-add (commune police, via CamDX): the child added to the parents’ family book, or a pending task' })
-  familyBook!: FamilyBookOutcomeDto;
+  @ApiProperty({
+    type: FamilyBookOutcomeDto,
+    nullable: true,
+    description: 'family-book-member-add (commune police, via CamDX): the child added to the parents’ family book, or a pending task. null while FEATURE_FAMILY_BOOK is off (future plan).',
+  })
+  familyBook!: FamilyBookOutcomeDto | null;
 }
 
 export class RecordSummaryDto {

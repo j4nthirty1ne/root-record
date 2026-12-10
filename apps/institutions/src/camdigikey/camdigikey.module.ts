@@ -161,8 +161,8 @@ class ConfirmedDto {
   @ApiProperty({ description: 'KIDC (prototype)' }) kidc!: string;
   @ApiProperty() qrToken!: string;
   @ApiProperty() registeredAt!: string;
-  @ApiProperty({ type: FamilyBookOutcomeDto, description: 'The commune police added the child to the family book (or opened a task)' })
-  familyBook!: FamilyBookOutcomeDto;
+  @ApiProperty({ type: FamilyBookOutcomeDto, nullable: true, description: 'The commune police added the child to the family book (or opened a task); null while FEATURE_FAMILY_BOOK is off' })
+  familyBook!: FamilyBookOutcomeDto | null;
 }
 
 class MyFamilyBookDto {

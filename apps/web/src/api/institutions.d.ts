@@ -1519,8 +1519,8 @@ export interface components {
             verifyUrl: string;
             warnings: components["schemas"]["ValidationIssueDto"][];
             record: components["schemas"]["RootRecordDto"];
-            /** @description family-book-member-add (commune police, via CamDX): the child added to the parents’ family book, or a pending task */
-            familyBook: components["schemas"]["FamilyBookOutcomeDto"];
+            /** @description family-book-member-add (commune police, via CamDX): the child added to the parents’ family book, or a pending task. null while FEATURE_FAMILY_BOOK is off (future plan). */
+            familyBook: components["schemas"]["FamilyBookOutcomeDto"] | null;
         };
         RegisterNationalIdDto: {
             /**
@@ -2005,8 +2005,8 @@ export interface components {
             kidc: string;
             qrToken: string;
             registeredAt: string;
-            /** @description The commune police added the child to the family book (or opened a task) */
-            familyBook: components["schemas"]["FamilyBookOutcomeDto"];
+            /** @description The commune police added the child to the family book (or opened a task); null while FEATURE_FAMILY_BOOK is off */
+            familyBook: components["schemas"]["FamilyBookOutcomeDto"] | null;
         };
         CreateConsentRequestDto: {
             /** @example SCHOOL_ENROLLMENT */

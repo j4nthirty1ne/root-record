@@ -1,5 +1,6 @@
 import { Controller, Get } from '@nestjs/common';
 import { ApiOkResponse, ApiOperation, ApiProperty, ApiTags } from '@nestjs/swagger';
+import { features } from '@rr/shared';
 import { RegistryService } from './registry.service';
 
 class AclEntryDto {
@@ -50,6 +51,6 @@ export class RegistryController {
   @Get('health')
   @ApiOperation({ summary: 'Liveness' })
   health() {
-    return { status: 'ok', service: 'camdx-gateway-mock' };
+    return { status: 'ok', service: 'camdx-gateway-mock', features: features() };
   }
 }
