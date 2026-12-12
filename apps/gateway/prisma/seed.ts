@@ -211,6 +211,12 @@ async function main(): Promise<void> {
   const submitEnrollmentApplication = await svc(sis, ServiceCode.submitEnrollmentApplication, 'POST', '/moeys/parent/applications', "A parent's application for one or more children, each with its consent request (the record comes from MoI with that consent)");
   const listEnrollmentApplications = await svc(sis, ServiceCode.listEnrollmentApplications, 'GET', '/moeys/parent/applications', "These children's applications and places, with the school's answer");
 
+  // ── Flow 3 (first national ID card, applied for in the portal): GDI serves its form and takes the parent's
+  // application; the record still goes MoI → GDI through getRecord with the parent's consent.
+  const getIdApplicationForm = await svc(gdi, ServiceCode.getIdApplicationForm, 'GET', '/gdi/parent/form', 'The ID offices and the fields GDI receives with the consent');
+  const submitIdApplication = await svc(gdi, ServiceCode.submitIdApplication, 'POST', '/gdi/parent/applications', "A parent's application for a child's first national ID card (office, current address, consent request)");
+  const listIdApplications = await svc(gdi, ServiceCode.listIdApplications, 'GET', '/gdi/parent/applications', "These children's card applications and their status");
+
   const requesters = [MemberCode.MOEYS, MemberCode.GDI, MemberCode.PASSPORT];
   const acl: Array<{ member: MemberCode; serviceId: number; fields: string[]; purposes?: string[] }> = [
     { member: MemberCode.MOH, serviceId: sendBirthSignal.id, fields: [] as string[] },
@@ -223,6 +229,9 @@ async function main(): Promise<void> {
     { member: MemberCode.MOI, serviceId: notifyCitizen.id, fields: [] as string[] },
     // Flow 2: a school tells the family its answer (by child, never by a parent's ID number).
     { member: MemberCode.MOEYS, serviceId: notifyCitizen.id, fields: [] as string[] },
+    // Flow 3: the ID office tells the family (by child, never by a parent's ID number).
+    { member: MemberCode.GDI, serviceId: notifyCitizen.id, fields: [] as string[] },
+    ...[getIdApplicationForm, submitIdApplication, listIdApplications].map((svcRow) => ({ member: MemberCode.PORTAL, serviceId: svcRow.id, fields: [] as string[] })),
     ...[getEnrollmentForm, submitEnrollmentApplication, listEnrollmentApplications].map((svcRow) => ({ member: MemberCode.PORTAL, serviceId: svcRow.id, fields: [] as string[] })),
     ...[startBirthRequest, listBirthRequests, getBirthRequest, updateBirthRequest, submitBirthRequest, reconfirmBirthRequest, listConfirmations, ...consentStore].map(
       (svcRow) => ({ member: MemberCode.PORTAL, serviceId: svcRow.id, fields: [] as string[] }),

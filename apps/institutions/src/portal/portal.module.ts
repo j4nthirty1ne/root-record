@@ -160,6 +160,59 @@ class PortalSchoolApplicationsDto {
   @ApiProperty({ type: [PortalSchoolApplicationDto] }) applications!: PortalSchoolApplicationDto[];
 }
 
+// ── Flow 3: first national ID card ──
+class PortalIdOfficeDto {
+  @ApiProperty() id!: string;
+  @ApiProperty() name!: string;
+  @ApiProperty() nameKh!: string;
+  @ApiProperty() provinceCode!: string;
+}
+
+class PortalIdFormDto {
+  @ApiProperty({ type: [PortalIdOfficeDto] }) offices!: PortalIdOfficeDto[];
+  @ApiProperty({ type: [String] }) fields!: string[];
+  @ApiProperty() minAge!: number;
+}
+
+class PortalIdEligibilityDto {
+  @ApiProperty() selectable!: boolean;
+  @ApiProperty({ type: String, nullable: true, enum: ['TOO_YOUNG', 'ALREADY_APPLIED', 'HAS_CARD', 'SUBJECT_MUST_APPROVE'] }) reason!: string | null;
+}
+
+class PortalIdChildDto extends PortalParentNamesDto {
+  @ApiProperty() kidc!: string;
+  @ApiProperty() gender!: string;
+  @ApiProperty() dob!: string;
+  @ApiProperty() age!: number;
+  @ApiProperty({ type: PortalParentNamesDto, nullable: true }) mother!: PortalParentNamesDto | null;
+  @ApiProperty({ type: PortalParentNamesDto, nullable: true }) father!: PortalParentNamesDto | null;
+  @ApiProperty({ type: PortalIdEligibilityDto }) eligibility!: PortalIdEligibilityDto;
+}
+
+class PortalIdApplicationDto {
+  @ApiProperty() id!: string;
+  @ApiProperty() rootRecordId!: string;
+  @ApiProperty({ type: PortalIdOfficeDto, nullable: true }) office!: PortalIdOfficeDto | null;
+  @ApiProperty({ enum: ['OFFICE', 'PORTAL'] }) origin!: string;
+  @ApiProperty({ enum: ['SENT', 'READY_FOR_COUNTER', 'ISSUED', 'FAILED', 'WITHDRAWN'] }) status!: string;
+  @ApiProperty({ type: String, nullable: true }) nid!: string | null;
+  @ApiProperty({ type: String, nullable: true }) issuedAt!: string | null;
+  @ApiProperty() createdAt!: string;
+  @ApiProperty({ type: PortalParentNamesDto, nullable: true, description: "The child's names (from MoI)" }) child!: PortalParentNamesDto | null;
+}
+
+class PortalIdCardsDto {
+  @ApiProperty({ type: PortalIdFormDto }) form!: PortalIdFormDto;
+  @ApiProperty({ type: [PortalIdChildDto], description: 'Your children, from MoI (pulled for this view, never stored)' }) children!: PortalIdChildDto[];
+  @ApiProperty({ type: [PortalIdApplicationDto] }) applications!: PortalIdApplicationDto[];
+}
+
+class ApplyForIdCardInDto {
+  @ApiProperty({ example: '1582736499', description: KIDC_DESCRIPTION }) @IsKidc() kidc!: string;
+  @ApiProperty({ example: 'GDI-PP-CKM' }) @IsString() @IsNotEmpty() officeId!: string;
+  @ApiProperty({ example: '12010103', description: 'The current address (village code); the ID office checks it at the counter' }) @Matches(/^\d{8}$/) residenceVillageCode!: string;
+}
+
 class NotifyResultDto {
   @ApiProperty({ description: 'People with a portal account who got it' }) delivered!: number;
 }
@@ -477,15 +530,33 @@ export class PortalController {
   @HttpCode(200)
   @UseGuards(GatewayRequestGuard)
   @ApiSecurity('gateway-signature')
-  @ApiOperation({ summary: EXT + '[gateway only, MOH, MOI or MOEYS] notifyCitizen: notify these people if they have a portal account (a kind and a link: never personal data)' })
+  @ApiOperation({ summary: EXT + '[gateway only, MOH, MOI, MOEYS or GDI] notifyCitizen: notify these people if they have a portal account (a kind and a link: never personal data)' })
   @ApiOkResponse({ type: NotifyResultDto })
   notify(@Body() dto: NotifyInDto, @Req() req: GatewayRequest) {
     const m = memberOf(req);
-    if (m !== 'MOH' && m !== 'MOI' && m !== 'MOEYS') throw apiError(403, ErrorCode.ACCESS_DENIED, 'Only MOH, MOI and MOEYS notify citizens');
-    // A school names the child only: it never holds, nor sends, a parent's ID number.
-    if (m === 'MOEYS' && dto.nids?.length) throw apiError(403, ErrorCode.ACCESS_DENIED, 'A school notifies by child (subjects), never by ID number');
+    if (!['MOH', 'MOI', 'MOEYS', 'GDI'].includes(m)) throw apiError(403, ErrorCode.ACCESS_DENIED, 'Only MOH, MOI, MOEYS and GDI notify citizens');
+    // A school or the ID office names the child only: it never sends a parent's ID number.
+    if ((m === 'MOEYS' || m === 'GDI') && dto.nids?.length) throw apiError(403, ErrorCode.ACCESS_DENIED, 'Notify by child (subjects), never by ID number');
     if (!dto.nids?.length && !dto.subjects?.length) throw apiError(400, ErrorCode.VALIDATION_FAILED, 'Name the people (nids) or the children (subjects)');
     return this.portal.notify(dto);
+  }
+
+  @Get('me/id-cards')
+  @ApiTags(TAG_PORTAL)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: EXT + 'Flow 3: first national ID card: the ID offices (GDI), my children (MoI) with whether a card can be applied for now, and their applications (GDI)' })
+  @ApiOkResponse({ type: PortalIdCardsDto })
+  idCards(@Headers('authorization') auth?: string) {
+    return this.portal.idCards(auth);
+  }
+
+  @Post('me/id-cards')
+  @ApiTags(TAG_PORTAL)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: EXT + 'Flow 3: apply for a child’s first card. Confirm = the consent (requester GDI); GDI pulls the record from MoI; the teen goes to the office for the photo' })
+  @ApiCreatedResponse({ type: PortalIdApplicationDto })
+  applyForIdCard(@Body() dto: ApplyForIdCardInDto, @Headers('authorization') auth?: string) {
+    return this.portal.applyForIdCard(dto, auth);
   }
 
   @Get('me/school-forms/:formId')

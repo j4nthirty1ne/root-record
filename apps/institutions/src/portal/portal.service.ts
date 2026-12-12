@@ -7,6 +7,8 @@ import {
   ConsentClaims,
   ConsentRevokedData,
   ErrorCode,
+  ID_CARD_MIN_AGE,
+  type IdApplicationStatus,
   EventType,
   GuardiansView,
   IdentityAssertionClaims,
@@ -19,6 +21,7 @@ import {
   ServiceCode,
   ageInYears,
   enrolmentEligibility,
+  idCardEligibility,
   familyBookEnabled,
   requireEnv,
   sha256Hex,
@@ -146,7 +149,7 @@ interface StoredConsent {
 }
 
 /** A notification link: a portal page and at most one reference (a notice ref or a request id), never personal data. */
-const LINK = /^\/portal(\?(notice|request|confirm|school)=[A-Za-z0-9-]{1,64})?$/;
+const LINK = /^\/portal(\?(notice|request|confirm|school|idcard)=[A-Za-z0-9-]{1,64})?$/;
 
 /** Flow 2: the school's enrolment form, as MoEYS serves it over CamDX. */
 interface SchoolForm {
@@ -182,6 +185,25 @@ interface SchoolStatus {
 function existingAt(schoolId: string, kidc: string, s: SchoolStatus): SchoolApplicationStatus | null {
   if (s.places.some((p) => p.schoolId === schoolId && p.rootRecordId === kidc)) return 'ACCEPTED';
   return s.applications.find((a) => a.school.id === schoolId && a.rootRecordId === kidc)?.status ?? null;
+}
+
+/** Flow 3: GDI's application form (offices and the fields it receives) and the status of card applications. */
+interface IdApplicationForm {
+  offices: { id: string; name: string; nameKh: string; provinceCode: string }[];
+  fields: string[];
+  minAge: number;
+}
+interface IdApplicationsStatus {
+  applications: {
+    id: string;
+    rootRecordId: string;
+    office: IdApplicationForm['offices'][number] | null;
+    origin: string;
+    status: IdApplicationStatus;
+    nid: string | null;
+    issuedAt: string | null;
+    createdAt: string;
+  }[];
 }
 
 /**
@@ -601,6 +623,80 @@ export class PortalService {
         return { ...a, child: c ? { lastNameKh: c.lastNameKh, firstNameKh: c.firstNameKh, lastNameEn: c.lastNameEn, firstNameEn: c.firstNameEn } : null };
       }),
     };
+  }
+
+  // ── Flow 3: a first national ID card, applied for in the portal ──────────
+  private async idCardStatus(kidcs: string[]): Promise<IdApplicationsStatus> {
+    if (!kidcs.length) return { applications: [] };
+    const res = await this.gateway.call<IdApplicationsStatus>({ method: 'GET', member: MemberCode.GDI, service: ServiceCode.listIdApplications, query: { kidcs: kidcs.join(',') } });
+    return res.body;
+  }
+
+  /**
+   * "National ID card": the ID offices, the signed-in parent's children (from MoI) with whether a card can be applied
+   * for now (from 15, once), and their applications at GDI. Pulled for each view; the portal stores none of it.
+   */
+  async idCards(authorization: string | undefined) {
+    const user = await this.userFromSession(authorization);
+    const form = (await this.gateway.call<IdApplicationForm>({ method: 'GET', member: MemberCode.GDI, service: ServiceCode.getIdApplicationForm })).body;
+    const children = await this.childrenOf(user);
+    const status = await this.idCardStatus(children.map((c) => c.kidc));
+    const rows = await Promise.all(
+      children.map(async (c) => {
+        const age = ageInYears(c.dob);
+        const latest = status.applications.find((a) => a.rootRecordId === c.kidc) ?? null;
+        const eligibility = idCardEligibility({ age, existing: latest?.status ?? null, subjectMustApprove: age >= ID_CARD_MIN_AGE ? await this.subjectMustApprove(user, c.kidc) : false });
+        return { ...c, age, eligibility };
+      }),
+    );
+    const names = new Map(children.map((c) => [c.kidc, c]));
+    return {
+      form,
+      children: rows,
+      applications: status.applications.map((a) => {
+        const c = names.get(a.rootRecordId);
+        return { ...a, child: c ? { lastNameKh: c.lastNameKh, firstNameKh: c.firstNameKh, lastNameEn: c.lastNameEn, firstNameEn: c.firstNameEn } : null };
+      }),
+    };
+  }
+
+  /**
+   * The parent confirms (one tap: the consent, requester GDI, purpose NATIONAL_ID_APPLICATION, GDI's fields) and the
+   * application goes to GDI with the chosen office and the current address the parent typed. GDI pulls the record from
+   * MoI itself; the teen then goes to the office for the photo and fingerprints.
+   */
+  async applyForIdCard(input: { kidc: string; officeId: string; residenceVillageCode: string }, authorization: string | undefined) {
+    const user = await this.userFromSession(authorization);
+    const { form, children } = await this.idCards(authorization);
+    const child = children.find((c) => c.kidc === input.kidc);
+    if (!child) throw apiError(403, ErrorCode.NOT_A_GUARDIAN, 'You can only apply for your own children (a parent on their birth record)');
+    if (!child.eligibility.selectable) {
+      const reason = child.eligibility.reason!;
+      throw apiError(reason === 'SUBJECT_MUST_APPROVE' ? 403 : reason === 'TOO_YOUNG' ? 422 : 409, reason, {
+        TOO_YOUNG: `A first national ID card is issued from ${ID_CARD_MIN_AGE}`,
+        ALREADY_APPLIED: 'A card application is already open',
+        HAS_CARD: 'This child already has a national ID card',
+        SUBJECT_MUST_APPROVE: 'From 15, with a portal account, the young person applies themself',
+      }[reason]);
+    }
+    if (!form.offices.some((o) => o.id === input.officeId)) throw apiError(422, 'UNKNOWN_OFFICE', `No ID office ${input.officeId}`);
+    const consent = await this.createRequest(MemberCode.GDI, { purpose: CONSENT_PURPOSE[MemberCode.GDI]!, fields: form.fields, subjectRootRecordId: input.kidc });
+    let sent: IdApplicationsStatus['applications'][number];
+    try {
+      sent = (
+        await this.gateway.call<IdApplicationsStatus['applications'][number]>({
+          method: 'POST',
+          member: MemberCode.GDI,
+          service: ServiceCode.submitIdApplication,
+          body: { rootRecordId: input.kidc, officeId: input.officeId, residenceVillageCode: input.residenceVillageCode, consentRequestId: consent.id },
+        })
+      ).body;
+    } catch (err) {
+      await this.consentStore('decide', { id: consent.id, body: { status: 'REJECTED', approverAccountId: user.id, approverName: user.nameLatin } }).catch(() => undefined);
+      throw err;
+    }
+    await this.approve(consent.id, authorization);
+    return sent;
   }
 
   /** "My family": a parent's children come from MOI (getChildren via CamDX); a young person sees themself. */

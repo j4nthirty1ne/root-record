@@ -1,5 +1,5 @@
-import { Body, Controller, Get, HttpCode, Injectable, Module, OnModuleDestroy, Param, Post, Query, UseGuards } from '@nestjs/common';
-import { ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
+import { Body, Controller, Get, HttpCode, Injectable, Logger, Module, OnModuleDestroy, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiProperty, ApiPropertyOptional, ApiQuery, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import {
   AGE_OF_SELF_CONSENT,
   ConsentClaims,
@@ -9,8 +9,11 @@ import {
   EventType,
   GatewayEvent,
   HEIGHT_CM_RANGE,
+  ID_APPLICATION_STATUS,
+  type IdApplicationStatus,
   MemberCode,
   NationalIdCard,
+  type NotificationKind,
   RecordCorrectedData,
   RecordField,
   RootRecordView,
@@ -18,12 +21,12 @@ import {
   ageInYears,
   decodeJwtUnsafe,
 } from '@rr/shared';
-import { IsInt, IsNotEmpty, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
+import { IsInt, IsNotEmpty, IsOptional, IsString, Matches, Max, MaxLength, Min } from 'class-validator';
 import { apiError } from '../common/api-error';
 import { FieldChangeDto, NationalIdCardDto, PartialRecordDto } from '../common/api-docs';
 import { GatewayEventDto } from '../common/event.dto';
 import { GatewayClient } from '../common/gateway-client';
-import { GatewayRequestGuard } from '../common/gateway-request.guard';
+import { GatewayRequest, GatewayRequestGuard } from '../common/gateway-request.guard';
 import { pgAdapter } from '../common/prisma-adapter';
 import { FieldChange, applyCorrection, pullCorrection } from '../common/record-sync';
 import { AccessRequest, IdApplication, Prisma, PrismaClient } from './generated/prisma/client';
@@ -110,6 +113,63 @@ class IssueResultDto {
   @ApiProperty() gatewayRequestId!: string;
 }
 
+// ── Flow 3: a first national ID card applied for in the citizen portal ──
+/** The ID offices a family can choose (prototype list; GDI's real offices come later). */
+export const GDI_OFFICES = [
+  { id: 'GDI-PP-CKM', name: 'ID office, Chamkar Mon (Phnom Penh)', nameKh: 'ការិយាល័យអត្តសញ្ញាណកម្ម ខណ្ឌចំការមន', provinceCode: '12' },
+  { id: 'GDI-PP-DP', name: 'ID office, Doun Penh (Phnom Penh)', nameKh: 'ការិយាល័យអត្តសញ្ញាណកម្ម ខណ្ឌដូនពេញ', provinceCode: '12' },
+  { id: 'GDI-SR', name: 'ID office, Siem Reap', nameKh: 'ការិយាល័យអត្តសញ្ញាណកម្ម ខេត្តសៀមរាប', provinceCode: '17' },
+];
+const officeOf = (id: string | null | undefined) => GDI_OFFICES.find((o) => o.id === id) ?? null;
+
+class IdOfficeDto {
+  @ApiProperty({ example: 'GDI-PP-CKM' }) id!: string;
+  @ApiProperty() name!: string;
+  @ApiProperty() nameKh!: string;
+  @ApiProperty({ example: '12' }) provinceCode!: string;
+}
+
+class IdApplicationFormDto {
+  @ApiProperty({ type: [IdOfficeDto] }) offices!: IdOfficeDto[];
+  @ApiProperty({ type: [String], description: 'Birth-record fields GDI receives with the consent (its CamDX ACL)' }) fields!: string[];
+  @ApiProperty({ example: 15 }) minAge!: number;
+}
+
+class SubmitIdApplicationInDto {
+  @ApiProperty({ example: '1582736499', description: KIDC_DESCRIPTION }) @IsKidc() rootRecordId!: string;
+  @ApiProperty({ example: 'GDI-PP-CKM' }) @IsString() @IsNotEmpty() officeId!: string;
+  @ApiProperty({ example: '12010103', description: 'The current address the parent typed (village code); the office checks it at the counter' })
+  @Matches(/^\d{8}$/)
+  residenceVillageCode!: string;
+  @ApiProperty({ description: 'The consent request the portal created (requester GDI, purpose NATIONAL_ID_APPLICATION)' }) @IsString() @IsNotEmpty() consentRequestId!: string;
+}
+
+class IdApplicationsQuery {
+  @ApiProperty({ example: '1582736499,1155679172', description: 'KIDCs of the signed-in parent’s own children (the portal got them from MoI)' })
+  @Matches(/^\d{10}(,\d{10}){0,19}$/)
+  kidcs!: string;
+}
+
+class IdApplicationStatusDto {
+  @ApiProperty({ description: 'The GDI request id' }) id!: string;
+  @ApiProperty() rootRecordId!: string;
+  @ApiProperty({ type: IdOfficeDto, nullable: true }) office!: IdOfficeDto | null;
+  @ApiProperty({ enum: ['OFFICE', 'PORTAL'] }) origin!: string;
+  @ApiProperty({ enum: ['SENT', 'READY_FOR_COUNTER', 'ISSUED', 'FAILED', 'WITHDRAWN'] }) status!: string;
+  @ApiProperty({ type: String, nullable: true, description: 'The national ID number, once issued' }) nid!: string | null;
+  @ApiProperty({ type: String, nullable: true }) issuedAt!: string | null;
+  @ApiProperty() createdAt!: string;
+}
+
+class IdApplicationsStatusDto {
+  @ApiProperty({ type: [IdApplicationStatusDto] }) applications!: IdApplicationStatusDto[];
+}
+
+/** Only the citizen portal speaks for a parent: it signed them in with CamDigiKey and holds their consent. */
+function fromPortal(req: GatewayRequest): void {
+  if (req.gateway?.client.split('/')[2] !== MemberCode.PORTAL) throw apiError(403, ErrorCode.ACCESS_DENIED, 'Only the citizen portal may act for a parent');
+}
+
 export const GDI_MIN_AGE = AGE_OF_SELF_CONSENT; // 15
 /** Everything on the birth record, including both parents in full. */
 export const GDI_FIELDS: string[] = Object.values(RecordField).filter((f) => f !== RecordField.kidc);
@@ -117,6 +177,7 @@ export const GDI_FIELDS: string[] = Object.values(RecordField).filter((f) => f !
 @Injectable()
 export class GdiService {
   private readonly gateway = new GatewayClient(MemberCode.GDI);
+  private readonly log = new Logger('GDI');
 
   constructor(private readonly db: GdiPrisma) {}
 
@@ -181,8 +242,10 @@ export class GdiService {
     }
     try {
       const tok = await this.gateway.call<{ consentToken: string }>({ method: 'GET', member: MemberCode.PORTAL, service: ServiceCode.getConsentToken, path: d.consentRequestId });
-      const { application, fieldsReceived } = await this.applyWithToken(ar.rootRecordId, tok.body.consentToken);
+      const { application, fieldsReceived } = await this.applyWithToken(ar.rootRecordId, tok.body.consentToken, { officeId: ar.officeId, residenceVillageCode: ar.residenceVillageCode });
       await this.db.accessRequest.update({ where: { id: ar.id }, data: { status: 'DONE', applicationId: application.id, fieldsReceived, consentId: application.consentId } });
+      // Flow 3: the family hears that the teen can come to the office for the photo and fingerprints.
+      if (ar.origin === 'PORTAL') await this.tellFamily(ar.rootRecordId, 'ID_APPLICATION_READY');
     } catch (err) {
       const body = (err as { getResponse?: () => { error?: string; message?: string } }).getResponse?.() ?? {};
       await this.db.accessRequest.update({
@@ -197,7 +260,7 @@ export class GdiService {
     return { updated: true };
   }
 
-  private async applyWithToken(rootRecordId: string, consentToken: string) {
+  private async applyWithToken(rootRecordId: string, consentToken: string, from: { officeId?: string | null; residenceVillageCode?: string | null } = {}) {
     const res = await this.gateway.call<Partial<RootRecordView>>({
       method: 'GET',
       member: MemberCode.MOI,
@@ -217,6 +280,8 @@ export class GdiService {
         status: 'AWAITING_BIOMETRICS',
         prefilled: r as Prisma.InputJsonValue,
         consentId: decodeJwtUnsafe<ConsentClaims>(consentToken)?.jti ?? null,
+        officeId: from.officeId ?? null,
+        residenceVillageCode: from.residenceVillageCode ?? null,
       },
     });
     return { application: this.presentApp(app), fieldsReceived: Object.keys(r), gatewayRequestId: res.requestId };
@@ -249,14 +314,78 @@ export class GdiService {
       member: MemberCode.MOI,
       service: ServiceCode.registerNationalId,
       path: a.rootRecordId,
-      body: { heightCm: dto.heightCm, ...(distinguishingMarks ? { distinguishingMarks } : {}) },
+      body: { heightCm: dto.heightCm, ...(distinguishingMarks ? { distinguishingMarks } : {}), ...(a.residenceVillageCode ? { residenceVillageCode: a.residenceVillageCode } : {}) },
     });
     const card = res.body;
     const updated = await this.db.idApplication.update({
       where: { id },
       data: { status: 'ISSUED', heightCm: dto.heightCm, distinguishingMarks, nid: card.nid, card: card as unknown as Prisma.InputJsonValue, issuedAt: new Date() },
     });
+    await this.tellFamily(a.rootRecordId, 'ID_CARD_ISSUED');
     return { application: this.presentApp(updated), gatewayRequestId: res.requestId };
+  }
+
+  // ── Flow 3: applications a parent makes in the citizen portal ──
+  form() {
+    return { offices: GDI_OFFICES, fields: GDI_FIELDS, minAge: GDI_MIN_AGE };
+  }
+
+  /** Where a request stands, as the family sees it. */
+  private statusOf(ar: AccessRequest, app: IdApplication | null): IdApplicationStatus {
+    if (app?.status === 'ISSUED') return ID_APPLICATION_STATUS.ISSUED;
+    if (app) return ID_APPLICATION_STATUS.READY_FOR_COUNTER;
+    if (ar.status === 'REQUESTED') return ID_APPLICATION_STATUS.SENT;
+    if (ar.status === 'REVOKED') return ID_APPLICATION_STATUS.WITHDRAWN;
+    return ID_APPLICATION_STATUS.FAILED;
+  }
+
+  /**
+   * A parent's application from the portal, with the consent request the portal created (requester GDI). The record then
+   * arrives exactly as when the office asks itself: consent.decided → collect the token once → getRecord.
+   */
+  async submitFromPortal(dto: SubmitIdApplicationInDto) {
+    if (!officeOf(dto.officeId)) throw apiError(422, 'UNKNOWN_OFFICE', `No ID office ${dto.officeId}`, { offices: GDI_OFFICES.map((o) => o.id) });
+    const status = await this.applicationsFor(dto.rootRecordId);
+    const open = status.applications.find((a) => a.status === 'SENT' || a.status === 'READY_FOR_COUNTER' || a.status === 'ISSUED');
+    if (open) throw apiError(409, open.status === 'ISSUED' ? 'HAS_CARD' : 'ALREADY_APPLIED', open.status === 'ISSUED' ? 'This person already has a national ID card' : 'A card application is already open', { status: open.status });
+    const ar = await this.db.accessRequest.create({
+      data: { rootRecordId: dto.rootRecordId, consentRequestId: dto.consentRequestId, fieldsReceived: [], origin: 'PORTAL', officeId: dto.officeId, residenceVillageCode: dto.residenceVillageCode },
+    });
+    return this.statusView(ar, null);
+  }
+
+  private statusView(ar: AccessRequest, app: IdApplication | null) {
+    return {
+      id: ar.id,
+      rootRecordId: ar.rootRecordId,
+      office: officeOf(app?.officeId ?? ar.officeId),
+      origin: ar.origin,
+      status: this.statusOf(ar, app),
+      nid: app?.nid ?? null,
+      issuedAt: app?.issuedAt?.toISOString() ?? null,
+      createdAt: ar.createdAt.toISOString(),
+    };
+  }
+
+  /** The parent's view (through the portal): these children's card applications, newest first. */
+  async applicationsFor(kidcsCsv: string) {
+    const kidcs = kidcsCsv.split(',');
+    const rows = await this.db.accessRequest.findMany({ where: { rootRecordId: { in: kidcs } }, orderBy: { createdAt: 'desc' } });
+    const apps = await this.db.idApplication.findMany({ where: { id: { in: rows.map((r) => r.applicationId).filter((x): x is string => !!x) } } });
+    const byId = new Map(apps.map((a) => [a.id, a]));
+    return { applications: rows.map((r) => this.statusView(r, r.applicationId ? (byId.get(r.applicationId) ?? null) : null)) };
+  }
+
+  /**
+   * The family hears about it in the citizen portal (a kind and a link only). GDI names the young person (KIDC); the
+   * portal finds the parents at MoI and notifies those with an account.
+   */
+  private async tellFamily(rootRecordId: string, kind: NotificationKind) {
+    try {
+      await this.gateway.call({ method: 'POST', member: MemberCode.PORTAL, service: ServiceCode.notifyCitizen, body: { subjects: [rootRecordId], kind, link: '/portal?idcard=status' } });
+    } catch (err) {
+      this.log.warn(`notifyCitizen ${kind} failed: ${String(err)}`);
+    }
   }
 
   async list(rootRecordId?: string) {
@@ -340,6 +469,37 @@ export class GdiController {
   @ApiCreatedResponse({ type: IssueResultDto })
   issue(@Param('id') id: string, @Body() dto: IssueCardDtoIn) {
     return this.svc.issue(id, dto);
+  }
+
+  @Get('parent/form')
+  @UseGuards(GatewayRequestGuard)
+  @ApiSecurity('gateway-signature')
+  @ApiOperation({ summary: '[gateway only, citizen portal] getIdApplicationForm: the ID offices and what GDI receives' })
+  @ApiOkResponse({ type: IdApplicationFormDto })
+  parentForm(@Req() req: GatewayRequest) {
+    fromPortal(req);
+    return this.svc.form();
+  }
+
+  @Post('parent/applications')
+  @UseGuards(GatewayRequestGuard)
+  @ApiSecurity('gateway-signature')
+  @ApiOperation({ summary: '[gateway only, citizen portal] submitIdApplication: a parent applies for a child’s first card (office, current address, consent request)' })
+  @ApiCreatedResponse({ type: IdApplicationStatusDto })
+  parentApply(@Body() dto: SubmitIdApplicationInDto, @Req() req: GatewayRequest) {
+    fromPortal(req);
+    return this.svc.submitFromPortal(dto);
+  }
+
+  @Get('parent/applications')
+  @UseGuards(GatewayRequestGuard)
+  @ApiSecurity('gateway-signature')
+  @ApiQuery({ name: 'kidcs', example: '1582736499' })
+  @ApiOperation({ summary: "[gateway only, citizen portal] listIdApplications: these children's card applications and their status" })
+  @ApiOkResponse({ type: IdApplicationsStatusDto })
+  parentApplications(@Query() q: IdApplicationsQuery, @Req() req: GatewayRequest) {
+    fromPortal(req);
+    return this.svc.applicationsFor(q.kidcs);
   }
 
   @Post('events')

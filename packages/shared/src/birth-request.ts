@@ -83,7 +83,10 @@ export type NotificationKind =
   /** Flow 2: the school's answer to an enrolment application (the portal shows the status, fetched from MoEYS). */
   | 'SCHOOL_APPLICATION_RECEIVED'
   | 'SCHOOL_APPLICATION_ACCEPTED'
-  | 'SCHOOL_APPLICATION_REFUSED';
+  | 'SCHOOL_APPLICATION_REFUSED'
+  /** Flow 3: GDI received the record (the teen comes to the ID office), then the card was issued. */
+  | 'ID_APPLICATION_READY'
+  | 'ID_CARD_ISSUED';
 
 export const NOTIFICATION_KINDS: NotificationKind[] = [
   'BIRTH_NOTICE_REMINDER',
@@ -93,4 +96,6 @@ export const NOTIFICATION_KINDS: NotificationKind[] = [
   'SCHOOL_APPLICATION_RECEIVED',
   'SCHOOL_APPLICATION_ACCEPTED',
   'SCHOOL_APPLICATION_REFUSED',
+  'ID_APPLICATION_READY',
+  'ID_CARD_ISSUED',
 ];

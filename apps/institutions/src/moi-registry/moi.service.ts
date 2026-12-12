@@ -675,6 +675,9 @@ export class MoiService {
     if (holder) throw apiError(409, ErrorCode.ALREADY_EXISTS, `KIDC ${kidc} already holds national ID ${holder.nid}`, { nid: holder.nid });
 
     const pob = await this.place(rec.placeOfBirthCode);
+    if (dto.residenceVillageCode && !(await this.db.adminArea.findUnique({ where: { code: dto.residenceVillageCode } }))) {
+      throw apiError(422, ErrorCode.VALIDATION_FAILED, `Unknown village ${dto.residenceVillageCode}`);
+    }
     const issuedDate = todayIct();
     const entry = {
       rootRecordId: kidc,
@@ -692,7 +695,7 @@ export class MoiService {
       pobProvince: pob.province,
       pobCountry: pob.country,
       communeCode: rec.communeCode,
-      residenceVillageCode: rec.residenceVillageCode,
+      residenceVillageCode: dto.residenceVillageCode ?? rec.residenceVillageCode,
       heightCm: dto.heightCm,
       distinguishingMarks: dto.distinguishingMarks?.trim() || null,
       issuedDate: parseDateOnly(issuedDate),

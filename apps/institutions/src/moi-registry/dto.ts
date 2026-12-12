@@ -314,6 +314,14 @@ export class RegisterNationalIdDto {
   @IsString()
   @MaxLength(120)
   distinguishingMarks?: string;
+
+  @ApiPropertyOptional({
+    example: '12010103',
+    description: 'Assumed MoI change for Flow 3: the current address (village code) the family gave in the citizen portal and the ID office checked at the counter. Without it, the registered residence is printed',
+  })
+  @IsOptional()
+  @Matches(/^\d{8}$/)
+  residenceVillageCode?: string;
 }
 
 export class CorrectionDto {

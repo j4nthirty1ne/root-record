@@ -216,7 +216,7 @@ export function seedNotices(today: string = todayIct()) {
 export type SeedNotice = ReturnType<typeof seedNotices>[number];
 
 export interface SeededRecord {
-  key: 'C' | 'D' | 'E' | 'C2';
+  key: 'C' | 'D' | 'E' | 'C2' | 'A2';
   kidc: string;
   lastNameKh: string;
   firstNameKh: string;
@@ -239,13 +239,14 @@ export interface SeededRecord {
  * KIDCs of the seeded people (prototype, NSPI 2017–2026). They were issued at birth, so they are
  * fixed: random 10-digit codes with a valid Mod 11 check digit, nothing derived from commune or year.
  */
-export const SEED_KIDC = { C: '1760895687', D: '1155679172', E: '1479837113', C2: '1324687908' } as const;
+export const SEED_KIDC = { C: '1760895687', D: '1155679172', E: '1479837113', C2: '1324687908', A2: '1582736499' } as const;
 
 export function scenarios(today: string = todayIct()) {
   const dobC = shiftDays(addYears(today, -6), -45); // ~6 years old
   const dobD = addYears(today, -15); // turns 15 today
   const dobE = shiftDays(addYears(today, -16), -100); // 16
   const dobC2 = shiftDays(addYears(today, -8), -120); // ~8: DALIN's older brother (Flow 2: two children, one form)
+  const dobA2 = shiftDays(addYears(today, -15), -30); // 15: family A's eldest (Flow 3: a first national ID card applied for in the portal)
   const records: SeededRecord[] = [
     {
       key: 'C',
@@ -305,6 +306,20 @@ export function scenarios(today: string = todayIct()) {
     motherNid: NID.C_MOTHER,
     fatherNid: NID.C_FATHER,
   });
+  records.push({
+    key: 'A2',
+    kidc: SEED_KIDC.A2,
+    lastNameKh: 'កែវ',
+    firstNameKh: 'សុភាព',
+    lastNameEn: 'KEO',
+    firstNameEn: 'SOPHEAP',
+    gender: 'F',
+    dob: dobA2,
+    communeCode: '120101',
+    hospitalId: 'H-PP-001',
+    motherNid: NID.A_MOTHER,
+    fatherNid: NID.A_FATHER,
+  });
   return {
     today,
     records,
@@ -312,6 +327,7 @@ export function scenarios(today: string = todayIct()) {
     D: records[1]!,
     E: records[2]!,
     C2: records[3]!,
+    A2: records[4]!,
     /**
      * New births used by the demo (scenarios A and B), as the hospital records them (no names). Both babies are delivered at
      * Calmette (village 12020203, សង្កាត់វត្តភ្នំ); the notice goes to the commune of the parents' residence.

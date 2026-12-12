@@ -103,6 +103,13 @@ export const ServiceCode = {
   submitEnrollmentApplication: 'submitEnrollmentApplication',
   /** Portal → MoEYS: the applications and places of these children (the parent's own), with the school's answer. */
   listEnrollmentApplications: 'listEnrollmentApplications',
+  // ── Flow 3 (first national ID card, applied for in the portal) ─────────
+  /** Portal → GDI: the ID offices and what GDI asks for. */
+  getIdApplicationForm: 'getIdApplicationForm',
+  /** Portal → GDI: a parent's application for a child's first card, with its consent request. */
+  submitIdApplication: 'submitIdApplication',
+  /** Portal → GDI: the card applications of these children (the parent's own), with their status. */
+  listIdApplications: 'listIdApplications',
 } as const;
 
 /**
