@@ -1551,3 +1551,78 @@ describe('Flow 3: a first national ID card, applied for in the citizen portal', 
     expect(byNid.status).toBe(403);
   });
 });
+
+describe('Flow 4: a passport, applied for in the portal by the adult themself', () => {
+  const OFFICE = 'PP-PNH';
+  type FeedRow = { service: string; clientMember: string; status: string };
+  const lane = async () => ((await request(GW).get('/exchange/feed').query({ limit: 500 }).expect(200)).body as FeedRow[]).filter((r) => r.status === 'OK').map((r) => `${r.clientMember}→${r.service}`);
+  const passport = async (auth: { authorization: string }) => (await request(INST).get('/portal/me/passport').set(auth).expect(200)).body;
+  const kinds = async (auth: { authorization: string }) => ((await request(INST).get('/portal/me/notifications').set(auth).expect(200)).body.notifications as { kind: string }[]).map((n) => n.kind);
+
+  it('an adult applies once; the office pulls the record from MoI; at the counter the passport is issued; only the person is told', async () => {
+    const mother = await portalLogin(NID.E_MOTHER); // his mother has a portal account too: she must not hear about his passport
+    const me = await portalLogin(NID.E_SON);
+    const before = await passport(me);
+    expect(before.form.offices.map((o: { id: string }) => o.id)).toContain(OFFICE);
+    expect(before.me).toMatchObject({ nid: NID.E_SON, rootRecordId: S.E2.kidc, card: { nid: NID.E_SON, lastNameEn: 'TEP', firstNameEn: 'CHANTHA' } });
+    expect(before.me.age).toBeGreaterThanOrEqual(18);
+    expect(before.eligibility).toEqual({ selectable: true, reason: null });
+
+    const sent = (await request(INST).post('/portal/me/passport').set(me).send({ officeId: OFFICE }).expect(201)).body;
+    expect(sent).toMatchObject({ rootRecordId: S.E2.kidc, status: 'SENT', origin: 'PORTAL', office: { id: OFFICE } });
+    const ready = await waitFor(async () => ((await passport(me)).applications[0]?.status === 'READY_FOR_COUNTER' ? true : null));
+    expect(ready).toBe(true);
+    expect(await lane()).toEqual(expect.arrayContaining(['PORTAL→PASSPORT/PASSPORT_REGISTRY/submitPassportApplication', 'PASSPORT→MOI/CIVIL_REGISTRY/getRecord', 'PASSPORT→PORTAL/CITIZEN_SERVICES/notifyCitizen']));
+
+    // The office has the record (its ACL: no parents' ID numbers) and his own ID number, verified by CamDigiKey.
+    const app = ((await request(INST).get('/passport/office/applications').expect(200)).body as { id: string; rootRecordId: string; nidNumber: string; prefilled: Record<string, unknown> }[]).find((a) => a.rootRecordId === S.E2.kidc)!;
+    expect(app.nidNumber).toBe(NID.E_SON);
+    expect(app.prefilled).toMatchObject({ lastNameEn: 'TEP', firstNameEn: 'CHANTHA', mother: { lastNameEn: 'NOU' } });
+    expect(JSON.stringify(app.prefilled)).not.toMatch(/idNumber/);
+
+    const issued = (await request(INST).post(`/passport/office/applications/${app.id}/issue`).expect(200)).body;
+    expect(issued.passportNumber).toMatch(/^N\d{7}$/);
+    expect(Number(issued.expiresAt.slice(0, 4)) - Number(todayIct().slice(0, 4))).toBe(10);
+    const after = await passport(me);
+    expect(after.applications[0]).toMatchObject({ status: 'ISSUED', passportNumber: issued.passportNumber });
+    expect(after.eligibility.reason).toBe('HAS_PASSPORT');
+    const again = await request(INST).post('/portal/me/passport').set(me).send({ officeId: OFFICE });
+    expect(again.status).toBe(409);
+    expect(again.body.error).toBe('HAS_PASSPORT');
+
+    expect(await kinds(me)).toEqual(expect.arrayContaining(['PASSPORT_APPLICATION_READY', 'PASSPORT_ISSUED']));
+    expect((await kinds(mother)).filter((k) => k.startsWith('PASSPORT_'))).toEqual([]);
+  });
+
+  it('a correction after the card and passport were issued: both differ from the record, the person is told (not the parents)', async () => {
+    const mother = await portalLogin(NID.E_MOTHER);
+    const me = await portalLogin(NID.E_SON);
+    const corr = await request(INST)
+      .post(`/moi/records/${S.E2.kidc}/corrections`)
+      .send({ type: 'NAME_LATIN_SPELLING', changes: { firstNameEn: 'CHANTHEA' }, reason: 'Latin spelling as in the family book', requestedBy: 'clerk' })
+      .expect(201);
+    expect(corr.body.changedFields).toEqual(['firstNameEn']);
+    // The card is not reprinted: it still shows CHANTHA, and now says it differs from the record.
+    const card = (await request(INST).get('/portal/me/id-card').set(me).expect(200)).body.card;
+    expect(card).toMatchObject({ firstNameEn: 'CHANTHA', outdatedFields: ['firstNameEn'] });
+    const flagged = await waitFor(async () => ((await passport(me)).applications[0]?.outdatedFields ?? []).includes('firstNameEn') || null);
+    expect(flagged).toBe(true);
+    expect(await kinds(me)).toEqual(expect.arrayContaining(['PASSPORT_REPLACEMENT_NEEDED']));
+    expect((await request(INST).get('/portal/me/notifications').set(me).expect(200)).body.notifications.map((n: { kind: string }) => n.kind)).toContain('ID_CARD_REPLACEMENT_NEEDED');
+    const hers = ((await request(INST).get('/portal/me/notifications').set(mother).expect(200)).body.notifications as { kind: string }[]).map((n) => n.kind);
+    expect(hers.filter((k) => k.endsWith('_REPLACEMENT_NEEDED'))).toEqual([]);
+  });
+
+  it('no digital birth record → not yet; only through the portal; the passport office notifies by person only', async () => {
+    // LIM SOPHAL has an ID card but no digital birth record: the commune first registers her paper certificate.
+    const adult = await portalLogin(NID.C_MOTHER);
+    expect((await passport(adult)).eligibility).toEqual({ selectable: false, reason: 'NO_BIRTH_RECORD' });
+    const refused = await request(INST).post('/portal/me/passport').set(adult).send({ officeId: OFFICE });
+    expect(refused.status).toBe(422);
+    expect(refused.body.error).toBe('NO_BIRTH_RECORD');
+    expect((await request(GW).post(route('PASSPORT', 'PASSPORT_REGISTRY', 'submitPassportApplication')).set(MOEYS).send({})).status).toBe(403);
+    expect((await request(INST).post('/passport/citizen/applications').send({})).status).toBe(403); // no gateway signature
+    const byNid = await request(GW).post(route('PORTAL', 'CITIZEN_SERVICES', 'notifyCitizen')).set(as('PASSPORT', 'PASSPORT_REGISTRY')).send({ nids: [NID.E_SON], kind: 'PASSPORT_ISSUED', link: '/portal' });
+    expect(byNid.status).toBe(403);
+  });
+});

@@ -774,6 +774,45 @@ async function main(): Promise<void> {
   const afterI = (await http<Any>('GET', `${INST}/portal/me/id-cards`, undefined, motherI)).body;
   check('the portal shows ISSUED with the number; the teen cannot be applied for again (HAS_CARD)', (afterI.applications ?? []).some((a: Any) => a.rootRecordId === S.A2.kidc && a.status === 'ISSUED') && (afterI.children ?? []).find((c: Any) => c.kidc === S.A2.kidc)?.eligibility.reason === 'HAS_CARD', afterI);
 
+  // ══ Flow 4 ══════════════════════════════════════════════════════════════
+  section(`J. Flow 4: a passport, applied for in the portal by the adult (${nameEn(S.E2)}, ${S.E2.kidc}, 20)`);
+  step('He signs in: his details come from his ID card; his ID number was verified by CamDigiKey; he may apply');
+  const motherJ = { authorization: `Bearer ${await login({ nid: NID.E_MOTHER })}` };
+  const meJ = { authorization: `Bearer ${await login({ nid: NID.E_SON })}` };
+  const viewJ = (await http<Any>('GET', `${INST}/portal/me/passport`, undefined, meJ)).body;
+  info('me', viewJ.me && { nid: viewJ.me.nid, age: viewJ.me.age, card: viewJ.me.card && `${viewJ.me.card.lastNameEn} ${viewJ.me.card.firstNameEn}` });
+  check('an adult with a birth record may apply', viewJ.eligibility?.selectable === true && viewJ.me?.rootRecordId === S.E2.kidc, viewJ);
+  step('He picks the passport office and confirms once (his own consent)');
+  const sentJ = await http<Any>('POST', `${INST}/portal/me/passport`, { officeId: 'PP-PNH' }, meJ);
+  check('sent to the passport office (SENT)', sentJ.status === 201 && sentJ.body.status === 'SENT', sentJ.body);
+  step('The passport office collects the consent and pulls the record from MoI (CamDX checks 18+)');
+  const readyJ = await waitFor(async () => {
+    const a = ((await http<Any>('GET', `${INST}/portal/me/passport`, undefined, meJ)).body.applications ?? [])[0];
+    return a?.status === 'READY_FOR_COUNTER' ? a : null;
+  });
+  const officeJ = ((await http<Any[]>('GET', `${INST}/passport/office/applications`)).body ?? []).find((a: Any) => a.rootRecordId === S.E2.kidc);
+  info('at the office', officeJ && { nid: officeJ.nidNumber, name: `${officeJ.prefilled?.lastNameEn} ${officeJ.prefilled?.firstNameEn}`, fields: Object.keys(officeJ.prefilled ?? {}) });
+  check('READY_FOR_COUNTER, filled from MoI, ID verified, no parents’ ID numbers', !!readyJ && officeJ?.nidNumber === NID.E_SON && !JSON.stringify(officeJ?.prefilled ?? {}).includes('idNumber'), officeJ);
+  step('At the counter: photo, fingerprints → the passport (valid 10 years)');
+  const issuedJ = await http<Any>('POST', `${INST}/passport/office/applications/${officeJ?.id}/issue`);
+  info('passport', issuedJ.body && { number: issuedJ.body.passportNumber, expires: issuedJ.body.expiresAt });
+  check('passport issued', issuedJ.status === 200 && /^N\d{7}$/.test(issuedJ.body.passportNumber ?? ''), issuedJ.body);
+  const kindsJ = async (auth: Any) => ((await http<Any>('GET', `${INST}/portal/me/notifications`, undefined, auth)).body.notifications ?? []).map((n: Any) => n.kind).filter((k: string) => k.startsWith('PASSPORT_'));
+  const mineJ = await kindsJ(meJ);
+  const hersJ = await kindsJ(motherJ);
+  info('notifications', { his: mineJ, hisMother: hersJ });
+  check('he is told; his mother is not (an adult decides for himself)', mineJ.includes('PASSPORT_ISSUED') && hersJ.length === 0, { mineJ, hersJ });
+
+  step('Later the commune corrects his Latin given name: his card and passport now differ from the record (replacement needed)');
+  const corrJ = await http<Any>('POST', `${INST}/moi/records/${S.E2.kidc}/corrections`, { type: 'NAME_LATIN_SPELLING', changes: { firstNameEn: 'CHANTHEA' }, reason: 'Latin spelling as in the family book', requestedBy: 'clerk' });
+  const cardJ = (await http<Any>('GET', `${INST}/portal/me/id-card`, undefined, meJ)).body.card;
+  const passFlagJ = await waitFor(async () => (((await http<Any>('GET', `${INST}/portal/me/passport`, undefined, meJ)).body.applications ?? [])[0]?.outdatedFields ?? []).includes('firstNameEn') || null);
+  info('after the correction', { card: cardJ && { printed: cardJ.firstNameEn, outdatedFields: cardJ.outdatedFields }, passportFlagged: !!passFlagJ });
+  check('card still printed CHANTHA, marked as differing; passport marked too', corrJ.status === 201 && cardJ?.firstNameEn === 'CHANTHA' && (cardJ?.outdatedFields ?? []).includes('firstNameEn') && !!passFlagJ, { corr: corrJ.body, cardJ });
+  const replJ = ((await http<Any>('GET', `${INST}/portal/me/notifications`, undefined, meJ)).body.notifications ?? []).map((n: Any) => n.kind);
+  const replMotherJ = ((await http<Any>('GET', `${INST}/portal/me/notifications`, undefined, motherJ)).body.notifications ?? []).map((n: Any) => n.kind).filter((k: string) => k.endsWith('_REPLACEMENT_NEEDED'));
+  check('he is told to replace both; his mother is not', replJ.includes('ID_CARD_REPLACEMENT_NEEDED') && replJ.includes('PASSPORT_REPLACEMENT_NEEDED') && replMotherJ.length === 0, { replJ, replMotherJ });
+
   // ══ Audit ═══════════════════════════════════════════════════════════════
   for (const r of [S.C, S.D]) {
     section(`Audit log (family view) — ${r.key}: ${nameEn(r)} ${r.kidc}`);
@@ -815,7 +854,11 @@ async function main(): Promise<void> {
   const moeysGot = [...(received.get('MOEYS') ?? [])];
   const forbidden = ['placeOfBirth', 'lunarDob', 'residenceAtBirth', 'mother.idNumber', 'father.idNumber', 'mother.dob', 'father.dob'];
   check('MOEYS never received placeOfBirth / lunarDob / residence / parent ID numbers or DOBs', !moeysGot.some((f) => forbidden.some((x) => pathCovers(f, x) || pathCovers(x, f))), moeysGot);
-  check('PASSPORT received nothing (only under-age request was refused)', !received.has('PASSPORT'));
+  // Flow 4: the passport office received records only for the adult who applied, never for the 15-year-old (D).
+  const passportSubjects = new Set(
+    all.filter((a: Any) => ['OK', 'DELIVERED'].includes(a.status) && a.fieldsReturned.length > 0 && String(a.client).split('/')[2] === 'PASSPORT').map((a: Any) => a.subjectRootRecordId),
+  );
+  check(`PASSPORT received only the adult's record (${S.E2.kidc}), never the 15-year-old's`, passportSubjects.has(S.E2.kidc) && !passportSubjects.has(S.D.kidc), [...passportSubjects]);
   if (!FAMILY_BOOK) {
     const police = all.filter((a: Any) => a.providerMember === 'COMMUNE_POLICE' || String(a.service).includes('family-book'));
     check('MVP: no message to the commune police in the whole audit log', police.length === 0, police);
