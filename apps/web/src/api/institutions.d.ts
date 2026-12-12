@@ -1436,8 +1436,59 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** [Root Record assumption] [gateway only, MOH or MOI] notifyCitizen: notify these people if they have a portal account (a kind and a link: never personal data) */
+        /** [Root Record assumption] [gateway only, MOH, MOI or MOEYS] notifyCitizen: notify these people if they have a portal account (a kind and a link: never personal data) */
         post: operations["Portal_notify"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/portal/me/school-forms/{formId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** [Root Record assumption] Flow 2: the school's enrolment form behind its QR (getEnrollmentForm from MoEYS), with my children from MoI and whether each may be picked */
+        get: operations["Portal_schoolEnrolment"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/portal/me/school-forms/{formId}/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** [Root Record assumption] Flow 2: confirm = the consent (one per child, for this school, these fields). MoEYS gets the application and pulls each record from MoI */
+        post: operations["Portal_applyToSchool"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/portal/me/school-applications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** [Root Record assumption] Flow 2: my children's school applications with the school's answer (listEnrollmentApplications from MoEYS, never stored) */
+        get: operations["Portal_schoolApplications"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1705,6 +1756,109 @@ export interface paths {
         put?: never;
         /** [gateway only] Event delivery (consent.decided, record.corrected) */
         post: operations["Moeys_onEvent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/moeys/enrollment-forms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** [school] The school's enrolment forms (each shown as a QR that opens it in the citizen portal) */
+        get: operations["Moeys_forms"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/moeys/enrollment-applications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** [school] Applications parents sent from the citizen portal, with the record from MoI once it arrived */
+        get: operations["Moeys_clerkApplications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/moeys/enrollment-applications/{id}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** [school] Accept: the student record is made from the record received; the family is told in the portal */
+        post: operations["Moeys_accept"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/moeys/enrollment-applications/{id}/refuse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** [school] Refuse with a reason; the family is told in the portal */
+        post: operations["Moeys_refuse"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/moeys/parent/forms/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** [gateway only, citizen portal] getEnrollmentForm: the form behind the school’s QR */
+        get: operations["Moeys_parentForm"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/moeys/parent/applications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** [gateway only, citizen portal] listEnrollmentApplications: these children's applications and places */
+        get: operations["Moeys_parentApplications"];
+        put?: never;
+        /** [gateway only, citizen portal] submitEnrollmentApplication: a parent applies for one or more children */
+        post: operations["Moeys_parentApply"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3376,6 +3530,12 @@ export interface components {
             /** @description Registered residence (null when not in the admin-area list) */
             residence: components["schemas"]["AdminCodesDto"] | null;
         };
+        ParentNamesDto: {
+            lastNameKh: string;
+            firstNameKh: string;
+            lastNameEn: string;
+            firstNameEn: string;
+        };
         ChildDto: {
             kidc: string;
             lastNameKh: string;
@@ -3389,6 +3549,10 @@ export interface components {
             relationship: "MOTHER" | "FATHER";
             registeredAt: string;
             qrToken: string;
+            /** @description Names only, as on the child’s record */
+            mother: components["schemas"]["ParentNamesDto"] | null;
+            /** @description Names only, as on the child’s record */
+            father: components["schemas"]["ParentNamesDto"] | null;
         };
         ChildrenDto: {
             parentNid: string;
@@ -3941,9 +4105,12 @@ export interface components {
             notifications: components["schemas"]["PortalNotificationDto"][];
         };
         NotifyInDto: {
-            nids: string[];
+            /** @description ID numbers (MOH, MOI) */
+            nids?: string[];
+            /** @description The children concerned (KIDC): their parents are notified, as on the birth record at MoI (MoEYS: it never learns the parents' ID numbers) */
+            subjects?: string[];
             /** @enum {string} */
-            kind: "BIRTH_NOTICE_REMINDER" | "BIRTH_REQUEST_RECONFIRM" | "BIRTH_REGISTERED" | "REGISTRATION_TO_CONFIRM";
+            kind: "BIRTH_NOTICE_REMINDER" | "BIRTH_REQUEST_RECONFIRM" | "BIRTH_REGISTERED" | "REGISTRATION_TO_CONFIRM" | "SCHOOL_APPLICATION_RECEIVED" | "SCHOOL_APPLICATION_ACCEPTED" | "SCHOOL_APPLICATION_REFUSED";
             /**
              * @description A portal page with at most one reference: never personal data
              * @example /portal?notice=BN-1A2B3C4D
@@ -3953,6 +4120,98 @@ export interface components {
         NotifyResultDto: {
             /** @description People with a portal account who got it */
             delivered: number;
+        };
+        PortalSchoolDto: {
+            id: string;
+            name: string;
+            nameKh: string;
+            level: string;
+            communeCode: string;
+        };
+        PortalSchoolFormDto: {
+            /** @example EF-S-PP-001-2026 */
+            id: string;
+            school: components["schemas"]["PortalSchoolDto"];
+            /** @example 2026-2027 */
+            schoolYear: string;
+            grades: number[];
+            /** @description Birth-record fields the school asks for */
+            fields: string[];
+            /** @description What the parent types, e.g. contactPhone */
+            extraFields: string[];
+            /** @enum {string} */
+            status: "OPEN" | "CLOSED";
+        };
+        PortalParentNamesDto: {
+            lastNameKh: string;
+            firstNameKh: string;
+            lastNameEn: string;
+            firstNameEn: string;
+        };
+        PortalEnrolmentEligibilityDto: {
+            selectable: boolean;
+            /** @enum {string|null} */
+            reason: "ALREADY_APPLIED" | "SUBJECT_MUST_APPROVE" | null;
+            /** @enum {string|null} */
+            warning: "YOUNGER_THAN_USUAL" | null;
+            suggestedGrade: number;
+        };
+        PortalEnrolmentChildDto: {
+            lastNameKh: string;
+            firstNameKh: string;
+            lastNameEn: string;
+            firstNameEn: string;
+            /** @example 1760895687 */
+            kidc: string;
+            gender: string;
+            dob: string;
+            age: number;
+            mother: components["schemas"]["PortalParentNamesDto"] | null;
+            father: components["schemas"]["PortalParentNamesDto"] | null;
+            /** @description An application or a place at this school already */
+            existing: string | null;
+            eligibility: components["schemas"]["PortalEnrolmentEligibilityDto"];
+        };
+        PortalEnrolmentDto: {
+            form: components["schemas"]["PortalSchoolFormDto"];
+            /** @description Your children, from MoI (pulled for this view, never stored) */
+            children: components["schemas"]["PortalEnrolmentChildDto"][];
+        };
+        ApplyChildInDto: {
+            /**
+             * @description KIDC (prototype, NSPI 2017–2026): 10 digits, reserved digit 1 or 9, 8 random digits, Mod 11 check digit
+             * @example 1760895687
+             */
+            kidc: string;
+            /** @example 1 */
+            grade: number;
+        };
+        ApplyToSchoolInDto: {
+            children: components["schemas"]["ApplyChildInDto"][];
+            /**
+             * @description Goes straight to the school; the portal does not keep it
+             * @example 012345678
+             */
+            contactPhone?: string;
+        };
+        PortalSchoolApplicationDto: {
+            id: string;
+            formId: string;
+            school: components["schemas"]["PortalSchoolDto"];
+            schoolYear: string;
+            rootRecordId: string;
+            grade: number;
+            /** @enum {string} */
+            status: "SENT" | "RECEIVED" | "ACCEPTED" | "REFUSED" | "FAILED" | "WITHDRAWN";
+            className: string | null;
+            refusedReason: string | null;
+            createdAt: string;
+            decidedAt: string | null;
+            /** @description The child's names (from MoI) */
+            child: components["schemas"]["PortalParentNamesDto"] | null;
+        };
+        PortalSchoolApplicationsDto: {
+            applications: components["schemas"]["PortalSchoolApplicationDto"][];
         };
         ConfirmedDto: {
             registrationId: string;
@@ -4149,6 +4408,114 @@ export interface components {
             student: components["schemas"]["StudentDto"];
             fieldsReceived: string[];
             gatewayRequestId?: string;
+        };
+        EnrollmentSchoolDto: {
+            id: string;
+            name: string;
+            nameKh: string;
+            level: string;
+            communeCode: string;
+        };
+        EnrollmentFormDto: {
+            /** @example EF-S-PP-001-2026 */
+            id: string;
+            school: components["schemas"]["EnrollmentSchoolDto"];
+            /** @example 2026-2027 */
+            schoolYear: string;
+            /**
+             * @example [
+             *       1,
+             *       2,
+             *       3,
+             *       4,
+             *       5,
+             *       6
+             *     ]
+             */
+            grades: number[];
+            /** @description Birth-record fields the school asks for (its CamDX ACL allows no more) */
+            fields: string[];
+            /**
+             * @description What the parent types: no ministry holds it
+             * @example [
+             *       "contactPhone"
+             *     ]
+             */
+            extraFields: string[];
+            /** @enum {string} */
+            status: "OPEN" | "CLOSED";
+        };
+        ClerkSchoolApplicationDto: {
+            id: string;
+            formId: string;
+            school: components["schemas"]["EnrollmentSchoolDto"];
+            schoolYear: string;
+            rootRecordId: string;
+            grade: number;
+            /** @enum {string} */
+            status: "SENT" | "RECEIVED" | "ACCEPTED" | "REFUSED" | "FAILED" | "WITHDRAWN";
+            className: string | null;
+            refusedReason: string | null;
+            createdAt: string;
+            decidedAt: string | null;
+            contactPhone: string | null;
+            /** @description The record from MoI (ACL ∩ consent), once RECEIVED */
+            preview: components["schemas"]["PartialRecordDto"] | null;
+            fieldsReceived: string[];
+            studentId: string | null;
+        };
+        AcceptApplicationDto: {
+            /** @example 1A */
+            className: string;
+        };
+        SchoolApplicationDto: {
+            id: string;
+            formId: string;
+            school: components["schemas"]["EnrollmentSchoolDto"];
+            schoolYear: string;
+            rootRecordId: string;
+            grade: number;
+            /** @enum {string} */
+            status: "SENT" | "RECEIVED" | "ACCEPTED" | "REFUSED" | "FAILED" | "WITHDRAWN";
+            className: string | null;
+            refusedReason: string | null;
+            createdAt: string;
+            decidedAt: string | null;
+        };
+        RefuseApplicationDto: {
+            /** @example No place left in grade 1 this year */
+            reason: string;
+        };
+        SchoolApplicationChildInDto: {
+            /**
+             * @description KIDC (prototype, NSPI 2017–2026): 10 digits, reserved digit 1 or 9, 8 random digits, Mod 11 check digit
+             * @example 1760895687
+             */
+            rootRecordId: string;
+            /** @example 1 */
+            grade: number;
+            /** @description The consent request the portal created for this child (requester MOEYS, purpose SCHOOL_ENROLLMENT) */
+            consentRequestId: string;
+        };
+        SchoolApplicationInDto: {
+            /** @example EF-S-PP-001-2026 */
+            formId: string;
+            children: components["schemas"]["SchoolApplicationChildInDto"][];
+            /**
+             * @description Typed by the parent; the portal does not keep it
+             * @example 012345678
+             */
+            contactPhone?: string;
+        };
+        SchoolPlaceDto: {
+            rootRecordId: string;
+            schoolId: string;
+            grade: number | null;
+        };
+        SchoolApplicationsDto: {
+            applications: components["schemas"]["SchoolApplicationDto"][];
+            /** @description Places these children already have (also those the school requested itself) */
+            places: components["schemas"]["SchoolPlaceDto"][];
         };
         ProbeDto: {
             attempted: string;
@@ -6459,6 +6826,77 @@ export interface operations {
             };
         };
     };
+    Portal_schoolEnrolment: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path: {
+                formId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortalEnrolmentDto"];
+                };
+            };
+        };
+    };
+    Portal_applyToSchool: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path: {
+                formId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApplyToSchoolInDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortalSchoolApplicationsDto"];
+                };
+            };
+        };
+    };
+    Portal_schoolApplications: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortalSchoolApplicationsDto"];
+                };
+            };
+        };
+    };
     Portal_confirm: {
         parameters: {
             query?: never;
@@ -6823,6 +7261,164 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    Moeys_forms: {
+        parameters: {
+            query?: {
+                school?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnrollmentFormDto"][];
+                };
+            };
+        };
+    };
+    Moeys_clerkApplications: {
+        parameters: {
+            query?: {
+                school?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClerkSchoolApplicationDto"][];
+                };
+            };
+        };
+    };
+    Moeys_accept: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AcceptApplicationDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SchoolApplicationDto"];
+                };
+            };
+        };
+    };
+    Moeys_refuse: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RefuseApplicationDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SchoolApplicationDto"];
+                };
+            };
+        };
+    };
+    Moeys_parentForm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnrollmentFormDto"];
+                };
+            };
+        };
+    };
+    Moeys_parentApplications: {
+        parameters: {
+            query: {
+                /** @description KIDCs of the signed-in parent’s own children (the portal got them from MoI) */
+                kidcs: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SchoolApplicationsDto"];
+                };
+            };
+        };
+    };
+    Moeys_parentApply: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SchoolApplicationInDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SchoolApplicationsDto"];
+                };
             };
         };
     };

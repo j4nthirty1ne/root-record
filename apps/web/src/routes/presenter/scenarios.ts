@@ -58,7 +58,7 @@ export interface Step {
 }
 
 export interface Scenario {
-  key: 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G';
+  key: 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G' | 'H';
   title: { en: string; km: string };
   /** Tab label next to the letter. */
   short: { en: string; km: string };
@@ -216,6 +216,22 @@ async function correct(
       body: { ...payload, reason: opts.courtDecisionNo ? 'Court decision' : 'Clerical error on the original certificate', requestedBy: 'CLERK-01' },
     }),
   );
+}
+
+
+// ── Flow 2 (scenario H): enrolling at school from the school's QR form ──
+const H_SCHOOL = 'S-PP-003';
+const H_FORM = 'EF-S-PP-003';
+const enrolPane = () => `${portal(U.motherC)}&enrol=${H_FORM}`;
+/** The children the mother may pick on the form (from MoI, through the portal), with the grade for their age. */
+async function enrolGrades(userId: string) {
+  const f = await call(inst.GET('/portal/me/school-forms/{formId}', { params: { ...(await bearer(userId)), path: { formId: H_FORM } } }));
+  return f.children.filter((c) => c.eligibility.selectable).map((c) => ({ kidc: c.kidc, grade: c.eligibility.suggestedGrade }));
+}
+async function enrolChildren(userId: string) {
+  const kidcs = (await enrolGrades(userId)).map((c) => c.kidc);
+  if (!kidcs.length) throw new ApiError(409, 'ALREADY_APPLIED', 'No child left to pick on this form: reset the demo');
+  return kidcs;
 }
 
 const cit = (userId: string) => `/citizen?as=${encodeURIComponent(userId)}`;
@@ -863,6 +879,93 @@ export const SCENARIOS: Scenario[] = [
       },
     ],
   },
+  {
+    key: 'H',
+    title: { en: 'H · Enrol at school from the QR', km: 'H · ចុះឈ្មោះចូលរៀនតាម QR' },
+    short: { en: 'School QR', km: 'QR សាលា' },
+    steps: [
+      {
+        id: 'H1',
+
+        secs: 14,
+        label: { en: 'The school shows its enrolment QR', km: 'សាលាបង្ហាញ QR ចុះឈ្មោះ' },
+        say: {
+          en: 'Tonle Basak Primary School puts its enrolment form on a QR. The form says what the school asks for: the child’s name, date of birth and sex, and the parents’ names. Nothing else.',
+          km: 'សាលាបឋមសិក្សាទន្លេបាសាក់ដាក់ទម្រង់ចុះឈ្មោះលើ QR។ ទម្រង់បង្ហាញអ្វីដែលសាលាស្នើ៖ ឈ្មោះ ថ្ងៃកំណើត ភេទរបស់កុមារ និងឈ្មោះឪពុកម្តាយ។ គ្មានអ្វីផ្សេងទៀតទេ។',
+        },
+        panes: () => [`/school?school=${H_SCHOOL}`, enrolPane()],
+        run: async () => {
+          const forms = await call(inst.GET('/moeys/enrollment-forms', { params: { query: { school: H_SCHOOL } } }));
+          const f = forms.find((x) => x.id === H_FORM);
+          if (!f) throw new ApiError(404, 'NOT_FOUND', `No form ${H_FORM}`);
+          return { message: `${f.id} · ${f.schoolYear} · ${f.fields.length} fields` };
+        },
+      },
+      {
+        id: 'H2',
+
+        secs: 18,
+        label: { en: 'Mother scans, picks both children, confirms', km: 'ម្តាយស្កេន ជ្រើសកូនទាំងពីរ ហើយបញ្ជាក់' },
+        say: {
+          en: 'The mother scans the QR with the citizen portal. Her two children come from the birth records at MoI, already filled in. She ticks both, adds a phone number, and confirms once: that is her consent, one per child, for this school only.',
+          km: 'ម្តាយស្កេន QR ដោយវិបផតថលពលរដ្ឋ។ កូនទាំងពីរមកពីកំណត់ត្រាកំណើតនៅ MoI បំពេញរួចហើយ។ គាត់ជ្រើសទាំងពីរ បន្ថែមលេខទូរស័ព្ទ ហើយបញ្ជាក់តែម្តង៖ នោះជាការយល់ព្រមរបស់គាត់ មួយសម្រាប់កូនម្នាក់ៗ សម្រាប់តែសាលានេះ។',
+        },
+        panes: () => ['/exchange', enrolPane()],
+        run: async () => {
+          const kidcs = await enrolChildren(U.motherC);
+          const r = await sendRemote('portal.enrol', { userId: U.motherC, formId: H_FORM, children: kidcs, contactPhone: '012345678' }, 'R');
+          if (r.handled) {
+            if (!r.ok) throw new ApiError(0, /already/i.test(r.error ?? '') ? 'ALREADY_APPLIED' : 'REMOTE', r.error ?? 'failed');
+          } else {
+            await call(
+              inst.POST('/portal/me/school-forms/{formId}/apply', {
+                params: { ...(await bearer(U.motherC)), path: { formId: H_FORM } },
+                body: { children: (await enrolGrades(U.motherC)).filter((c) => kidcs.includes(c.kidc)), contactPhone: '012345678' },
+              }),
+            );
+          }
+          return { message: `Sent to the school · ${kidcs.length} children · ${kidcs.length} consents` };
+        },
+      },
+      {
+        id: 'H3',
+
+        secs: 14,
+        label: { en: 'The school receives them, filled from MoI', km: 'សាលាទទួល បំពេញពី MoI' },
+        say: {
+          en: 'The school’s system collects each consent and pulls the record from MoI over CamDX. Only what the form asked for arrives: no ID numbers. The record never passed through the portal or the phone.',
+          km: 'ប្រព័ន្ធសាលាប្រមូលការយល់ព្រមនីមួយៗ ហើយទាញកំណត់ត្រាពី MoI តាម CamDX។ មានតែអ្វីដែលទម្រង់ស្នើប៉ុណ្ណោះដែលមកដល់៖ គ្មានលេខអត្តសញ្ញាណប័ណ្ណ។ កំណត់ត្រាមិនដែលឆ្លងកាត់វិបផតថល ឬទូរស័ព្ទទេ។',
+        },
+        panes: () => [`/school?school=${H_SCHOOL}`, '/exchange'],
+        run: async () => {
+          const rows = await waitFor(async () => {
+            const list = await call(inst.GET('/moeys/enrollment-applications', { params: { query: { school: H_SCHOOL } } }));
+            const open = list.filter((a) => a.status === 'RECEIVED' || a.status === 'SENT');
+            return open.length && open.every((a) => a.status === 'RECEIVED') ? open : null;
+          });
+          return { message: `${rows.length} received · fields: ${rows[0]!.fieldsReceived.length}` };
+        },
+      },
+      {
+        id: 'H4',
+
+        secs: 14,
+        label: { en: 'The school answers; the mother sees it', km: 'សាលាឆ្លើយតប ម្តាយឃើញ' },
+        say: {
+          en: 'The school accepts both children into their classes. The mother gets a portal notification and sees the answer under My school applications.',
+          km: 'សាលាទទួលយកកូនទាំងពីរចូលថ្នាក់។ ម្តាយទទួលការជូនដំណឹងក្នុងវិបផតថល ហើយឃើញចម្លើយក្នុង «ពាក្យស្នើចូលរៀនរបស់ខ្ញុំ»។',
+        },
+        panes: () => [`/school?school=${H_SCHOOL}`, `${portal(U.motherC)}#school`],
+        run: async () => {
+          const list = await call(inst.GET('/moeys/enrollment-applications', { params: { query: { school: H_SCHOOL } } }));
+          const ready = list.filter((a) => a.status === 'RECEIVED');
+          if (!ready.length) throw new ApiError(0, 'ORDER', 'Run H2 and H3 first');
+          for (const a of ready) await call(inst.POST('/moeys/enrollment-applications/{id}/accept', { params: { path: { id: a.id } }, body: { className: `${a.grade}A` } }));
+          return { message: ready.map((a) => `grade ${a.grade} → ${a.grade}A`).join(' · ') };
+        },
+      },
+    ],
+  },
 ];
 
 // ── demo paths ─────────────────────────────────────────────────────────────
@@ -882,7 +985,7 @@ export interface DemoPath {
 export const PATHS: DemoPath[] = [
   { key: '3', scenarios: ['A', 'C', 'E'], optional: false },
   { key: '5', scenarios: ['A', 'C', 'D', 'E', 'F'], optional: false },
-  { key: 'all', scenarios: ['A', 'B', 'C', 'D', 'E', 'F', 'G'], optional: true },
+  { key: 'all', scenarios: ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'], optional: true },
 ];
 /** Opening and closing lines, on top of the steps. */
 export const FRAME_SECS = 25;

@@ -85,6 +85,10 @@ const PLAN_ALL: Plan[] = [
   { scenario: 'G', step: 'G2', expect: [{ pane: 'L', text: 'BN-OLD00025' }, { exchange: /remindBirthNotice/ }] },
   { scenario: 'G', step: 'G3', expect: [{ pane: 'L', text: 'Registered — birth record issued' }, { exchange: /getBirthNotice/ }] },
   { scenario: 'G', step: 'G4', expect: [] },
+  { scenario: 'H', step: 'H1', expect: [{ pane: 'L', text: 'Enrolment form (QR)' }, { pane: 'R', text: 'Verified school' }] },
+  { scenario: 'H', step: 'H2', expect: [{ pane: 'R', text: 'Sent to the school' }, { exchange: /submitEnrollmentApplication/ }] },
+  { scenario: 'H', step: 'H3', expect: [{ pane: 'L', text: 'Received by the school' }, { exchange: /getRecord/ }] },
+  { scenario: 'H', step: 'H4', expect: [{ pane: 'L', text: 'Accepted' }, { pane: 'R', text: 'Accepted' }] },
 ];
 
 const frame = (page: Page, pane: 'L' | 'R'): FrameLocator => page.frameLocator('iframe').nth(pane === 'L' ? 0 : 1);

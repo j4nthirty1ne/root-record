@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Ban,
   CircleDashed,
+  GraduationCap,
   Baby,
   Bell,
   BadgeCheck,
@@ -41,6 +42,7 @@ import { spotlight } from '../lib/spotlight';
 import { useExchange, useLiveInterval } from '../realtime/ExchangeProvider';
 import { NationalIdCard } from '../ui/IdCard';
 import { BirthRequestPreview } from '../ui/BirthRequestPreview';
+import { SchoolApplications, SchoolEnrolmentForm } from '../ui/PortalSchool';
 import { Shell } from '../ui/Shell';
 import { KhDate, Kidc } from '../ui/widgets';
 import { Badge, Button, Card, Chip, Field, Input, Notice, Select, Spinner, cx } from '../ui/ui';
@@ -878,7 +880,7 @@ function Notifications({ token, userId }: { token: string; userId: string }) {
               const url = new URL(n.link, window.location.origin);
               setParams((p) => {
                 const next = new URLSearchParams(p);
-                for (const k of ['notice', 'request', 'confirm']) next.delete(k);
+                for (const k of ['notice', 'request', 'confirm', 'school', 'enrol']) next.delete(k);
                 url.searchParams.forEach((v, k) => next.set(k, v));
                 return next;
               });
@@ -1111,6 +1113,7 @@ function Empty({ children }: { children?: ReactNode }) {
 const SHORTCUTS = [
   { id: 'request', icon: Send, key: 'portal.requestOnline' },
   { id: 'records', icon: FileText, key: 'portal.records' },
+  { id: 'school', icon: GraduationCap, key: 'school.myApplications' },
   { id: 'consents', icon: ShieldCheck, key: 'portal.consentsTitle' },
   { id: 'data-use', icon: History, key: 'portal.dataUseTitle' },
   { id: 'id-card', icon: IdCard, key: 'portal.idCard' },
@@ -1196,6 +1199,13 @@ export default function Portal() {
     }
   }, [inbox.error, userId, qc]);
 
+  // Flow 2: the school's QR opens the portal on its form (?enrol=EF-…); a school's answer links to ?school=<application>.
+  const enrolForm = params.get('enrol');
+  const closeParam = (k: string) => {
+    const next = new URLSearchParams(params);
+    next.delete(k);
+    setParams(next, { replace: true });
+  };
   const setAs = (id: string | null) => {
     const next = new URLSearchParams(params);
     if (id) next.set('as', id);
@@ -1215,7 +1225,14 @@ export default function Portal() {
   return (
     <Shell inst="portal" title={t('screens.portal')}>
       {!userId ? (
-        <SignIn onPick={setAs} />
+        <>
+          {enrolForm && (
+            <div className="mx-auto mb-4 max-w-5xl">
+              <Notice tone="info" title={t('school.signInToEnrol')} />
+            </div>
+          )}
+          <SignIn onPick={setAs} />
+        </>
       ) : session.isLoading ? (
         <Spinner />
       ) : session.isError || !token || !user ? (
@@ -1226,6 +1243,13 @@ export default function Portal() {
 
           <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
             <div className="min-w-0 space-y-5">
+              {enrolForm && (
+                <div id="enrol" className="scroll-mt-4">
+                  <Card title={title(GraduationCap, t('school.enrolTitle'))} className="border-emerald-300 ring-1 ring-emerald-200">
+                    <SchoolEnrolmentForm formId={enrolForm} token={token} userId={userId} onClose={() => closeParam('enrol')} />
+                  </Card>
+                </div>
+              )}
               <div id="for-you" className="scroll-mt-4">
                 <Card title={title(Inbox, t('portal.forYou'), waiting)}>
                   {inbox.isLoading ? <Spinner /> : inbox.isError ? <Notice tone="error" title={explain(inbox.error)} /> : <Waiting inbox={inbox.data!} token={token} onDone={refresh} />}
@@ -1248,6 +1272,12 @@ export default function Portal() {
               <div id="records" className="scroll-mt-4">
                 <Card title={title(FileText, t('portal.records'))}>
                   <Records userId={userId} token={token} />
+                </Card>
+              </div>
+
+              <div id="school" className="scroll-mt-4">
+                <Card title={title(GraduationCap, t('school.myApplications'))}>
+                  <SchoolApplications token={token} userId={userId} highlight={params.get('school')} />
                 </Card>
               </div>
             </div>
