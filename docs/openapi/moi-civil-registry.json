@@ -306,6 +306,19 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "checks",
+            "required": false,
+            "in": "query",
+            "description": "false: skip the automatic checks (they call MOH and GDI over CamDX); a screen that refreshes on every CamDX message asks for them only when the registration changed",
+            "schema": {
+              "enum": [
+                "true",
+                "false"
+              ],
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -4723,6 +4736,11 @@
             "example": "ប្រជ្រុយ ០,២ស.ម ក្រោមត្រចៀកស្តាំ",
             "maxLength": 120,
             "description": "ភិនភាគ: visible marks (mole, scar…), if any"
+          },
+          "residenceVillageCode": {
+            "type": "string",
+            "example": "12010103",
+            "description": "Assumed MoI change for Flow 3: the current address (village code) the family gave in the citizen portal and the ID office checked at the counter. Without it, the registered residence is printed"
           }
         },
         "required": [

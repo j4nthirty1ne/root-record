@@ -18,6 +18,7 @@ how the prototype works. See the [README](../README.md) for the data model and A
    - [Family book after birth (future plan)](#family-book-after-birth-future-plan)
 3. [Reusing the record (school, ID office, passport)](#3-reusing-the-record-school-id-office-passport)
    - [Enrolling at school from the school's QR form (Flow 2)](#enrolling-at-school-from-the-schools-qr-form-flow-2)
+   - [First national ID card, applied for in the portal (Flow 3)](#first-national-id-card-applied-for-in-the-portal-flow-3)
 4. [Corrections](#4-corrections)
 5. [CamDigiKey KYC](#5-camdigikey-kyc)
 
@@ -487,6 +488,52 @@ sequenceDiagram
   T->>W: Login with CamDigiKey (identity assertion)
   Note over W: The teen has a portal account:<br/>from now on only the teen approves
 ```
+
+### First national ID card, applied for in the portal (Flow 3)
+
+From 15 the parent's portal shows a reminder ("Makara can get his first national ID card"). The parent opens the
+application, sees the child's details from the birth record (read-only), picks an ID office, types the current
+address, and confirms once: that is the consent for GDI. GDI pulls the record from MoI itself, the teen goes to the
+office for the photo and fingerprints, and the register gives the number and prints the address the office checked.
+With the card, the teen opens CamDigiKey and signs in; from then on the teen decides (the hand-over above).
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant P as Parent
+  participant W as Citizen portal
+  participant G as CamDX gateway
+  participant D as ID office (GDI)
+  participant M as Commune registry (MoI)
+
+  W->>G: getChildren · getIdApplicationForm · listIdApplications
+  W-->>P: "Makara is 15: apply for his first card" (under 15: not yet; applied or issued: status)
+  P->>W: ID office, current address → Confirm (= consent)
+  W->>G: storeConsentRequest (requester GDI, NATIONAL_ID_APPLICATION)
+  W->>G: submitIdApplication { office, current address, consent request }
+  G->>D: application SENT
+  W->>G: approve (portal-signed token) → consent.decided
+  G->>D: consent.decided
+  D->>G: getConsentToken (once) → getRecord
+  G->>M: the record (GDI's ACL ∩ consent)
+  D->>G: notifyCitizen { subjects: [KIDC], ID_APPLICATION_READY }
+  Note over D: The teen comes in: photo, fingerprints, height
+  D->>G: registerNationalId { height, marks, current address }
+  G->>M: new 9-digit number, card filled from the record, address as checked
+  D->>G: notifyCitizen ID_CARD_ISSUED
+```
+
+| Owner | What | New or existing |
+|---|---|---|
+| **Citizen portal** (ours) | Reminder from 15, the application (child read-only from MoI, office, current address), one Confirm = consent, status up to the hand-over | New |
+| **GDI must** | Serve its offices and fields (`getIdApplicationForm`); take a parent's application (`submitIdApplication`); report status (`listIdApplications`); notify the family by child | New |
+| | Pull the record with the consent; counter biometrics; issue the card | Existing |
+| **MoI must** | Register the card with the current address GDI checked (`registerNationalId` takes `residenceVillageCode`) | Small change |
+| **CamDX** | Register the three GDI services for the portal; let GDI use `notifyCitizen` | New entries |
+
+Today's office-starts flow (the ID office types the KIDC and asks for consent) stays as the fallback. Fees, lost or
+renewed cards, time slots and a teen with no parent on the birth record are a future plan (see
+[known-issues.md](known-issues.md#future-plan)).
 
 ## 4. Corrections
 

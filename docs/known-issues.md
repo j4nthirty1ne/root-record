@@ -80,3 +80,19 @@ where to start.
   - Run `pnpm --filter @rr/web rehearse` with the stack up.
   - The Playwright browser must be downloaded first (`npx playwright install chromium`), or set
     `channel: 'chrome'` in its config.
+
+## Future plan
+
+Moved out of the MVP on 2026-12-13 to reach it sooner. Not built; listed so they are not lost.
+
+- **National ID (Flow 3):**
+  - fees;
+  - lost, stolen or renewed cards;
+  - time slots at the ID office (today the teen comes during opening hours);
+  - checking the current address against the commune police's residence book through CamDX (today the office checks
+    it at the counter);
+  - a teen with no parent on the birth record.
+- **Flow 2:** a parent without a phone approving the school's request (known issue 4).
+- **Flows not yet confirmed with the user:** correction made once (E), a new name needs a court (F), paper
+  certificates and declared births, the passport (18+), the family book (behind `FEATURE_FAMILY_BOOK`). They work in
+  the prototype but were designed before the "portal only, no personal data in the portal" rules.
