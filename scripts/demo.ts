@@ -2,7 +2,9 @@
  * Root Record — end-to-end demo over HTTP (both apps must be running, DB freshly seeded):
  *   pnpm db:reset && pnpm start   (other terminal)   pnpm demo
  *
- * birth → validation → parent confirm → certificate + QR verify → school enrolment with parent consent (bound to its
+ * hospital notice + birth signal → request with the slip → preview (MOH + GDI) → name → confirm with CamDigiKey →
+ * the commune approves → certificate + QR verify → clerk change → re-confirmation → hospital correction → reminder →
+ * commune office (thumbprint) → school enrolment with parent consent (bound to its
  * purpose, and withdrawn afterwards) →
  * ID application at 15 (no ID card yet, so a parent consents) → first ID card issued (register assigns the number) →
  * the teen opens CamDigiKey with the card, signs in to the portal and decides from then on → correction propagates →
@@ -81,7 +83,7 @@ async function login(identity: { nid: string }): Promise<string> {
   if (a.status !== 200) throw new Error(`identity assertion failed ${JSON.stringify(a.body)}`);
   const p = await http<Any>('POST', `${INST}/portal/sessions`, { assertion: a.body.identityAssertion });
   if (p.status !== 201) throw new Error(`portal session failed ${JSON.stringify(p.body)}`);
-  return p.body.token as string;
+  return p.body.sessionToken as string;
 }
 
 /** Acting as an institution backend: its CamDX identity + member key. */
@@ -104,28 +106,31 @@ async function collect(requesterMember: string, requestId: string): Promise<stri
   return r.body.consentToken as string;
 }
 
-/** Clerk sends to parents → portal inbox (event) → parent confirms in the citizen portal. */
-async function sendAndConfirm(registrationId: string, parentNid: string): Promise<HttpResult<Any>> {
-  const sent = await http<Any>('POST', `${INST}/moi/registrations/${registrationId}/send-to-parents`);
-  if (sent.status !== 200) return sent;
-  const session = await login({ nid: parentNid });
-  await waitFor(async () => {
-    const inbox = await http<Any>('GET', `${INST}/portal/me/inbox`, undefined, { authorization: `Bearer ${session}` });
-    return (inbox.body.registrations as Any[]).some((r) => r.registrationId === registrationId);
-  });
-  return http<Any>('POST', `${INST}/portal/me/registrations/${registrationId}/confirm`, undefined, { authorization: `Bearer ${session}` });
+/** A fresh CamDigiKey identity assertion for the portal: the informant's confirmation when submitting (single use). */
+async function cdkAssertion(nid: string): Promise<string> {
+  const r = await http<Any>('POST', `${INST}/camdigikey/login`, { nid });
+  const a = await http<Any>('POST', `${INST}/camdigikey/me/identity-assertion`, undefined, { authorization: `Bearer ${r.body.sessionToken}` });
+  return a.body.identityAssertion as string;
 }
 
-/**
- * Citizen portal: the parent (signed in with CamDigiKey) asks for the birth certificate → MoI pulls the
- * notice from MoH over CamDX and creates the commune's draft. Returns the draft made from `notificationId`.
- */
-async function requestInPortal(parentNid: string, notificationId: string) {
-  const session = await login({ nid: parentNid });
-  const res = await http<Any>('POST', `${INST}/portal/me/birth-requests`, undefined, { authorization: `Bearer ${session}` });
-  const req = res.status === 200 ? ((res.body.requests as Any[]).find((r) => r.notificationRef === notificationId) ?? null) : null;
-  const draft = req ? (await http<Any>('GET', `${INST}/moi/registrations/${req.registrationId}`)).body : null;
-  return { res, req, draft, session };
+/** The citizen portal's birth-request calls, for the signed-in parent. */
+const portalReq = (session: string) => {
+  const auth = { authorization: `Bearer ${session}` };
+  return {
+    start: (body: Any) => http<Any>('POST', `${INST}/portal/me/birth-requests`, body, auth),
+    get: (id: string) => http<Any>('GET', `${INST}/portal/me/birth-requests/${id}`, undefined, auth),
+    names: (id: string, body: Any) => http<Any>('PATCH', `${INST}/portal/me/birth-requests/${id}`, body, auth),
+    report: (id: string, body: Any) => http<Any>('POST', `${INST}/portal/me/birth-requests/${id}/report-mistake`, body, auth),
+    submit: async (id: string, nid: string) => http<Any>('POST', `${INST}/portal/me/birth-requests/${id}/submit`, { assertion: await cdkAssertion(nid) }, auth),
+    reconfirm: async (id: string, nid: string) => http<Any>('POST', `${INST}/portal/me/birth-requests/${id}/reconfirm`, { assertion: await cdkAssertion(nid) }, auth),
+    notifications: () => http<Any>('GET', `${INST}/portal/me/notifications`, undefined, auth),
+  };
+};
+
+/** The gateway lane: OK messages as "CLIENT→PROVIDER/SUBSYSTEM/service". */
+async function lane(): Promise<string[]> {
+  const feed = await http<Any[]>('GET', `${GW}/exchange/feed?limit=500`);
+  return (feed.body ?? []).filter((r: Any) => r.status === 'OK').map((r: Any) => `${r.clientMember}→${r.service}`);
 }
 
 function approve(requestId: string, session: string) {
@@ -164,92 +169,105 @@ async function main(): Promise<void> {
   }
 
   // ══ Scenario A ══════════════════════════════════════════════════════════
-  section('A. Clean birth today → registers with no warnings');
-  step('MOH: the hospital saves the birth notice (kept at MoH: nothing is pushed to the commune)');
+  section('A. Confirmed Flow 1: hospital notice → request with the slip → name → confirm → the commune approves');
+  step('MOH: the hospital saves the notice (it stays at MoH) and gives the mother a slip (ref + QR); MoI gets only a birth signal');
   const nA = await http<Any>('POST', `${INST}/moh/notifications`, { ...S.births.A, birthDatetime: birthNow() });
   expectStatus(nA, 201, 'POST /moh/notifications');
-  const noticeA = nA.body.notification.id as string;
-  info('MOH notification', `${noticeA} status=${nA.body.notification.status} reference=${nA.body.reference}`);
-  check('notice RECORDED at MoH, with a reference for the parents', nA.body.notification.status === 'RECORDED' && /^BN-[0-9A-F]{8}$/.test(nA.body.reference), nA.body);
-  check('no moiDraft: the hospital no longer sends anything to MOI', !('moiDraft' in nA.body), Object.keys(nA.body));
-  const inboxBefore = await http<Any[]>('GET', `${INST}/moi/registrations?commune=${S.births.A.parentsResidence.communeCode}`);
-  check('the commune has no draft for it yet', !(inboxBefore.body ?? []).some((r: Any) => r.notificationRef === noticeA));
-  const push = await http('POST', `${GW}/r1/CAMBODIA/GOV/MOI/CIVIL_REGISTRY/createDraft`, {}, asMember('MOH'));
-  check('MOH cannot push a draft to MOI through CamDX any more (no such service)', push.status === 404 && errOf(push) === 'SERVICE_NOT_FOUND', push.body);
-
-  step('Requests that must fail: a stranger asks; a browser, MOH and CamDigiKey try to bypass the portal');
-  const strangerAsks = await requestInPortal(NID.STRANGER, noticeA);
-  check('stranger: 404 NO_BIRTH_NOTICE (no notice names them)', strangerAsks.res.status === 404 && errOf(strangerAsks.res) === 'NO_BIRTH_NOTICE', strangerAsks.res.body);
-  const direct = await http('POST', `${INST}/moi/registrations/requests`, { requesterNid: NID.A_MOTHER });
-  check('direct MOI request refused (GATEWAY_SIGNATURE_REQUIRED)', direct.status === 403 && errOf(direct) === 'GATEWAY_SIGNATURE_REQUIRED', direct.body);
-  const mohAsks = await http('POST', `${GW}/r1/CAMBODIA/GOV/MOI/CIVIL_REGISTRY/requestBirthRegistration`, { requesterNid: NID.A_MOTHER }, asMember('MOH'));
-  check('only the citizen portal may ask on behalf of a parent (MOH → 403)', mohAsks.status === 403, mohAsks.body);
-  const cdkAsks = await http('POST', `${GW}/r1/CAMBODIA/GOV/MOI/CIVIL_REGISTRY/requestBirthRegistration`, { requesterNid: NID.A_MOTHER }, asMember('CAMDIGIKEY'));
-  check('CamDigiKey is identity only: it cannot ask either (403 ACCESS_DENIED)', cdkAsks.status === 403 && errOf(cdkAsks) === 'ACCESS_DENIED', cdkAsks.body);
-  const injected = await http('POST', `${INST}/portal/me/birth-requests`, { requesterNid: NID.A_MOTHER }, { authorization: `Bearer ${strangerAsks.session}` });
-  check('the browser cannot name the requester: its requesterNid is ignored, the stranger asks as themself (404)', injected.status === 404 && errOf(injected) === 'NO_BIRTH_NOTICE', injected.body);
-
-  step('Mother signs in with CamDigiKey and asks in the citizen portal → CamDX → MOI pulls the notice from MoH (findBirthNotices)');
-  const askA = await requestInPortal(NID.A_MOTHER, noticeA);
-  expectStatus(askA.res, 200, 'POST /portal/me/birth-requests');
-  const draftA = askA.draft as Any;
-  check('the request returns the draft made from this notice', !!draftA, askA.res.body);
-  check('draft records who asked and how (MOTHER, PORTAL)', draftA?.request?.requestedBy === 'MOTHER' && draftA.request.channel === 'PORTAL' && draftA.request.requestedByNid === NID.A_MOTHER, draftA?.request);
-  const pulledA = await http<Any>('GET', `${INST}/moh/notifications/${noticeA}`);
-  check('MoH marks the notice PULLED_BY_MOI', pulledA.body.status === 'PULLED_BY_MOI' && !!pulledA.body.pulledAt, pulledA.body);
-  const askA2 = await requestInPortal(NID.A_MOTHER, noticeA);
-  check('asking again returns the same draft (no duplicate)', askA2.req?.registrationId === askA.req?.registrationId, askA2.res.body);
-  info('MOI draft', `${draftA.registrationId} child=${nameKh(draftA.fields)} / ${nameEn(draftA.fields)} gender=${draftA.fields.gender} dob=${draftA.fields.dob}`);
-  info('parents (filled from the national ID register)', `mother=${nameEn(draftA.fields.mother)} ${draftA.fields.mother.dob}, father=${draftA.fields.father ? nameEn(draftA.fields.father) : '-'}`);
-  info('place of birth', draftA.placeOfBirth);
-  info('residence at birth (from the mother)', draftA.residenceAtBirth);
-  info('lunar DOB (auto)', draftA.fields.lunarDob);
-  check('draft has no issues (no warnings, no errors)', draftA.issues.length === 0, draftA.issues);
+  const refA = nA.body.reference as string;
+  info('MOH notice', `${nA.body.notification.id} status=${nA.body.notification.status} slip=${refA}`);
+  check('notice RECORDED at MoH, with the slip reference', nA.body.notification.status === 'RECORDED' && /^BN-[0-9A-Z]{8}$/.test(refA), nA.body);
+  check('no moiDraft: the hospital pushes no draft to MOI', !('moiDraft' in nA.body), Object.keys(nA.body));
   const homeA = S.births.A.parentsResidence;
+  const signalsA = await http<Any[]>('GET', `${INST}/moi/birth-signals?commune=${homeA.communeCode}`);
+  check('MoI keeps it as an unclaimed notice for the parents’ commune', (signalsA.body ?? []).some((x: Any) => x.noticeRef === refA), signalsA.body);
+  const sig = ((await http<Any[]>('GET', `${GW}/exchange/feed?limit=200`)).body ?? []).find((r: Any) => r.service === 'MOI/CIVIL_REGISTRY/sendBirthSignal' && r.status === 'OK');
+  info('birth signal fields (CamDX log, names only)', sig?.fieldsSent);
+  check('the birth signal carries no names and no ID numbers (noticeRef, residenceCommuneCode, birthDate)', [...(sig?.fieldsSent ?? [])].sort().join() === 'birthDate,noticeRef,residenceCommuneCode', sig);
+  const inboxBefore = await http<Any[]>('GET', `${INST}/moi/registrations?commune=${homeA.communeCode}`);
+  check('nothing in the commune inbox until a parent submits', !(inboxBefore.body ?? []).some((r: Any) => r.notificationRef === refA));
+  const push = await http('POST', `${GW}/r1/CAMBODIA/GOV/MOI/CIVIL_REGISTRY/createDraft`, {}, asMember('MOH'));
+  check('MOH cannot push a draft to MOI through CamDX (no such service)', push.status === 404 && errOf(push) === 'SERVICE_NOT_FOUND', push.body);
+
+  step('Requests that must fail: a stranger uses the slip; a browser, MOH and CamDigiKey try to bypass the portal');
+  const strangerS = await login({ nid: NID.STRANGER });
+  const strangerAsks = await portalReq(strangerS).start({ noticeRef: refA });
+  check('stranger: 404 NO_BIRTH_NOTICE (the notice does not name them)', strangerAsks.status === 404 && errOf(strangerAsks) === 'NO_BIRTH_NOTICE', strangerAsks.body);
+  const direct = await http('POST', `${INST}/moi/birth-requests`, { requesterNid: NID.A_MOTHER, noticeRef: refA });
+  check('direct MOI request refused (GATEWAY_SIGNATURE_REQUIRED)', direct.status === 403 && errOf(direct) === 'GATEWAY_SIGNATURE_REQUIRED', direct.body);
+  const mohAsks = await http('POST', `${GW}/r1/CAMBODIA/GOV/MOI/CIVIL_REGISTRY/startBirthRequest`, { requesterNid: NID.A_MOTHER, noticeRef: refA }, asMember('MOH'));
+  check('only the citizen portal starts a request for a parent (MOH → 403)', mohAsks.status === 403, mohAsks.body);
+  const cdkAsks = await http('POST', `${GW}/r1/CAMBODIA/GOV/MOI/CIVIL_REGISTRY/startBirthRequest`, { requesterNid: NID.A_MOTHER, noticeRef: refA }, asMember('CAMDIGIKEY'));
+  check('CamDigiKey is eKYC only: it cannot start one either (403 ACCESS_DENIED)', cdkAsks.status === 403 && errOf(cdkAsks) === 'ACCESS_DENIED', cdkAsks.body);
+  const injected = await portalReq(strangerS).start({ noticeRef: refA, requesterNid: NID.A_MOTHER });
+  check('the browser cannot name the requester (400: not a field the portal accepts)', injected.status === 400, injected.body);
+
+  step('Mother signs in with CamDigiKey and enters the slip ref → MoI pulls the notice from MOH and the parents from GDI (preview, read-only)');
+  const motherA = await login({ nid: NID.A_MOTHER });
+  const pA = portalReq(motherA);
+  const startA = await pA.start({ noticeRef: refA });
+  expectStatus(startA, 200, 'POST /portal/me/birth-requests');
+  const previewA = startA.body as Any;
+  const regA = previewA.registrationId as string;
+  info('from MOH ✓ (read-only)', { sex: previewA.notice?.childGender, birthAt: previewA.notice?.birthAt, weight: previewA.notice?.birthWeightGrams, delivered: previewA.notice?.placeOfDelivery?.hospitalNameKh });
+  info('from GDI ✓ (read-only)', { mother: previewA.parents?.mother && nameEn(previewA.parents.mother), father: previewA.parents?.father && nameEn(previewA.parents.father) });
+  check('the parent’s own draft (DRAFT_UNSUBMITTED, kept in MOI DB)', previewA.status === 'DRAFT_UNSUBMITTED' && previewA.canEdit === true && previewA.canSubmit === false, previewA);
+  check('hospital data shown as MOH, parents as GDI', previewA.notice?.source === 'MOH' && previewA.notice.birthWeightGrams === S.births.A.birthWeightGrams && previewA.parents?.mother?.source === 'GDI' && previewA.parents.mother.found === true, previewA.parents);
   const hospitalA = HOSPITALS.find((h) => h.id === S.births.A.hospitalId)!;
-  info('addressed to', `${draftA.commune.nameKh} (${draftA.commune.code}) — the parents' residence; delivered at ${hospitalA.nameKh}, village ${hospitalA.placeCode}`);
   check(
-    "notice delivered to the commune of the parents' residence (ទន្លេបាសាក់), not the hospital's (វត្តភ្នំ)",
-    draftA.commune.code === homeA.communeCode && draftA.commune.code !== hospitalA.placeCode.slice(0, 6),
-    draftA.commune,
+    "routed to the commune of the parents' residence (ទន្លេបាសាក់), not the hospital's (វត្តភ្នំ)",
+    previewA.commune?.code === homeA.communeCode && previewA.commune.code !== hospitalA.placeCode.slice(0, 6),
+    previewA.commune,
   );
+  const againA = await pA.start({ noticeRef: refA });
+  check('starting again returns the same request', againA.body?.registrationId === regA, againA.body);
+
+  step('The parent tries to change hospital and identity data → refused with the owner; she enters the child’s name');
+  const sexA = await pA.names(regA, { gender: 'F' });
+  check('sex: 422 FIELD_OWNED_BY_MOH (use “រាយការណ៍កំហុស”)', sexA.status === 422 && errOf(sexA) === 'FIELD_OWNED_BY_MOH', sexA.body);
+  const momA = await pA.names(regA, { mother: { lastNameKh: 'x' } });
+  check('mother’s identity: 422 FIELD_OWNED_BY_GDI', momA.status === 422 && errOf(momA) === 'FIELD_OWNED_BY_GDI', momA.body);
+  const namedA = await pA.names(regA, S.childNames.A);
+  expectStatus(namedA, 200, 'PATCH names (Khmer + Latin)');
+  check('full preview: no issues, ready to submit', namedA.body.issues?.length === 0 && namedA.body.canSubmit === true, namedA.body.issues);
+
+  step('Submit = the informant’s confirmation with CamDigiKey (confirmedAt, method CAMDIGIKEY)');
+  const subA = await pA.submit(regA, NID.A_MOTHER);
+  expectStatus(subA, 200, 'POST submit');
+  check('SUBMITTED with the CamDigiKey confirmation', subA.body.status === 'SUBMITTED' && subA.body.confirmation?.method === 'CAMDIGIKEY' && !!subA.body.confirmation.confirmedAt, subA.body.confirmation);
+  const mohA = await http<Any>('GET', `${INST}/moh/notifications/${nA.body.notification.id}`);
+  check('MOH notice CLAIMED (setBirthNoticeStatus over CamDX)', mohA.body.status === 'CLAIMED', mohA.body.status);
+  const signalsA2 = await http<Any[]>('GET', `${INST}/moi/birth-signals?commune=${homeA.communeCode}`);
+  check('no longer an unclaimed notice', !(signalsA2.body ?? []).some((x: Any) => x.noticeRef === refA));
+
+  step('Commune: automatic checks, then the clerk approves → registered directly (no second confirmation)');
+  const clerkA = await http<Any>('GET', `${INST}/moi/registrations/${regA}`);
+  for (const c of (clerkA.body.autoChecks ?? []) as Any[]) info(`check ${c.status}`, `${c.code} — ${c.detail}`);
+  check('auto checks: notice valid at MOH, IDs valid at GDI, 30 days, no duplicate (marriage lookup skipped)', (clerkA.body.autoChecks as Any[]).every((c: Any) => c.status !== 'FAIL'), clerkA.body.autoChecks);
+  check('MOH fields and GDI parents locked for the clerk', ['gender', 'dob', 'birthAt', 'mother', 'father'].every((f) => (clerkA.body.lockedFields as string[]).includes(f)), clerkA.body.lockedFields);
   check(
     "place of birth = residence at birth = the parents' residence (MoI handbook), not the hospital's village",
-    draftA.fields.placeOfBirthCode === homeA.villageCode && draftA.fields.residenceVillageCode === homeA.villageCode && draftA.fields.communeCode === homeA.communeCode,
-    { placeOfBirth: draftA.placeOfBirth, residenceAtBirth: draftA.residenceAtBirth, hospitalVillage: hospitalA.placeCode },
+    clerkA.body.fields.placeOfBirthCode === homeA.villageCode && clerkA.body.fields.residenceVillageCode === homeA.villageCode && clerkA.body.fields.communeCode === homeA.communeCode,
+    clerkA.body.fields,
   );
   check('MOH keeps the place of delivery (ទីកន្លែងសម្រាល = the hospital village)', nA.body.notification.placeOfDeliveryCode === hospitalA.placeCode, nA.body.notification);
-  check('birth weight and hospital name NOT on the birth record', !('birthWeightGrams' in draftA.fields) && !JSON.stringify(draftA).includes(nA.body.notification.hospitalName));
-
-  step('Registrar sends the draft to the parents (MOI → citizen portal event)');
-  const sentA = await http<Any>('POST', `${INST}/moi/registrations/${draftA.registrationId}/send-to-parents`);
-  check('status AWAITING_PARENT', sentA.status === 200 && sentA.body.status === 'AWAITING_PARENT', sentA.body);
-  const motherA = await login({ nid: NID.A_MOTHER });
-  const inboxA = await waitFor(async () => {
-    const r = await http<Any>('GET', `${INST}/portal/me/inbox`, undefined, { authorization: `Bearer ${motherA}` });
-    return (r.body.registrations as Any[]).find((x) => x.registrationId === draftA.registrationId) ?? null;
-  });
-  check('confirmation request arrived in the portal inbox of the mother', !!inboxA, inboxA);
-
-  step('Someone who is not a parent tries to confirm; a browser tries to bypass the portal');
-  const strangerS = await login({ nid: NID.STRANGER });
-  const badConfirm = await http('POST', `${INST}/portal/me/registrations/${draftA.registrationId}/confirm`, undefined, { authorization: `Bearer ${strangerS}` });
-  check('stranger rejected with NOT_A_PARENT', badConfirm.status === 403 && errOf(badConfirm) === 'NOT_A_PARENT', badConfirm.body);
-  const bypass = await http('POST', `${INST}/moi/registrations/${draftA.registrationId}/parent-confirm`, { confirmedByNid: NID.A_MOTHER });
-  check('direct MOI parent-confirm refused (GATEWAY_SIGNATURE_REQUIRED)', bypass.status === 403 && errOf(bypass) === 'GATEWAY_SIGNATURE_REQUIRED', bypass.body);
-
-  step('Mother confirms in the citizen portal → CONFIRMED, KIDC + register entry + signed QR');
-  const cA = await http<Any>('POST', `${INST}/portal/me/registrations/${draftA.registrationId}/confirm`, undefined, { authorization: `Bearer ${motherA}` });
-  expectStatus(cA, 200, 'confirm');
+  check('birth weight and hospital name NOT on the birth record', !('birthWeightGrams' in clerkA.body.fields) && !JSON.stringify(clerkA.body.fields).includes(nA.body.notification.hospitalName));
+  const cA = await http<Any>('POST', `${INST}/moi/registrations/${regA}/approve`);
+  expectStatus(cA, 200, 'POST approve');
   const ridA = cA.body.kidc as string;
   info('KIDC', ridA);
-  info('QR token', short(cA.body.qrToken, 60));
+  info('QR token', short(cA.body.qrToken ?? '', 60));
   check('KIDC (prototype): 1 + 8 random digits + Mod 11 check digit', isValidKidc(ridA ?? '') && ridA.startsWith('1'), ridA);
   const linked = await waitFor(async () => {
     const n = await http<Any>('GET', `${INST}/moh/notifications/${nA.body.notification.id}`);
-    return n.body.rootRecordId === ridA ? n.body : null;
+    return n.body.status === 'REGISTERED' && n.body.rootRecordId === ridA ? n.body : null;
   });
-  check('record.created event delivered → MOH notification linked to the KIDC', !!linked, linked);
+  check('MoI told MOH through the gateway: notice REGISTERED with the KIDC', !!linked, linked);
+  const mineA = await pA.get(regA);
+  check('the portal shows it registered, with the certificate QR', mineA.body.status === 'CONFIRMED' && mineA.body.kidc === ridA && !!mineA.body.qrToken, mineA.body);
+  const laneA = await lane();
+  for (const l of ['MOH→MOI/CIVIL_REGISTRY/sendBirthSignal', 'MOI→MOH/BIRTH_NOTIFY/getBirthNotice', 'MOI→GDI/ID_REGISTRY/getParentIdentity', 'MOI→MOH/BIRTH_NOTIFY/setBirthNoticeStatus']) {
+    check(`gateway lane: ${l}`, laneA.includes(l));
+  }
 
   step('Certificate copy (សេចក្តីចម្លងសំបុត្រកំណើត) — the layout of the official form');
   const certA = await http<Any>('GET', `${INST}/moi/clerk/records/${ridA}/certificate`);
@@ -334,48 +352,82 @@ async function main(): Promise<void> {
   }
 
   // ══ Scenario B ══════════════════════════════════════════════════════════
-  section('B. Inconsistent data is caught by validation before saving');
-  step('Hospital typed the Latin name inconsistently: Kh "ចាន់ សុភា" vs Latin "KHAN SOPHEA"; the mother asks in the portal');
-  const nB = await http<Any>('POST', `${INST}/moh/notifications`, { ...S.births.B, proposedLastNameEn: 'KHAN', birthDatetime: birthNow() });
-  const askB = await requestInPortal(NID.B_MOTHER, nB.body.notification.id);
-  const draftB = askB.draft as Any;
-  const portalB = askB.req as Any;
-  check('the portal shows the name rule to the mother', portalB.issues.some((i: Any) => i.code === 'NAME_ROMANISATION_MISMATCH') && portalB.canEditNames === true, portalB);
-  for (const i of draftB.issues as Any[]) info(`issue ${i.severity}`, `${i.code} (${i.errorType}) — ${i.message}`);
-  check('draft flagged NAME_ROMANISATION_MISMATCH', draftB.issues.some((i: Any) => i.code === 'NAME_ROMANISATION_MISMATCH'));
+  section('B. A name that breaks a rule is refused; a clerk change goes back to the parent once');
+  step('Mother B starts the request with her slip and types the Latin family name inconsistently ("ចាន់" vs "KHAN")');
+  const nB = await http<Any>('POST', `${INST}/moh/notifications`, { ...S.births.B, birthDatetime: birthNow() });
+  const sessionB = await login({ nid: NID.B_MOTHER });
+  const pB = portalReq(sessionB);
+  const regB = (await pB.start({ noticeRef: nB.body.reference })).body.registrationId as string;
+  const badB = await pB.names(regB, { ...S.childNames.B, lastNameEn: 'KHAN' });
+  for (const i of (badB.body.details?.issues ?? []) as Any[]) info(`issue ${i.severity}`, `${i.code} — ${i.message}`);
+  check('422 NAME_ROMANISATION_MISMATCH, nothing saved', badB.status === 422 && badB.body.details?.issues?.some((i: Any) => i.code === 'NAME_ROMANISATION_MISMATCH'), badB.body);
+  const okB = await pB.names(regB, S.childNames.B);
+  check('fixed: saved clean', okB.status === 200 && okB.body.issues.length === 0, okB.body.issues);
+  const subB = await pB.submit(regB, NID.B_MOTHER);
+  check('submitted with CamDigiKey', subB.status === 200 && subB.body.status === 'SUBMITTED', subB.body);
 
-  step('Registrar tries to send the flawed draft to the parents');
-  const cB1 = await http('POST', `${INST}/moi/registrations/${draftB.registrationId}/send-to-parents`);
-  check('blocked with VALIDATION_FAILED (parents are not asked)', cB1.status === 422 && errOf(cB1) === 'VALIDATION_FAILED', cB1.body);
+  step('Clerk: sex comes from MOH (refused); the clerk corrects the Latin spelling SOPHEA → SOPHA');
+  const sexB = await http<Any>('PATCH', `${INST}/moi/registrations/${regB}`, { gender: 'M' });
+  check('sex: 422 FIELD_OWNED_BY_MOH (only the hospital corrects its notice)', sexB.status === 422 && errOf(sexB) === 'FIELD_OWNED_BY_MOH', sexB.body);
+  const editB = await http<Any>('PATCH', `${INST}/moi/registrations/${regB}`, { firstNameEn: 'SOPHA' });
+  info('clerk changes', editB.body.clerkChanges);
+  check('AWAITING_RECONFIRMATION with the diff (old → new)', editB.body.status === 'AWAITING_RECONFIRMATION' && editB.body.clerkChanges?.[0]?.old === 'SOPHEA' && editB.body.clerkChanges[0].new === 'SOPHA', editB.body);
+  const apB = await http('POST', `${INST}/moi/registrations/${regB}/approve`);
+  check('cannot approve while the parent has not re-confirmed (409)', apB.status === 409 && errOf(apB) === 'AWAITING_RECONFIRMATION', apB.body);
 
-  step('Clerk edit with a gender typo (M, hospital said F) — must NOT be saved');
-  const pB1 = await http<Any>('PATCH', `${INST}/moi/registrations/${draftB.registrationId}`, { gender: 'M' });
-  for (const i of (pB1.body.details?.issues ?? []) as Any[]) info(`issue ${i.severity}`, `${i.code} — ${i.message}`);
-  check('422 VALIDATION_FAILED incl. GENDER_MISMATCH_HOSPITAL', pB1.status === 422 && pB1.body.details.issues.some((i: Any) => i.code === 'GENDER_MISMATCH_HOSPITAL'));
-  const gB = await http<Any>('GET', `${INST}/moi/registrations/${draftB.registrationId}`);
-  check('stored draft unchanged (gender still F)', gB.body.fields.gender === 'F', gB.body.fields);
-
-  step('The mother fixes the Latin family name in the portal (same rules as the clerk) → saved clean; she confirms');
-  const fixB = (body: Any, session = askB.session) =>
-    http<Any>('PATCH', `${INST}/portal/me/birth-requests/${draftB.registrationId}`, body, { authorization: `Bearer ${session}` });
-  const strangerFix = await fixB({ lastNameEn: 'CHAN' }, await login({ nid: NID.STRANGER }));
-  check('a stranger cannot change the names (404)', strangerFix.status === 404, strangerFix.body);
-  const pB2 = await fixB({ lastNameEn: 'chan' });
-  expectStatus(pB2, 200, 'portal: lastNameEn=CHAN');
-  check('no remaining issues; the names read CHAN', pB2.body.issues.length === 0 && pB2.body.lastNameEn === 'CHAN', pB2.body);
-  const gB2 = await http<Any>('GET', `${INST}/moi/registrations/${draftB.registrationId}`);
-  check('the clerk sees that the parent changed the names', !!gB2.body.request?.parentEditedAt && gB2.body.issues.length === 0, gB2.body.request);
-  const cB2 = await sendAndConfirm(draftB.registrationId, NID.B_MOTHER);
-  expectStatus(cB2, 200, 'send to parents + mother confirms');
-  info('KIDC', cB2.body.kidc);
-  const lateFix = await fixB({ lastNameEn: 'CHANN' });
-  check('after it was sent, the names can no longer be changed in the portal (409 NOT_A_DRAFT)', lateFix.status === 409 && errOf(lateFix) === 'NOT_A_DRAFT', lateFix.body);
+  step('Mother gets a portal notification (kind + link only), sees the diff and re-confirms once → registered');
+  const notesB = (await pB.notifications()).body.notifications as Any[];
+  check('notification BIRTH_REQUEST_RECONFIRM with a link, no personal data', notesB.some((n: Any) => n.kind === 'BIRTH_REQUEST_RECONFIRM' && n.link === `/portal?request=${regB}`) && !JSON.stringify(notesB).includes('SOPH'), notesB);
+  const rcB = await pB.reconfirm(regB, NID.B_MOTHER);
+  expectStatus(rcB, 200, 'POST reconfirm');
+  check('CONFIRMED after one re-confirmation, KIDC issued', rcB.body.status === 'CONFIRMED' && isValidKidc(rcB.body.kidc ?? '') && rcB.body.reconfirmation?.method === 'CAMDIGIKEY', rcB.body);
+  const certB = await http<Any>('GET', `${INST}/moi/clerk/records/${rcB.body.kidc}/certificate`);
+  check('the certificate reads CHAN SOPHA', nameEn(certB.body.record ?? {}) === 'CHAN SOPHA', certB.body.record);
   if (FAMILY_BOOK) {
-    const fbB = (cB2.body as Any).familyBook as Any;
-    check('the mother holds no family book → task “ត្រូវបង្កើតសៀវភៅគ្រួសារ” at the police post, the birth still registered', fbB?.status === 'PENDING_TASK' && fbB.task?.titleKh === 'ត្រូវបង្កើតសៀវភៅគ្រួសារ', fbB);
     const tasksB = await http<Any[]>('GET', `${INST}/commune-police/office/tasks?status=OPEN`);
-    check('the task is open for this child', (tasksB.body ?? []).some((x: Any) => x.child?.kidc === cB2.body.kidc && x.status === 'OPEN'), tasksB.body);
+    check('the mother holds no family book → task “ត្រូវបង្កើតសៀវភៅគ្រួសារ” at the police post', (tasksB.body ?? []).some((x: Any) => x.child?.kidc === rcB.body.kidc && x.status === 'OPEN'), tasksB.body);
   }
+
+  section('B2. Hospital data is corrected by the hospital (seeded BN-FIX00303: born 03:15, really 13:15)');
+  step('Mother D opens the request: the birth time is wrong; she cannot edit it, she clicks “រាយការណ៍កំហុស”');
+  const sessionFix = await login({ nid: NID.D_MOTHER });
+  const pFix = portalReq(sessionFix);
+  const startFix = (await pFix.start({ noticeRef: 'BN-FIX00303' })).body as Any;
+  const regFix = startFix.registrationId as string;
+  info('birth time from MOH', startFix.notice?.birthAt);
+  await pFix.names(regFix, { lastNameKh: 'ពេជ្រ', firstNameKh: 'ស្រីនិច', lastNameEn: 'PICH', firstNameEn: 'SREYNICH' });
+  const repFix = await pFix.report(regFix, { field: 'birthAt', note: 'The baby was born at 13:15, not 03:15' });
+  check('a correction request at MOH (PORTAL → reportBirthNoticeMistake)', repFix.status === 201 && repFix.body.status === 'OPEN', repFix.body);
+  const blockedFix = await pFix.submit(regFix, NID.D_MOTHER);
+  check('submit waits for the hospital (409 HOSPITAL_CORRECTION_OPEN)', blockedFix.status === 409 && errOf(blockedFix) === 'HOSPITAL_CORRECTION_OPEN', blockedFix.body);
+  step('MOH panel “សំណើកែតម្រូវ”: the hospital corrects its notice (version 2) → the preview re-pulls it');
+  const crFix = ((await http<Any[]>('GET', `${INST}/moh/correction-requests`)).body ?? []).find((x: Any) => x.noticeRef === 'BN-FIX00303' && x.status === 'OPEN');
+  const fixedAt = new Date(Date.parse(startFix.notice.birthAt) + 10 * 3_600_000).toISOString();
+  const resFix = await http<Any>('POST', `${INST}/moh/correction-requests/${crFix?.id}/resolve`, { value: fixedAt });
+  check('corrected by the hospital', resFix.status === 200 && resFix.body.status === 'CORRECTED', resFix.body);
+  const afterFix = (await pFix.get(regFix)).body as Any;
+  check('the preview shows the new time, notice version 2', afterFix.notice?.birthAt === fixedAt && afterFix.notice.version === 2 && afterFix.canSubmit === true, afterFix.notice);
+  const subFix = await pFix.submit(regFix, NID.D_MOTHER);
+  const apFix = await http<Any>('POST', `${INST}/moi/registrations/${regFix}/approve`);
+  check('submitted and approved: registered with the corrected time', subFix.status === 200 && apFix.status === 200 && isValidKidc(apFix.body.kidc ?? ''), apFix.body);
+
+  section('B3. Unclaimed notices and the commune office');
+  step('Seeded BN-OLD00025: unclaimed 25 days → highlighted with “រំលឹក”');
+  const oldN = ((await http<Any[]>('GET', `${INST}/moi/birth-signals?commune=120202`)).body ?? []).find((x: Any) => x.noticeRef === 'BN-OLD00025');
+  info('unclaimed', oldN);
+  check('25 days: remind = true (20+), not yet late (30+)', oldN?.daysSinceBirth === 25 && oldN.remind === true && oldN.late === false, oldN);
+  const remind = await http<Any>('POST', `${INST}/moi/birth-signals/BN-OLD00025/remind`);
+  check('MOH reminds the mother (portal notification, or contact via the village chief)', remind.status === 200 && ['PORTAL', 'VILLAGE_CHIEF'].includes(remind.body.channel), remind.body);
+  info('channel', remind.body.channel);
+  step('The commune office: the clerk opens the same form for mother E at the counter; she confirms with a thumbprint');
+  const officeStart = await http<Any>('POST', `${INST}/moi/registrations/office-requests`, { informantNid: NID.E_MOTHER, noticeRef: 'BN-OLD00025' });
+  check('same form, channel COMMUNE_OFFICE', officeStart.status === 201 && officeStart.body.channel === 'COMMUNE_OFFICE', officeStart.body);
+  const regE = officeStart.body.registrationId as string;
+  await http('PATCH', `${INST}/moi/registrations/office-requests/${regE}`, { lastNameKh: 'ទេព', firstNameKh: 'សុខា', lastNameEn: 'TEP', firstNameEn: 'SOKHA' });
+  const thumb = await http<Any>('POST', `${INST}/moi/registrations/office-requests/${regE}/submit`, { thumbprint: true });
+  check('SUBMITTED with method THUMBPRINT', thumb.status === 200 && thumb.body.confirmation?.method === 'THUMBPRINT', thumb.body);
+  const apE = await http<Any>('POST', `${INST}/moi/registrations/${regE}/approve`);
+  check('approved → KIDC', apE.status === 200 && isValidKidc(apE.body.kidc ?? ''), apE.body);
 
   // ══ Scenario C ══════════════════════════════════════════════════════════
   section(`C. School enrolment (${nameEn(S.C)}, ${S.C.kidc}, born ${S.C.dob})`);
@@ -509,10 +561,12 @@ async function main(): Promise<void> {
   check('rule still GUARDIAN: the teen has not signed in to the portal yet', ruleWait === 'GUARDIAN', ruleWait);
 
   step('Now only the teen decides (after signing in to the portal): passport office (18+) asks; the father is refused, the teen approves, the gateway refuses');
+  // He signs in to the citizen portal with CamDigiKey: from now on only he decides about his own record.
+  const teenPortal = await login({ nid: cardD?.nid ?? '' });
   const crP = await requestConsent('PASSPORT', 'PASSPORT_APPLICATION', ['lastNameKh', 'firstNameKh', 'lastNameEn', 'firstNameEn', 'dob', 'gender'], S.D.kidc);
   const pDad = await approve(crP, await login({ nid: NID.D_FATHER }));
   check('father → 403 SUBJECT_MUST_APPROVE', pDad.status === 403 && errOf(pDad) === 'SUBJECT_MUST_APPROVE', pDad.body);
-  const pTeen = await approve(crP, await login({ nid: cardD?.nid ?? '' }));
+  const pTeen = await approve(crP, teenPortal);
   check('teen approves as SUBJECT', pTeen.status === 200 && pTeen.body.approverRole === 'SUBJECT', pTeen.body);
   const pD = await http<Any>('POST', `${INST}/passport/applications`, { rootRecordId: S.D.kidc, consentToken: await collect('PASSPORT', crP) });
   info('result', pD.body);
