@@ -86,7 +86,13 @@ export type NotificationKind =
   | 'SCHOOL_APPLICATION_REFUSED'
   /** Flow 3: GDI received the record (the teen comes to the ID office), then the card was issued. */
   | 'ID_APPLICATION_READY'
-  | 'ID_CARD_ISSUED';
+  | 'ID_CARD_ISSUED'
+  /** Flow 4: the passport office received the record (come in), then issued the passport. */
+  | 'PASSPORT_APPLICATION_READY'
+  | 'PASSPORT_ISSUED'
+  /** A birth-record correction changed what is printed on an issued ID card or passport: a replacement is needed. */
+  | 'ID_CARD_REPLACEMENT_NEEDED'
+  | 'PASSPORT_REPLACEMENT_NEEDED';
 
 export const NOTIFICATION_KINDS: NotificationKind[] = [
   'BIRTH_NOTICE_REMINDER',
@@ -98,4 +104,8 @@ export const NOTIFICATION_KINDS: NotificationKind[] = [
   'SCHOOL_APPLICATION_REFUSED',
   'ID_APPLICATION_READY',
   'ID_CARD_ISSUED',
+  'PASSPORT_APPLICATION_READY',
+  'PASSPORT_ISSUED',
+  'ID_CARD_REPLACEMENT_NEEDED',
+  'PASSPORT_REPLACEMENT_NEEDED',
 ];

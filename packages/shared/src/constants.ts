@@ -110,6 +110,13 @@ export const ServiceCode = {
   submitIdApplication: 'submitIdApplication',
   /** Portal → GDI: the card applications of these children (the parent's own), with their status. */
   listIdApplications: 'listIdApplications',
+  // ── Flow 4 (passport, applied for in the portal by the adult) ──────────
+  /** Portal → passport office: its offices and the fields it receives. */
+  getPassportApplicationForm: 'getPassportApplicationForm',
+  /** Portal → passport office: the signed-in adult's application (office, own ID number, consent request). */
+  submitPassportApplication: 'submitPassportApplication',
+  /** Portal → passport office: the person's own passport applications and their status. */
+  listPassportApplications: 'listPassportApplications',
 } as const;
 
 /**

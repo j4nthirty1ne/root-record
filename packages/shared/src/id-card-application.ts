@@ -24,6 +24,18 @@ export type IdApplicationStatus = (typeof ID_APPLICATION_STATUS)[keyof typeof ID
 /** The age from which a first national ID card is issued (the same age a person starts deciding for themself). */
 export const ID_CARD_MIN_AGE = AGE_OF_SELF_CONSENT;
 
+/**
+ * The birth-record fields printed on a national ID card or a passport. When a correction changes one of them after
+ * the card or passport was issued, it "differs from the birth record": the holder needs a replacement (a future plan;
+ * for now they are told, and the old document stays valid until replaced).
+ */
+export const PRINTED_RECORD_FIELDS = ['lastNameKh', 'firstNameKh', 'lastNameEn', 'firstNameEn', 'gender', 'dob', 'placeOfBirth', 'nationality'] as const;
+
+/** Which of the changed fields are printed on the document (in the order printed). */
+export function printedFieldsChanged(changedFields: readonly string[]): string[] {
+  return PRINTED_RECORD_FIELDS.filter((f) => changedFields.includes(f));
+}
+
 export interface IdCardEligibility {
   selectable: boolean;
   reason: 'TOO_YOUNG' | 'ALREADY_APPLIED' | 'HAS_CARD' | 'SUBJECT_MUST_APPROVE' | null;

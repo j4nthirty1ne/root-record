@@ -25,6 +25,8 @@ export interface CitizenFixture {
   /** Also printed on the card: height (cm) and visible marks (ភិនភាគ), if any. */
   heightCm: number;
   distinguishingMarks: string | null;
+  /** KIDC of the holder's birth record, when the card was issued from one (links the card and the CamDigiKey account). */
+  rootRecordId?: string | null;
 }
 
 /**
@@ -87,6 +89,7 @@ const PLACES = {
   battambang: { code: '02030101', village: 'ភូមិរំចេក', commune: 'សង្កាត់រតនៈ', district: 'ក្រុងបាត់ដំបង', province: 'ខេត្តបាត់ដំបង', country: KH },
   siemReap: { code: '17100201', village: 'ភូមិវត្តបូព៌', commune: 'សង្កាត់ស្លក្រាម', district: 'ក្រុងសៀមរាប', province: 'ខេត្តសៀមរាប', country: KH },
   phnomPenh: { code: '12010101', village: 'ភូមិ១', commune: 'សង្កាត់ទន្លេបាសាក់', district: 'ខណ្ឌចំការមន', province: 'រាជធានីភ្នំពេញ', country: KH },
+  watPhnom: { code: '12020205', village: 'ភូមិ៥', commune: 'សង្កាត់វត្តភ្នំ', district: 'ខណ្ឌដូនពេញ', province: 'រាជធានីភ្នំពេញ', country: KH },
 } satisfies Record<string, Place>;
 
 /** Village code of residence per commune. */
@@ -134,6 +137,9 @@ const citizen = (
   distinguishingMarks,
 });
 
+/** Flow 4 (passport): family E's eldest son, an adult whose card was issued from his birth record. */
+const ADULT_E2_KIDC = '1938472616';
+
 export const CITIZENS: CitizenFixture[] = [
   citizen('100000001', ['សុខ', 'ចន្ទនារី'], ['SOK', 'CHANNARY'], 'F', '1995-03-12', PLACES.kandal, '120101', '2022-04-18', 158, 'ប្រជ្រុយ ០,៣ស.ម លើចិញ្ចើមស្តាំ'),
   citizen('100000002', ['កែវ', 'រិទ្ធី'], ['KEO', 'RITHY'], 'M', '1993-07-08', PLACES.takeo, '120101', '2021-09-02', 171, 'ស្លាកស្នាម ១ស.ម ត្រង់ថ្ងាសឆ្វេង'),
@@ -146,6 +152,8 @@ export const CITIZENS: CitizenFixture[] = [
   citizen('100000008', ['នូ', 'ស្រីលក្ខណ៍'], ['NOU', 'SREYLEAK'], 'F', '1985-04-04', PLACES.kandal, '120202', '2024-02-20', 160, 'ប្រជ្រុយ ០,៣ស.ម លើបបូរមាត់ខាងលើ'),
   citizen('100000009', ['ទេព', 'សុភ័ក្រ'], ['TEP', 'SOPHEAK'], 'M', '1983-06-06', PLACES.takeo, '120202', '2024-02-20', 166, 'ស្លាកស្នាម ១,៥ស.ម លើចិញ្ចើមឆ្វេង'),
   citizen('100000010', ['សំ', 'វាសនា'], ['SAM', 'VEASNA'], 'M', '1979-12-12', PLACES.phnomPenh, '120102', '2018-11-05', 177),
+  // Flow 4: an adult (20) with a birth record, a national ID card and a CamDigiKey account: he applies for a passport.
+  { ...citizen('100000011', ['ទេព', 'ចន្ថា'], ['TEP', 'CHANTHA'], 'M', '2006-03-14', PLACES.watPhnom, '120202', '2024-04-01', 170), rootRecordId: ADULT_E2_KIDC },
 ];
 
 /** What the ID office records at the counter when PICH MAKARA (scenario D) collects his first card. */
@@ -162,6 +170,8 @@ export const NID = {
   E_MOTHER: '100000008',
   E_FATHER: '100000009',
   STRANGER: '100000010',
+  /** TEP CHANTHA, family E's eldest son (20): Flow 4, passport. */
+  E_SON: '100000011',
 };
 
 function shiftDays(date: string, days: number): string {
@@ -216,7 +226,7 @@ export function seedNotices(today: string = todayIct()) {
 export type SeedNotice = ReturnType<typeof seedNotices>[number];
 
 export interface SeededRecord {
-  key: 'C' | 'D' | 'E' | 'C2' | 'A2';
+  key: 'C' | 'D' | 'E' | 'C2' | 'A2' | 'E2';
   kidc: string;
   lastNameKh: string;
   firstNameKh: string;
@@ -239,7 +249,7 @@ export interface SeededRecord {
  * KIDCs of the seeded people (prototype, NSPI 2017–2026). They were issued at birth, so they are
  * fixed: random 10-digit codes with a valid Mod 11 check digit, nothing derived from commune or year.
  */
-export const SEED_KIDC = { C: '1760895687', D: '1155679172', E: '1479837113', C2: '1324687908', A2: '1582736499' } as const;
+export const SEED_KIDC = { C: '1760895687', D: '1155679172', E: '1479837113', C2: '1324687908', A2: '1582736499', E2: ADULT_E2_KIDC } as const;
 
 export function scenarios(today: string = todayIct()) {
   const dobC = shiftDays(addYears(today, -6), -45); // ~6 years old
@@ -320,6 +330,20 @@ export function scenarios(today: string = todayIct()) {
     motherNid: NID.A_MOTHER,
     fatherNid: NID.A_FATHER,
   });
+  records.push({
+    key: 'E2',
+    kidc: SEED_KIDC.E2,
+    lastNameKh: 'ទេព',
+    firstNameKh: 'ចន្ថា',
+    lastNameEn: 'TEP',
+    firstNameEn: 'CHANTHA',
+    gender: 'M',
+    dob: '2006-03-14',
+    communeCode: '120202',
+    hospitalId: 'H-PP-001',
+    motherNid: NID.E_MOTHER,
+    fatherNid: NID.E_FATHER,
+  });
   return {
     today,
     records,
@@ -328,6 +352,7 @@ export function scenarios(today: string = todayIct()) {
     E: records[2]!,
     C2: records[3]!,
     A2: records[4]!,
+    E2: records[5]!,
     /**
      * New births used by the demo (scenarios A and B), as the hospital records them (no names). Both babies are delivered at
      * Calmette (village 12020203, សង្កាត់វត្តភ្នំ); the notice goes to the commune of the parents' residence.

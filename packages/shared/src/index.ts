@@ -14,3 +14,4 @@ export * from './family-book';
 export * from './birth-request';
 export * from './school-enrolment';
 export * from './id-card-application';
+export * from './passport-application';

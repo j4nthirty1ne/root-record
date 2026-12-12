@@ -131,6 +131,7 @@ async function main(): Promise<void> {
       distinguishingMarks: c.distinguishingMarks,
       issuedDate: parseDateOnly(c.issuedDate),
       expiredDate: parseDateOnly(c.expiredDate),
+      rootRecordId: c.rootRecordId ?? null,
     })),
   });
 
@@ -218,7 +219,7 @@ async function main(): Promise<void> {
   const nameKh = (p: { lastNameKh: string; firstNameKh: string }) => `${p.lastNameKh} ${p.firstNameKh}`;
   const nameEn = (p: { lastNameEn: string; firstNameEn: string }) => `${p.lastNameEn} ${p.firstNameEn}`;
   await cdk.user.createMany({
-    data: CITIZENS.map((c) => ({ id: `U-${c.nid}`, nid: c.nid, nameKh: nameKh(c), nameLatin: nameEn(c), dateOfBirth: parseDateOnly(c.dob) })),
+    data: CITIZENS.map((c) => ({ id: `U-${c.nid}`, nid: c.nid, rootRecordId: c.rootRecordId ?? null, nameKh: nameKh(c), nameLatin: nameEn(c), dateOfBirth: parseDateOnly(c.dob) })),
   });
 
   // CamDigiKey KYC identity table (what info-v2.1 compares against): every adult with an ID card

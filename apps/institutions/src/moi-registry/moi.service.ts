@@ -37,6 +37,7 @@ import {
   isIsoDate,
   nationalIdExpiry,
   nationalIdMrz,
+  printedFieldsChanged,
   normaliseKhmerName,
   normaliseLatinName,
   normaliseCourtDecisionNo,
@@ -622,6 +623,25 @@ export class MoiService {
     };
   }
 
+  /**
+   * Flow 5 (option 1): a correction changed what is printed on the person's ID card. The card stays valid (a printed card
+   * cannot change itself) but now differs from the birth record: the register marks it, and whoever decides for the
+   * person is told in the portal to get a replacement at the ID office (the replacement itself is a future plan).
+   */
+  private async flagCardIfPrintedChanged(kidc: string, changedFields: string[]) {
+    const printed = printedFieldsChanged(changedFields);
+    if (!printed.length) return;
+    const holder = await this.db.nationalIdCitizen.findUnique({ where: { rootRecordId: kidc } });
+    if (!holder) return;
+    const fields = [...new Set([...holder.outdatedFields, ...printed])];
+    await this.db.nationalIdCitizen.update({ where: { nid: holder.nid }, data: { outdatedFields: fields, outdatedAt: holder.outdatedAt ?? new Date() } });
+    try {
+      await this.gateway.call({ method: 'POST', member: MemberCode.PORTAL, service: ServiceCode.notifyCitizen, body: { subjects: [kidc], kind: 'ID_CARD_REPLACEMENT_NEEDED', link: '/portal?idcard=status' } });
+    } catch (err) {
+      this.log.warn(`notifyCitizen ID_CARD_REPLACEMENT_NEEDED failed: ${String(err)}`);
+    }
+  }
+
   // ── national ID register ────────────────────────────────────────────────
   /** A register entry as printed on the card, with its machine-readable lines. */
   private async card(c: NationalIdCitizen): Promise<NationalIdCard> {
@@ -648,7 +668,7 @@ export class MoiService {
       issuedDate: dateOnly(c.issuedDate),
       expiredDate: dateOnly(c.expiredDate),
     };
-    return { ...printed, mrz: nationalIdMrz(printed) };
+    return { ...printed, mrz: nationalIdMrz(printed), outdatedFields: c.outdatedFields, outdatedSince: c.outdatedAt?.toISOString() ?? null };
   }
 
   /** The holder's own card, for the digital ID card (CamDigiKey app and citizen portal). */
@@ -1362,6 +1382,7 @@ export class MoiService {
       const notice: RecordCorrectedData = { version: updated.version, correctionType: a.type, legalBasis, changedFields };
       eventId = await this.publishSafe(EventType.RecordCorrected, kidc, notice);
       if (eventId) await this.db.recordRevision.update({ where: { id: revision.id }, data: { eventId } });
+      await this.flagCardIfPrintedChanged(kidc, changedFields);
     }
     return {
       dryRun: false,

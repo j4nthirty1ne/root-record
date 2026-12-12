@@ -8,6 +8,8 @@ import {
   ConsentRevokedData,
   ErrorCode,
   ID_CARD_MIN_AGE,
+  PASSPORT_MIN_AGE,
+  type PassportApplicationStatus,
   type IdApplicationStatus,
   EventType,
   GuardiansView,
@@ -22,6 +24,7 @@ import {
   ageInYears,
   enrolmentEligibility,
   idCardEligibility,
+  passportEligibility,
   familyBookEnabled,
   requireEnv,
   sha256Hex,
@@ -149,7 +152,7 @@ interface StoredConsent {
 }
 
 /** A notification link: a portal page and at most one reference (a notice ref or a request id), never personal data. */
-const LINK = /^\/portal(\?(notice|request|confirm|school|idcard)=[A-Za-z0-9-]{1,64})?$/;
+const LINK = /^\/portal(\?(notice|request|confirm|school|idcard|passport)=[A-Za-z0-9-]{1,64})?$/;
 
 /** Flow 2: the school's enrolment form, as MoEYS serves it over CamDX. */
 interface SchoolForm {
@@ -204,6 +207,25 @@ interface IdApplicationsStatus {
     issuedAt: string | null;
     createdAt: string;
   }[];
+}
+
+/** Flow 4: the passport office's form and the status of a person's applications. */
+interface PassportForm {
+  offices: { id: string; name: string; nameKh: string }[];
+  fields: string[];
+  minAge: number;
+}
+interface PassportStatus {
+  id: string;
+  rootRecordId: string;
+  office: PassportForm['offices'][number] | null;
+  origin: string;
+  status: PassportApplicationStatus;
+  passportNumber: string | null;
+  issuedAt: string | null;
+  expiresAt: string | null;
+  outdatedFields: string[];
+  createdAt: string;
 }
 
 /**
@@ -645,7 +667,15 @@ export class PortalService {
       children.map(async (c) => {
         const age = ageInYears(c.dob);
         const latest = status.applications.find((a) => a.rootRecordId === c.kidc) ?? null;
-        const eligibility = idCardEligibility({ age, existing: latest?.status ?? null, subjectMustApprove: age >= ID_CARD_MIN_AGE ? await this.subjectMustApprove(user, c.kidc) : false });
+        let existing: IdApplicationStatus | null = latest?.status ?? null;
+        let subjectMustApprove = false;
+        if (age >= ID_CARD_MIN_AGE) {
+          // The register says whether the person already holds a card (issued at any office, or before the portal).
+          const g = await this.guardians(c.kidc);
+          if (g.subjectNid) existing = 'ISSUED';
+          subjectMustApprove = await this.subjectMustApprove(user, c.kidc);
+        }
+        const eligibility = idCardEligibility({ age, existing, subjectMustApprove });
         return { ...c, age, eligibility };
       }),
     );
@@ -689,6 +719,68 @@ export class PortalService {
           member: MemberCode.GDI,
           service: ServiceCode.submitIdApplication,
           body: { rootRecordId: input.kidc, officeId: input.officeId, residenceVillageCode: input.residenceVillageCode, consentRequestId: consent.id },
+        })
+      ).body;
+    } catch (err) {
+      await this.consentStore('decide', { id: consent.id, body: { status: 'REJECTED', approverAccountId: user.id, approverName: user.nameLatin } }).catch(() => undefined);
+      throw err;
+    }
+    await this.approve(consent.id, authorization);
+    return sent;
+  }
+
+  // ── Flow 4: a passport, applied for by the adult themself ────────────────
+  /**
+   * "Passport": the passport offices, the signed-in person's own details (their ID card, from the register at MoI),
+   * whether they may apply now (18+, a birth record, once) and their applications. Pulled for each view, never stored.
+   */
+  async passport(authorization: string | undefined) {
+    const user = await this.userFromSession(authorization);
+    const form = (await this.gateway.call<PassportForm>({ method: 'GET', member: MemberCode.PASSPORT, service: ServiceCode.getPassportApplicationForm })).body;
+    const applications = user.rootRecordId
+      ? (await this.gateway.call<{ applications: PassportStatus[] }>({ method: 'GET', member: MemberCode.PASSPORT, service: ServiceCode.listPassportApplications, query: { kidc: user.rootRecordId } })).body.applications
+      : [];
+    const age = ageInYears(user.dateOfBirth);
+    const eligibility = passportEligibility({ age, hasBirthRecord: !!user.rootRecordId, existing: applications[0]?.status ?? null });
+    let card: NationalIdCard | null = null;
+    if (user.nid) {
+      try {
+        card = (await this.gateway.call<NationalIdCard>({ method: 'GET', member: MemberCode.MOI, service: ServiceCode.getIdCard, path: user.nid })).body;
+      } catch {
+        card = null;
+      }
+    }
+    return { form, me: { nid: user.nid, rootRecordId: user.rootRecordId, age, card }, eligibility, applications };
+  }
+
+  /**
+   * The adult confirms (one tap: the consent, requester PASSPORT, purpose PASSPORT_APPLICATION; they decide for
+   * themself) and the application goes to the passport office with their own ID number, verified by CamDigiKey at
+   * sign-in. The office pulls the record from MoI itself.
+   */
+  async applyForPassport(input: { officeId: string }, authorization: string | undefined) {
+    const user = await this.userFromSession(authorization);
+    const { form, eligibility } = await this.passport(authorization);
+    if (!eligibility.selectable) {
+      const reason = eligibility.reason!;
+      throw apiError(reason === 'ALREADY_APPLIED' || reason === 'HAS_PASSPORT' ? 409 : 422, reason, {
+        TOO_YOUNG: `Passports are for adults (${PASSPORT_MIN_AGE}+) in this version`,
+        NO_BIRTH_RECORD: 'No digital birth record yet: register the paper certificate at the commune first',
+        ALREADY_APPLIED: 'A passport application is already open',
+        HAS_PASSPORT: 'A passport was already issued (renewal is a future plan)',
+      }[reason]);
+    }
+    if (!form.offices.some((o) => o.id === input.officeId)) throw apiError(422, 'UNKNOWN_OFFICE', `No passport office ${input.officeId}`);
+    const kidc = user.rootRecordId!;
+    const consent = await this.createRequest(MemberCode.PASSPORT, { purpose: CONSENT_PURPOSE[MemberCode.PASSPORT]!, fields: form.fields, subjectRootRecordId: kidc });
+    let sent: PassportStatus;
+    try {
+      sent = (
+        await this.gateway.call<PassportStatus>({
+          method: 'POST',
+          member: MemberCode.PASSPORT,
+          service: ServiceCode.submitPassportApplication,
+          body: { rootRecordId: kidc, nidNumber: user.nid, officeId: input.officeId, consentRequestId: consent.id },
         })
       ).body;
     } catch (err) {
@@ -824,8 +916,10 @@ export class PortalService {
     const nids = new Set(input.nids ?? []);
     for (const kidc of input.subjects ?? []) {
       const g = await this.guardians(kidc);
-      for (const p of g.guardians ?? []) nids.add(p.idNumber);
-      if (g.subjectNid) nids.add(g.subjectNid);
+      // Whoever decides for the person (the consent rule): the parents for a child, the person themself from 15 once
+      // they have a portal account. An adult's passport is never told to their parents.
+      if (approverRuleFor(ageInYears(g.dob), await this.hasAccount(g.subjectNid)) === 'SUBJECT' && g.subjectNid) nids.add(g.subjectNid);
+      else for (const p of g.guardians ?? []) nids.add(p.idNumber);
     }
     const accounts = await this.db.accountLink.findMany({ where: { nid: { in: [...nids] } }, select: { id: true } });
     if (accounts.length) await this.db.notification.createMany({ data: accounts.map((a) => ({ accountId: a.id, kind: input.kind, link: input.link })) });

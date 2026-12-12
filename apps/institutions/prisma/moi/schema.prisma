@@ -57,6 +57,9 @@ model NationalIdCitizen {
   distinguishingMarks String?  @map("distinguishing_marks")
   issuedDate          DateTime @map("issued_date") @db.Date
   expiredDate         DateTime @map("expired_date") @db.Date
+  /// Printed fields a later birth-record correction changed: the card differs from the record (replacement needed).
+  outdatedFields      String[] @default([]) @map("outdated_fields")
+  outdatedAt          DateTime? @map("outdated_at")
 
   @@map("national_id_citizen")
   @@schema("moi")

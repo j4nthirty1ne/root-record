@@ -5,7 +5,7 @@ import { Type } from 'class-transformer';
 import { apiError } from '../common/api-error';
 import { BirthRequestFillDto } from '../common/birth-request.dto';
 import { ArrayMaxSize, ArrayNotEmpty, IsArray, IsIn, IsInt, IsJWT, IsNotEmpty, IsOptional, IsString, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator';
-import { BirthRequestDto, BirthRequestsDto, FamilyBookDto, FamilyBookOutcomeDto, MyIdCardDto, NoticeCorrectionViewDto } from '../common/api-docs';
+import { BirthRequestDto, BirthRequestsDto, FamilyBookDto, FamilyBookOutcomeDto, MyIdCardDto, NationalIdCardDto, NoticeCorrectionViewDto } from '../common/api-docs';
 import { GatewayEventDto } from '../common/event.dto';
 import { GatewayRequest, GatewayRequestGuard } from '../common/gateway-request.guard';
 import { IsKidc, KIDC_DESCRIPTION, KIDC_EXAMPLE } from '../common/is-kidc';
@@ -211,6 +211,55 @@ class ApplyForIdCardInDto {
   @ApiProperty({ example: '1582736499', description: KIDC_DESCRIPTION }) @IsKidc() kidc!: string;
   @ApiProperty({ example: 'GDI-PP-CKM' }) @IsString() @IsNotEmpty() officeId!: string;
   @ApiProperty({ example: '12010103', description: 'The current address (village code); the ID office checks it at the counter' }) @Matches(/^\d{8}$/) residenceVillageCode!: string;
+}
+
+// ── Flow 4: passport ──
+class PortalPassportOfficeDto {
+  @ApiProperty() id!: string;
+  @ApiProperty() name!: string;
+  @ApiProperty() nameKh!: string;
+}
+
+class PortalPassportFormDto {
+  @ApiProperty({ type: [PortalPassportOfficeDto] }) offices!: PortalPassportOfficeDto[];
+  @ApiProperty({ type: [String] }) fields!: string[];
+  @ApiProperty() minAge!: number;
+}
+
+class PortalPassportMeDto {
+  @ApiProperty({ type: String, nullable: true, description: 'Verified by CamDigiKey at sign-in' }) nid!: string | null;
+  @ApiProperty({ type: String, nullable: true }) rootRecordId!: string | null;
+  @ApiProperty() age!: number;
+  @ApiProperty({ type: NationalIdCardDto, nullable: true, description: 'The person’s own ID card, from the register at MoI' }) card!: NationalIdCardDto | null;
+}
+
+class PortalPassportEligibilityDto {
+  @ApiProperty() selectable!: boolean;
+  @ApiProperty({ type: String, nullable: true, enum: ['TOO_YOUNG', 'NO_BIRTH_RECORD', 'ALREADY_APPLIED', 'HAS_PASSPORT'] }) reason!: string | null;
+}
+
+class PortalPassportApplicationDto {
+  @ApiProperty() id!: string;
+  @ApiProperty() rootRecordId!: string;
+  @ApiProperty({ type: PortalPassportOfficeDto, nullable: true }) office!: PortalPassportOfficeDto | null;
+  @ApiProperty({ enum: ['OFFICE', 'PORTAL'] }) origin!: string;
+  @ApiProperty({ enum: ['SENT', 'READY_FOR_COUNTER', 'ISSUED', 'FAILED', 'WITHDRAWN'] }) status!: string;
+  @ApiProperty({ type: String, nullable: true }) passportNumber!: string | null;
+  @ApiProperty({ type: String, nullable: true }) issuedAt!: string | null;
+  @ApiProperty({ type: String, nullable: true }) expiresAt!: string | null;
+  @ApiProperty({ type: [String], description: 'Printed fields a later birth-record correction changed (replacement needed)' }) outdatedFields!: string[];
+  @ApiProperty() createdAt!: string;
+}
+
+class PortalPassportDto {
+  @ApiProperty({ type: PortalPassportFormDto }) form!: PortalPassportFormDto;
+  @ApiProperty({ type: PortalPassportMeDto }) me!: PortalPassportMeDto;
+  @ApiProperty({ type: PortalPassportEligibilityDto }) eligibility!: PortalPassportEligibilityDto;
+  @ApiProperty({ type: [PortalPassportApplicationDto] }) applications!: PortalPassportApplicationDto[];
+}
+
+class ApplyForPassportInDto {
+  @ApiProperty({ example: 'PP-PNH' }) @IsString() @IsNotEmpty() officeId!: string;
 }
 
 class NotifyResultDto {
@@ -530,15 +579,33 @@ export class PortalController {
   @HttpCode(200)
   @UseGuards(GatewayRequestGuard)
   @ApiSecurity('gateway-signature')
-  @ApiOperation({ summary: EXT + '[gateway only, MOH, MOI, MOEYS or GDI] notifyCitizen: notify these people if they have a portal account (a kind and a link: never personal data)' })
+  @ApiOperation({ summary: EXT + '[gateway only, MOH, MOI, MOEYS, GDI or PASSPORT] notifyCitizen: notify these people if they have a portal account (a kind and a link: never personal data)' })
   @ApiOkResponse({ type: NotifyResultDto })
   notify(@Body() dto: NotifyInDto, @Req() req: GatewayRequest) {
     const m = memberOf(req);
-    if (!['MOH', 'MOI', 'MOEYS', 'GDI'].includes(m)) throw apiError(403, ErrorCode.ACCESS_DENIED, 'Only MOH, MOI, MOEYS and GDI notify citizens');
-    // A school or the ID office names the child only: it never sends a parent's ID number.
-    if ((m === 'MOEYS' || m === 'GDI') && dto.nids?.length) throw apiError(403, ErrorCode.ACCESS_DENIED, 'Notify by child (subjects), never by ID number');
+    if (!['MOH', 'MOI', 'MOEYS', 'GDI', 'PASSPORT'].includes(m)) throw apiError(403, ErrorCode.ACCESS_DENIED, 'Only MOH, MOI, MOEYS, GDI and PASSPORT notify citizens');
+    // A school, the ID office or the passport office names the person (KIDC) only: never an ID number.
+    if ((m === 'MOEYS' || m === 'GDI' || m === 'PASSPORT') && dto.nids?.length) throw apiError(403, ErrorCode.ACCESS_DENIED, 'Notify by person (subjects), never by ID number');
     if (!dto.nids?.length && !dto.subjects?.length) throw apiError(400, ErrorCode.VALIDATION_FAILED, 'Name the people (nids) or the children (subjects)');
     return this.portal.notify(dto);
+  }
+
+  @Get('me/passport')
+  @ApiTags(TAG_PORTAL)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: EXT + 'Flow 4: passport: the passport offices, my own details (my ID card), whether I may apply now (18+, a birth record, once) and my applications' })
+  @ApiOkResponse({ type: PortalPassportDto })
+  passport(@Headers('authorization') auth?: string) {
+    return this.portal.passport(auth);
+  }
+
+  @Post('me/passport')
+  @ApiTags(TAG_PORTAL)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: EXT + 'Flow 4: apply for my passport. Confirm = my consent (requester PASSPORT); my ID number (verified by CamDigiKey) goes with it; the office pulls the record from MoI' })
+  @ApiCreatedResponse({ type: PortalPassportApplicationDto })
+  applyForPassport(@Body() dto: ApplyForPassportInDto, @Headers('authorization') auth?: string) {
+    return this.portal.applyForPassport(dto, auth);
   }
 
   @Get('me/id-cards')

@@ -1,4 +1,4 @@
-import { idCardEligibility } from './id-card-application';
+import { idCardEligibility, printedFieldsChanged } from './id-card-application';
 
 describe('Flow 3: which children a parent may apply for (first national ID card)', () => {
   it('from 15, once', () => {
@@ -16,5 +16,13 @@ describe('Flow 3: which children a parent may apply for (first national ID card)
 
   it('a young person who already decides for themself (15+, own portal account) applies themself', () => {
     expect(idCardEligibility({ age: 17, existing: null, subjectMustApprove: true }).reason).toBe('SUBJECT_MUST_APPROVE');
+  });
+});
+
+describe('After a correction: which printed fields changed', () => {
+  it('only fields printed on the card or passport count', () => {
+    expect(printedFieldsChanged(['firstNameEn'])).toEqual(['firstNameEn']);
+    expect(printedFieldsChanged(['father', 'residenceAtBirth'])).toEqual([]);
+    expect(printedFieldsChanged(['dob', 'lastNameKh', 'father'])).toEqual(['lastNameKh', 'dob']);
   });
 });
