@@ -1,4 +1,4 @@
-import { Activity, Baby, BookUser, Building2, GraduationCap, IdCard, KeyRound, Landmark, Network, Presentation, RefreshCw, ShieldCheck } from 'lucide-react';
+import { Activity, Baby, BookUser, Building2, GraduationCap, IdCard, KeyRound, Landmark, Network, Plane, Presentation, RefreshCw, ShieldCheck } from 'lucide-react';
 import type { CSSProperties, ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Toaster } from 'sonner';
@@ -7,7 +7,7 @@ import { usePrefs } from '../lib/prefs';
 import { useExchange } from '../realtime/ExchangeProvider';
 import { cx } from './ui';
 
-export type Institution = 'hospital' | 'commune' | 'citizen' | 'portal' | 'school' | 'idOffice' | 'police' | 'verify' | 'exchange' | 'presenter' | 'home';
+export type Institution = 'hospital' | 'commune' | 'citizen' | 'portal' | 'school' | 'idOffice' | 'passport' | 'police' | 'verify' | 'exchange' | 'presenter' | 'home';
 
 /** Each institution has its own look so it is obvious they are separate systems. Generic icons only. */
 export const THEMES: Record<Institution, { accent: string; soft: string; icon: typeof Baby; member?: string }> = {
@@ -17,6 +17,7 @@ export const THEMES: Record<Institution, { accent: string; soft: string; icon: t
   portal: { accent: '#be123c', soft: '#ffe4e6', icon: Landmark, member: 'PORTAL' },
   school: { accent: '#15803d', soft: '#dcfce7', icon: GraduationCap, member: 'MOEYS' },
   idOffice: { accent: '#b45309', soft: '#fef3c7', icon: IdCard, member: 'GDI' },
+  passport: { accent: '#0e7490', soft: '#cffafe', icon: Plane, member: 'PASSPORT' },
   police: { accent: '#9a3412', soft: '#ffedd5', icon: BookUser, member: 'COMMUNE_POLICE' },
   verify: { accent: '#475569', soft: '#f1f5f9', icon: ShieldCheck },
   exchange: { accent: '#38bdf8', soft: '#0f172a', icon: Network },

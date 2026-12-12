@@ -88,6 +88,12 @@ const PLAN_ALL: Plan[] = [
   { scenario: 'G', step: 'G4', expect: [{ pane: 'L', text: 'Copy of birth certificate — prototype' }, { pane: 'R', text: 'Valid certificate' }] },
   { scenario: 'G', step: 'G5', expect: [{ pane: 'L', text: 'More than 30 days after the birth' }] },
   { scenario: 'G', step: 'G6', expect: [{ exchange: /NO_BIRTH_NOTICE|NOT_FOUND/ }] },
+  { scenario: 'H', step: 'H1', expect: [{ pane: 'R', text: 'You can apply for an ordinary passport' }] },
+  { scenario: 'H', step: 'H2', expect: [{ pane: 'R', text: 'Sent to the passport office' }, { exchange: /submitPassportApplication/ }] },
+  { scenario: 'H', step: 'H3', expect: [{ pane: 'L', text: 'Issue the passport' }, { exchange: /getRecord/ }] },
+  { scenario: 'H', step: 'H4', expect: [{ pane: 'L', text: 'Passport issued' }, { pane: 'R', text: 'Passport issued' }] },
+  { scenario: 'H', step: 'H5', expect: [] },
+  { scenario: 'H', step: 'H6', expect: [{ pane: 'R', text: 'Your passport differs from your corrected birth record' }, { exchange: /record\.corrected/ }] },
 ];
 
 const frame = (page: Page, pane: 'L' | 'R'): FrameLocator => page.frameLocator('iframe').nth(pane === 'L' ? 0 : 1);

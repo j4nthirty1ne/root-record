@@ -1,16 +1,16 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  Ban,
-  CircleDashed,
-  GraduationCap,
   Baby,
-  Bell,
   BadgeCheck,
+  Ban,
+  Bell,
   Building2,
   Check,
   CheckCircle2,
+  CircleDashed,
   Clock,
   FileText,
+  GraduationCap,
   History,
   IdCard,
   Inbox,
@@ -19,6 +19,7 @@ import {
   Loader2,
   Lock,
   LogOut,
+  Plane,
   QrCode,
   RefreshCw,
   Send,
@@ -43,6 +44,7 @@ import { useExchange, useLiveInterval } from '../realtime/ExchangeProvider';
 import { NationalIdCard } from '../ui/IdCard';
 import { BirthRequestPreview } from '../ui/BirthRequestPreview';
 import { IdCardReminder, IdCards } from '../ui/PortalIdCard';
+import { Passport } from '../ui/PortalPassport';
 import { SchoolApplications, SchoolEnrolmentForm } from '../ui/PortalSchool';
 import { Shell } from '../ui/Shell';
 import { KhDate, Kidc } from '../ui/widgets';
@@ -895,7 +897,7 @@ function Notifications({ token, userId }: { token: string; userId: string }) {
               const url = new URL(n.link, window.location.origin);
               setParams((p) => {
                 const next = new URLSearchParams(p);
-                for (const k of ['notice', 'request', 'confirm', 'school', 'enrol', 'idcard']) next.delete(k);
+                for (const k of ['notice', 'request', 'confirm', 'school', 'enrol', 'idcard', 'passport']) next.delete(k);
                 url.searchParams.forEach((v, k) => next.set(k, v));
                 return next;
               });
@@ -1113,11 +1115,25 @@ function DataUse({ userId, token }: { userId: string; token: string }) {
 // ── The signed-in person's ID card (getIdCard through CamDX) ───────────────
 function MyIdCard({ userId, token }: { userId: string; token: string }) {
   const { t } = useTranslation();
+  const label = useFieldLabel();
   const q = useQuery({ queryKey: ['portal-id-card', userId], queryFn: () => call(inst.GET('/portal/me/id-card', { params: H(token) })) });
   if (q.isLoading) return <Spinner />;
   if (q.isError) return <Notice tone="error" title={explain(q.error)} />;
   if (!q.data?.card) return <Empty>{t('portal.noIdCard')}</Empty>;
-  return <NationalIdCard card={q.data.card} />;
+  const outdated = q.data.card.outdatedFields ?? [];
+  return (
+    <div className="space-y-3">
+      {/* A birth-record correction changed what is printed: the card stays valid until it is replaced at the ID office. */}
+      {outdated.length > 0 && (
+        <div data-testid="id-card-outdated">
+          <Notice tone="warning" title={t('correctionFollowUp.cardTitle')}>
+            {t('correctionFollowUp.cardText', { fields: outdated.map((f) => label(f)).join(', ') })}
+          </Notice>
+        </div>
+      )}
+      <NationalIdCard card={q.data.card} />
+    </div>
+  );
 }
 
 /** The portal's empty state: one quiet line, not a box (most sections are empty for most people). */
@@ -1136,6 +1152,7 @@ const SHORTCUTS = [
   { id: 'records', icon: FileText, key: 'portal.records' },
   { id: 'school', icon: GraduationCap, key: 'school.myApplications' },
   { id: 'idcards', icon: IdCard, key: 'idApply.title' },
+  { id: 'passport', icon: Plane, key: 'passport.title' },
   { id: 'consents', icon: ShieldCheck, key: 'portal.consentsTitle' },
   { id: 'data-use', icon: History, key: 'portal.dataUseTitle' },
   { id: 'id-card', icon: IdCard, key: 'portal.idCard' },
@@ -1232,6 +1249,8 @@ export default function Portal() {
   const requestParam = params.get('request');
   // Flow 3: ?idcard=<KIDC> opens the application for that child; ?idcard=status (a notification) shows the applications.
   const idcardParam = params.get('idcard');
+  // Flow 4: ?passport=status (a notification from the passport office) shows the passport section.
+  const passportParam = params.get('passport');
   const openIdCard = (kidc: string | null) => {
     const next = new URLSearchParams(params);
     if (kidc) next.set('idcard', kidc);
@@ -1245,7 +1264,8 @@ export default function Portal() {
     else if (schoolParam) spotlightWhenReady('[data-testid="school-applications"]', 6000, { block: 'start' });
     else if (requestParam) spotlightWhenReady(`[data-request="${requestParam}"]`, 8000, { block: 'start' });
     else if (idcardParam) spotlightWhenReady(idcardParam === 'status' ? '[data-testid="id-cards"]' : '[data-testid="id-apply-form"]', 8000, { block: 'start' });
-  }, [token, enrolForm, schoolParam, requestParam, idcardParam]);
+    else if (passportParam) spotlightWhenReady('[data-testid="passport"]', 8000, { block: 'start' });
+  }, [token, enrolForm, schoolParam, requestParam, idcardParam, passportParam]);
   const closeParam = (k: string) => {
     const next = new URLSearchParams(params);
     next.delete(k);
@@ -1330,6 +1350,12 @@ export default function Portal() {
               <div id="idcards" className="scroll-mt-4">
                 <Card title={title(IdCard, t('idApply.title'))}>
                   <IdCards token={token} userId={userId} openFor={idcardParam && idcardParam !== 'status' ? idcardParam : null} onOpen={openIdCard} />
+                </Card>
+              </div>
+
+              <div id="passport" className="scroll-mt-4">
+                <Card title={title(Plane, t('passport.title'))}>
+                  <Passport token={token} userId={userId} />
                 </Card>
               </div>
             </div>

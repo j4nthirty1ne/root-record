@@ -1436,8 +1436,26 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** [Root Record assumption] [gateway only, MOH, MOI, MOEYS or GDI] notifyCitizen: notify these people if they have a portal account (a kind and a link: never personal data) */
+        /** [Root Record assumption] [gateway only, MOH, MOI, MOEYS, GDI or PASSPORT] notifyCitizen: notify these people if they have a portal account (a kind and a link: never personal data) */
         post: operations["Portal_notify"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/portal/me/passport": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** [Root Record assumption] Flow 4: passport: the passport offices, my own details (my ID card), whether I may apply now (18+, a birth record, once) and my applications */
+        get: operations["Portal_passport"];
+        put?: never;
+        /** [Root Record assumption] Flow 4: apply for my passport. Confirm = my consent (requester PASSPORT); my ID number (verified by CamDigiKey) goes with it; the office pulls the record from MoI */
+        post: operations["Portal_applyForPassport"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2061,8 +2079,77 @@ export interface paths {
         };
         get: operations["Passport_list"];
         put?: never;
-        /** Passport application (18+), pre-filled via CamDX */
+        /** Passport application (18+), pre-filled via CamDX (API path: a consent token already collected) */
         post: operations["Passport_apply"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/passport/office/applications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** [passport office] Applications, with the record from MoI once it arrived */
+        get: operations["Passport_clerkList"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/passport/office/applications/{id}/issue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** [passport office] Photo and fingerprints taken: issue the passport (number, valid 10 years); the person is told in the portal */
+        post: operations["Passport_issue"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/passport/citizen/form": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** [gateway only, citizen portal] getPassportApplicationForm: the passport offices and what the office receives */
+        get: operations["Passport_citizenForm"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/passport/citizen/applications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** [gateway only, citizen portal] listPassportApplications: the person's own applications and their status */
+        get: operations["Passport_citizenApplications"];
+        put?: never;
+        /** [gateway only, citizen portal] submitPassportApplication: the adult's own application (office, ID number, consent request) */
+        post: operations["Passport_citizenApply"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2078,7 +2165,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** [gateway only] Event delivery (record.corrected) */
+        /** [gateway only] Event delivery (consent.decided, consent.revoked, record.corrected) */
         post: operations["Passport_onEvent"];
         delete?: never;
         options?: never;
@@ -3419,6 +3506,10 @@ export interface components {
              *     ]
              */
             mrz: string[];
+            /** @description Printed fields a later birth-record correction changed: the card differs from the record (replacement needed) */
+            outdatedFields?: string[];
+            /** @description When the first such correction was made */
+            outdatedSince?: string | null;
         };
         CorrectionDto: {
             /**
@@ -4168,7 +4259,7 @@ export interface components {
             /** @description The children concerned (KIDC): their parents are notified, as on the birth record at MoI (MoEYS: it never learns the parents' ID numbers) */
             subjects?: string[];
             /** @enum {string} */
-            kind: "BIRTH_NOTICE_REMINDER" | "BIRTH_REQUEST_RECONFIRM" | "BIRTH_REGISTERED" | "REGISTRATION_TO_CONFIRM" | "SCHOOL_APPLICATION_RECEIVED" | "SCHOOL_APPLICATION_ACCEPTED" | "SCHOOL_APPLICATION_REFUSED" | "ID_APPLICATION_READY" | "ID_CARD_ISSUED";
+            kind: "BIRTH_NOTICE_REMINDER" | "BIRTH_REQUEST_RECONFIRM" | "BIRTH_REGISTERED" | "REGISTRATION_TO_CONFIRM" | "SCHOOL_APPLICATION_RECEIVED" | "SCHOOL_APPLICATION_ACCEPTED" | "SCHOOL_APPLICATION_REFUSED" | "ID_APPLICATION_READY" | "ID_CARD_ISSUED" | "PASSPORT_APPLICATION_READY" | "PASSPORT_ISSUED" | "ID_CARD_REPLACEMENT_NEEDED" | "PASSPORT_REPLACEMENT_NEEDED";
             /**
              * @description A portal page with at most one reference: never personal data
              * @example /portal?notice=BN-1A2B3C4D
@@ -4178,6 +4269,54 @@ export interface components {
         NotifyResultDto: {
             /** @description People with a portal account who got it */
             delivered: number;
+        };
+        PortalPassportOfficeDto: {
+            id: string;
+            name: string;
+            nameKh: string;
+        };
+        PortalPassportFormDto: {
+            offices: components["schemas"]["PortalPassportOfficeDto"][];
+            fields: string[];
+            minAge: number;
+        };
+        PortalPassportMeDto: {
+            /** @description Verified by CamDigiKey at sign-in */
+            nid: string | null;
+            rootRecordId: string | null;
+            age: number;
+            /** @description The person’s own ID card, from the register at MoI */
+            card: components["schemas"]["NationalIdCardDto"] | null;
+        };
+        PortalPassportEligibilityDto: {
+            selectable: boolean;
+            /** @enum {string|null} */
+            reason: "TOO_YOUNG" | "NO_BIRTH_RECORD" | "ALREADY_APPLIED" | "HAS_PASSPORT" | null;
+        };
+        PortalPassportApplicationDto: {
+            id: string;
+            rootRecordId: string;
+            office: components["schemas"]["PortalPassportOfficeDto"] | null;
+            /** @enum {string} */
+            origin: "OFFICE" | "PORTAL";
+            /** @enum {string} */
+            status: "SENT" | "READY_FOR_COUNTER" | "ISSUED" | "FAILED" | "WITHDRAWN";
+            passportNumber: string | null;
+            issuedAt: string | null;
+            expiresAt: string | null;
+            /** @description Printed fields a later birth-record correction changed (replacement needed) */
+            outdatedFields: string[];
+            createdAt: string;
+        };
+        PortalPassportDto: {
+            form: components["schemas"]["PortalPassportFormDto"];
+            me: components["schemas"]["PortalPassportMeDto"];
+            eligibility: components["schemas"]["PortalPassportEligibilityDto"];
+            applications: components["schemas"]["PortalPassportApplicationDto"][];
+        };
+        ApplyForPassportInDto: {
+            /** @example PP-PNH */
+            officeId: string;
         };
         PortalIdOfficeDto: {
             id: string;
@@ -4768,6 +4907,74 @@ export interface components {
              */
             rootRecordId: string;
             consentToken: string;
+        };
+        PassportOfficeDto: {
+            /** @example PP-PNH */
+            id: string;
+            name: string;
+            nameKh: string;
+        };
+        ClerkPassportApplicationDto: {
+            id: string;
+            rootRecordId: string;
+            office: components["schemas"]["PassportOfficeDto"] | null;
+            /** @enum {string} */
+            origin: "OFFICE" | "PORTAL";
+            /** @enum {string} */
+            status: "SENT" | "READY_FOR_COUNTER" | "ISSUED" | "FAILED" | "WITHDRAWN";
+            passportNumber: string | null;
+            issuedAt: string | null;
+            expiresAt: string | null;
+            /** @description Printed fields a later birth-record correction changed (replacement needed) */
+            outdatedFields: string[];
+            createdAt: string;
+            /** @description From the birth record (MoI), once it arrived */
+            prefilled: components["schemas"]["PartialRecordDto"] | null;
+            /** @description The applicant's ID number (verified by CamDigiKey, sent by the portal) */
+            nidNumber: string | null;
+            errorCode: string | null;
+            errorMessage: string | null;
+        };
+        PassportFormDto: {
+            offices: components["schemas"]["PassportOfficeDto"][];
+            /** @description Birth-record fields the passport office receives with the consent */
+            fields: string[];
+            /** @example 18 */
+            minAge: number;
+        };
+        SubmitPassportApplicationInDto: {
+            /**
+             * @description KIDC (prototype, NSPI 2017–2026): 10 digits, reserved digit 1 or 9, 8 random digits, Mod 11 check digit
+             * @example 1938472616
+             */
+            rootRecordId: string;
+            /**
+             * @description The applicant's national ID number, verified by CamDigiKey
+             * @example 100000011
+             */
+            nidNumber: string;
+            /** @example PP-PNH */
+            officeId: string;
+            /** @description The consent request the portal created (requester PASSPORT, purpose PASSPORT_APPLICATION) */
+            consentRequestId: string;
+        };
+        PassportStatusDto: {
+            id: string;
+            rootRecordId: string;
+            office: components["schemas"]["PassportOfficeDto"] | null;
+            /** @enum {string} */
+            origin: "OFFICE" | "PORTAL";
+            /** @enum {string} */
+            status: "SENT" | "READY_FOR_COUNTER" | "ISSUED" | "FAILED" | "WITHDRAWN";
+            passportNumber: string | null;
+            issuedAt: string | null;
+            expiresAt: string | null;
+            /** @description Printed fields a later birth-record correction changed (replacement needed) */
+            outdatedFields: string[];
+            createdAt: string;
+        };
+        PassportStatusesDto: {
+            applications: components["schemas"]["PassportStatusDto"][];
         };
         BirthRecordRefInDto: {
             /** @example 120101 */
@@ -6998,6 +7205,52 @@ export interface operations {
             };
         };
     };
+    Portal_passport: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortalPassportDto"];
+                };
+            };
+        };
+    };
+    Portal_applyForPassport: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApplyForPassportInDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortalPassportApplicationDto"];
+                };
+            };
+        };
+    };
     Portal_idCards: {
         parameters: {
             query?: never;
@@ -7957,6 +8210,110 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    Passport_clerkList: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClerkPassportApplicationDto"][];
+                };
+            };
+        };
+    };
+    Passport_issue: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClerkPassportApplicationDto"];
+                };
+            };
+        };
+    };
+    Passport_citizenForm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PassportFormDto"];
+                };
+            };
+        };
+    };
+    Passport_citizenApplications: {
+        parameters: {
+            query: {
+                /** @description The signed-in person's own KIDC */
+                kidc: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PassportStatusesDto"];
+                };
+            };
+        };
+    };
+    Passport_citizenApply: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SubmitPassportApplicationInDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PassportStatusDto"];
+                };
             };
         };
     };

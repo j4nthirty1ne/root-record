@@ -58,14 +58,14 @@ export interface Step {
 }
 
 export interface Scenario {
-  key: 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G';
+  key: 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G' | 'H';
   title: { en: string; km: string };
   /** Tab label next to the letter. */
   short: { en: string; km: string };
   steps: Step[];
 }
 
-const U = { motherA: 'U-100000001', motherB: 'U-100000003', motherC: 'U-100000004', motherD: 'U-100000006', stranger: 'U-100000010', fatherD: 'U-100000007', motherE: 'U-100000008' };
+const U = { motherA: 'U-100000001', motherB: 'U-100000003', motherC: 'U-100000004', motherD: 'U-100000006', stranger: 'U-100000010', fatherD: 'U-100000007', motherE: 'U-100000008', sonE: 'U-100000011' };
 
 /** What the ID office records at the counter for PICH MAKARA (same as FIRST_CARD_D in the seed fixtures). */
 const FIRST_CARD_D = { heightCm: 168, distinguishingMarks: 'ប្រជ្រុយ ០,២ស.ម ក្រោមត្រចៀកស្តាំ' };
@@ -227,6 +227,9 @@ const G_NAMES = { lastNameKh: 'ទេព', firstNameKh: 'វិច្ឆិក�
 // ── Flow 3 (scenario D): PICH MAKARA's first national ID card; the family lives in Siem Reap ──
 const D_OFFICE = 'GDI-SR';
 const D_HOME = '17100201';
+
+// ── Flow 4 (scenario H): TEP CHANTHA's passport ──
+const H_OFFICE = 'PP-PNH';
 
 // ── Flow 2 (scenario C): enrolling at school from the school's QR form ──
 const C_SCHOOL = 'S-PP-003';
@@ -1006,6 +1009,127 @@ export const SCENARIOS: Scenario[] = [
       },
     ],
   },
+  {
+    key: 'H',
+    title: { en: 'H · Flow 4: passport', km: 'H · លំហូរ ៤៖ លិខិតឆ្លងដែន' },
+    short: { en: 'Passport', km: 'លិខិតឆ្លងដែន' },
+    steps: [
+      {
+        id: 'H1',
+
+        secs: 14,
+        label: { en: 'Chantha (20) opens Passport in the portal', km: 'ចន្ថា (២០) បើកលិខិតឆ្លងដែននៅវិបផតថល' },
+        say: {
+          en: 'TEP CHANTHA is 20. He signs in to the citizen portal with CamDigiKey and opens Passport. His details come from his ID card at MoI, and his ID number was verified by CamDigiKey at sign-in. He types nothing about himself.',
+          km: 'ទេព ចន្ថា អាយុ ២០ ឆ្នាំ។ គាត់ចូលវិបផតថលពលរដ្ឋដោយ CamDigiKey ហើយបើកលិខិតឆ្លងដែន។ ព័ត៌មានរបស់គាត់មកពីអត្តសញ្ញាណប័ណ្ណនៅ MoI ហើយលេខអត្តសញ្ញាណប័ណ្ណត្រូវបានផ្ទៀងផ្ទាត់ដោយ CamDigiKey ពេលចូល។ គាត់មិនវាយអ្វីអំពីខ្លួនទេ។',
+        },
+        panes: () => ['/exchange', `${portal(U.sonE)}&passport=status`],
+        run: async () => {
+          const p = await call(inst.GET('/portal/me/passport', { params: await bearer(U.sonE) }));
+          return { message: p.eligibility.selectable ? `${p.me.card?.lastNameEn ?? ''} ${p.me.card?.firstNameEn ?? ''}, ${p.me.age}: can apply` : `Not now: ${p.eligibility.reason}` };
+        },
+      },
+      {
+        id: 'H2',
+
+        secs: 14,
+        label: { en: 'He picks the office and confirms once', km: 'គាត់ជ្រើសការិយាល័យ ហើយបញ្ជាក់តែម្តង' },
+        say: {
+          en: 'He picks the passport office in Phnom Penh and confirms once: that is his own consent. The portal sends his ID number with the application; nothing else is typed.',
+          km: 'គាត់ជ្រើសការិយាល័យលិខិតឆ្លងដែននៅភ្នំពេញ ហើយបញ្ជាក់តែម្តង៖ នោះជាការយល់ព្រមរបស់គាត់ផ្ទាល់។ វិបផតថលផ្ញើលេខអត្តសញ្ញាណប័ណ្ណរបស់គាត់ជាមួយពាក្យស្នើ មិនវាយអ្វីផ្សេងទៀតទេ។',
+        },
+        panes: () => ['/exchange', `${portal(U.sonE)}&passport=status`],
+        run: async () => {
+          const r = await sendRemote('portal.passportApply', { userId: U.sonE, officeId: H_OFFICE }, 'R');
+          let sent: { status: string };
+          if (r.handled) {
+            if (!r.ok) throw new ApiError(0, /already|issued/i.test(r.error ?? '') ? 'ALREADY_APPLIED' : 'REMOTE', r.error ?? 'failed');
+            sent = r.data as { status: string };
+          } else {
+            sent = await call(inst.POST('/portal/me/passport', { params: await bearer(U.sonE), body: { officeId: H_OFFICE } }));
+          }
+          return { message: `${sent.status} · his own consent (PASSPORT_APPLICATION)` };
+        },
+      },
+      {
+        id: 'H3',
+
+        secs: 14,
+        label: { en: 'The passport office receives it, filled from MoI', km: 'ការិយាល័យទទួល បំពេញពី MoI' },
+        say: {
+          en: 'The passport office collects his consent and pulls his birth record from MoI over CamDX: names, date and place of birth, nationality and his parents’ names, but not their ID numbers. CamDX checks he is 18 or older before anything is released.',
+          km: 'ការិយាល័យលិខិតឆ្លងដែនប្រមូលការយល់ព្រមរបស់គាត់ ហើយទាញកំណត់ត្រាកំណើតពី MoI តាម CamDX៖ ឈ្មោះ ថ្ងៃ និងទីកន្លែងកំណើត សញ្ជាតិ និងឈ្មោះឪពុកម្តាយ ប៉ុន្តែមិនមែនលេខអត្តសញ្ញាណប័ណ្ណរបស់ពួកគាត់ទេ។ CamDX ពិនិត្យថាគាត់មានអាយុ ១៨ ឆ្នាំឡើងមុនពេលបញ្ចេញអ្វីៗ។',
+        },
+        panes: () => ['/passport', '/exchange'],
+        run: async () => {
+          const a = await waitFor(async () => {
+            const list = await call(inst.GET('/passport/office/applications'));
+            return list.find((x) => x.status === 'READY_FOR_COUNTER' || x.status === 'FAILED') ?? null;
+          });
+          return { message: a.status === 'READY_FOR_COUNTER' ? `Filled from MoI · ID ${a.nidNumber} verified · come to the office` : (a.errorCode ?? a.status) };
+        },
+      },
+      {
+        id: 'H4',
+
+        secs: 14,
+        label: { en: 'At the counter: photo, fingerprints → passport', km: 'នៅបញ្ជរ៖ ថតរូប ស្នាមម្រាមដៃ → លិខិតឆ្លងដែន' },
+        say: {
+          en: 'He comes in for the photo and fingerprints, and the office issues the passport, valid ten years. His portal shows it at once.',
+          km: 'គាត់មកថតរូប និងផ្តិតស្នាមម្រាមដៃ ហើយការិយាល័យចេញលិខិតឆ្លងដែន មានសុពលភាពដប់ឆ្នាំ។ វិបផតថលរបស់គាត់បង្ហាញភ្លាមៗ។',
+        },
+        panes: () => ['/passport', `${portal(U.sonE)}&passport=status`],
+        run: async () => {
+          const r = await sendRemote('passport.issue', {}, 'L');
+          let no: string | null;
+          if (r.handled) {
+            if (!r.ok) throw new ApiError(0, 'REMOTE', r.error ?? 'failed');
+            no = (r.data as { passportNumber: string | null }).passportNumber;
+          } else {
+            const a = (await call(inst.GET('/passport/office/applications'))).find((x) => x.status === 'READY_FOR_COUNTER');
+            if (!a) throw new ApiError(0, 'ORDER', 'Run H2 and H3 first');
+            no = (await call(inst.POST('/passport/office/applications/{id}/issue', { params: { path: { id: a.id } } }))).passportNumber;
+          }
+          return { message: `Passport ${no ?? ''}` };
+        },
+      },
+      {
+        id: 'H5',
+
+        secs: 10,
+        optional: true,
+        label: { en: 'His mother is not told', km: 'ម្តាយគាត់មិនទទួលដំណឹងទេ' },
+        say: {
+          en: 'He is an adult: the passport office tells him, through the portal, and nobody else. His mother has a portal account too, and she sees nothing about his passport.',
+          km: 'គាត់ជាមនុស្សពេញវ័យ៖ ការិយាល័យប្រាប់គាត់តាមវិបផតថល មិនប្រាប់អ្នកផ្សេងទេ។ ម្តាយគាត់ក៏មានគណនីវិបផតថលដែរ ហើយគាត់មិនឃើញអ្វីអំពីលិខិតឆ្លងដែនរបស់កូនទេ។',
+        },
+        panes: () => [portal(U.motherE), `${portal(U.sonE)}&passport=status`],
+        run: async () => {
+          const mine = (await call(inst.GET('/portal/me/notifications', { params: await bearer(U.sonE) }))).notifications.filter((n) => n.kind.startsWith('PASSPORT_')).length;
+          const hers = (await call(inst.GET('/portal/me/notifications', { params: await bearer(U.motherE) }))).notifications.filter((n) => n.kind.startsWith('PASSPORT_')).length;
+          return { message: `Chantha: ${mine} passport notifications · his mother: ${hers}` };
+        },
+      },
+      {
+        id: 'H6',
+
+        secs: 16,
+        optional: true,
+        label: { en: 'A correction later: card and passport differ', km: 'ការកែប្រែពេលក្រោយ៖ ប័ណ្ណ និងលិខិតឆ្លងដែនខុស' },
+        say: {
+          en: 'Later the commune corrects his Latin given name, CHANTHA → CHANTHEA. A printed card cannot change itself: his ID card and passport stay valid, but the portal tells him they now differ from his birth record and need replacing. His mother is not told.',
+          km: 'ពេលក្រោយ ឃុំ/សង្កាត់កែនាមខ្លួនឡាតាំងរបស់គាត់ CHANTHA → CHANTHEA។ ប័ណ្ណដែលបោះពុម្ពហើយមិនអាចប្តូរដោយខ្លួនឯងទេ៖ អត្តសញ្ញាណប័ណ្ណ និងលិខិតឆ្លងដែនរបស់គាត់នៅតែមានសុពលភាព ប៉ុន្តែវិបផតថលប្រាប់គាត់ថាវាខុសពីកំណត់ត្រាកំណើតហើយត្រូវប្តូរ។ ម្តាយគាត់មិនទទួលដំណឹងទេ។',
+        },
+        panes: () => [`/commune?tab=corrections`, `${portal(U.sonE)}&passport=status`],
+        run: async () => {
+          const kidc = (await call(inst.GET('/portal/me/passport', { params: await bearer(U.sonE) }))).me.rootRecordId;
+          if (!kidc) throw new ApiError(0, 'ORDER', 'No birth record for Chantha');
+          const r = await correct('L', kidc, { firstNameEn: 'CHANTHEA' });
+          return { message: `v${r.version}: ${r.changedFields.join(', ')} → card and passport marked “replacement needed”` };
+        },
+      },
+    ],
+  },
 ];
 
 // ── demo paths ─────────────────────────────────────────────────────────────
@@ -1025,7 +1149,7 @@ export interface DemoPath {
 export const PATHS: DemoPath[] = [
   { key: '3', scenarios: ['A', 'C', 'E'], optional: false },
   { key: '5', scenarios: ['A', 'C', 'D', 'E', 'F'], optional: false },
-  { key: 'all', scenarios: ['A', 'B', 'C', 'D', 'E', 'F', 'G'], optional: true },
+  { key: 'all', scenarios: ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'], optional: true },
 ];
 /** Opening and closing lines, on top of the steps. */
 export const FRAME_SECS = 25;
