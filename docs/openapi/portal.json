@@ -800,6 +800,135 @@
         ]
       }
     },
+    "/portal/me/corrections": {
+      "get": {
+        "operationId": "Portal_corrections",
+        "parameters": [
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortalCorrectionsDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "[Root Record assumption] Flow 5: my record and my children’s, with the details I may ask to correct (MoI), whether I decide for each, and my correction requests",
+        "tags": [
+          "Portal",
+          "portal"
+        ]
+      },
+      "post": {
+        "operationId": "Portal_requestCorrection",
+        "parameters": [
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PortalCorrectionInDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortalCorrectionRequestDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "[Root Record assumption] Flow 5: send it to the commune (MoI requestCorrection with my ID number from my session); a clerk decides and I am told",
+        "tags": [
+          "Portal",
+          "portal"
+        ]
+      }
+    },
+    "/portal/me/corrections/preview": {
+      "post": {
+        "operationId": "Portal_previewCorrection",
+        "parameters": [
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PortalCorrectionInDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortalCorrectionPreviewDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "[Root Record assumption] Flow 5: check a correction first (old → new, with the commune’s rules; MoI previewCorrectionRequest). Beyond a clerical fix → 422 COURT_ORDER_REQUIRED",
+        "tags": [
+          "Portal",
+          "portal"
+        ]
+      }
+    },
     "/portal/me/id-cards": {
       "get": {
         "operationId": "Portal_idCards",
@@ -3047,7 +3176,10 @@
               "PASSPORT_APPLICATION_READY",
               "PASSPORT_ISSUED",
               "ID_CARD_REPLACEMENT_NEEDED",
-              "PASSPORT_REPLACEMENT_NEEDED"
+              "PASSPORT_REPLACEMENT_NEEDED",
+              "CORRECTION_APPLIED",
+              "CORRECTION_DOCUMENTS_REQUESTED",
+              "CORRECTION_REFUSED"
             ]
           },
           "link": {
@@ -3183,6 +3315,306 @@
           "district",
           "province",
           "country"
+        ]
+      },
+      "PortalCorrectableDto": {
+        "type": "object",
+        "properties": {
+          "lastNameKh": {
+            "type": "string"
+          },
+          "firstNameKh": {
+            "type": "string"
+          },
+          "lastNameEn": {
+            "type": "string"
+          },
+          "firstNameEn": {
+            "type": "string"
+          },
+          "dob": {
+            "type": "string"
+          },
+          "placeOfBirthCode": {
+            "type": "string",
+            "description": "Village code of the place of birth"
+          },
+          "placeOfBirth": {
+            "$ref": "#/components/schemas/PlaceDto"
+          }
+        },
+        "required": [
+          "lastNameKh",
+          "firstNameKh",
+          "lastNameEn",
+          "firstNameEn",
+          "dob",
+          "placeOfBirthCode",
+          "placeOfBirth"
+        ]
+      },
+      "PortalCorrectionEligibilityDto": {
+        "type": "object",
+        "properties": {
+          "selectable": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "SUBJECT_MUST_APPROVE",
+              "NOT_A_GUARDIAN",
+              "ALREADY_REQUESTED"
+            ]
+          }
+        },
+        "required": [
+          "selectable",
+          "reason"
+        ]
+      },
+      "PortalCorrectionInDto": {
+        "type": "object",
+        "properties": {
+          "kidc": {
+            "type": "string",
+            "description": "KIDC (prototype, NSPI 2017–2026): 10 digits, reserved digit 1 or 9, 8 random digits, Mod 11 check digit",
+            "example": "1760895687"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "NAME_KH_SPELLING",
+              "NAME_LATIN_SPELLING",
+              "DATE_OF_BIRTH",
+              "PLACE_OF_BIRTH"
+            ],
+            "example": "NAME_LATIN_SPELLING"
+          },
+          "changes": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "example": {
+              "firstNameEn": "CHANMONY"
+            }
+          },
+          "reason": {
+            "type": "string",
+            "example": "The Latin spelling on the certificate is wrong",
+            "maxLength": 300
+          }
+        },
+        "required": [
+          "kidc",
+          "type",
+          "changes",
+          "reason"
+        ]
+      },
+      "PortalCorrectionPersonDto": {
+        "type": "object",
+        "properties": {
+          "kidc": {
+            "type": "string",
+            "example": "1760895687"
+          },
+          "self": {
+            "type": "boolean",
+            "description": "The signed-in person’s own record"
+          },
+          "age": {
+            "type": "number"
+          },
+          "version": {
+            "type": "number"
+          },
+          "current": {
+            "description": "The details a family may ask to correct, as on the record now (from MoI)",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PortalCorrectableDto"
+              }
+            ]
+          },
+          "role": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "GUARDIAN",
+              "SUBJECT"
+            ],
+            "description": "How this person decides for the record (null: they do not)"
+          },
+          "eligibility": {
+            "$ref": "#/components/schemas/PortalCorrectionEligibilityDto"
+          }
+        },
+        "required": [
+          "kidc",
+          "self",
+          "age",
+          "version",
+          "current",
+          "role",
+          "eligibility"
+        ]
+      },
+      "PortalCorrectionPreviewDto": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "number",
+            "description": "The record version the correction would create"
+          },
+          "correctionType": {
+            "type": "string"
+          },
+          "changedFields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "before": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "after": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "version",
+          "correctionType",
+          "changedFields",
+          "before",
+          "after"
+        ]
+      },
+      "PortalCorrectionRequestDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "rootRecordId": {
+            "type": "string"
+          },
+          "correctionType": {
+            "type": "string"
+          },
+          "changes": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "reason": {
+            "type": "string"
+          },
+          "requesterRole": {
+            "type": "string",
+            "enum": [
+              "GUARDIAN",
+              "SUBJECT"
+            ]
+          },
+          "baseVersion": {
+            "type": "number"
+          },
+          "changedFields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "before": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "after": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "DOCUMENTS_REQUESTED",
+              "APPLIED",
+              "REFUSED"
+            ]
+          },
+          "clerkNote": {
+            "type": "string",
+            "nullable": true,
+            "description": "The commune clerk’s note: which documents to bring, or why it was refused"
+          },
+          "decidedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "appliedVersion": {
+            "type": "number",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "rootRecordId",
+          "correctionType",
+          "changes",
+          "reason",
+          "requesterRole",
+          "baseVersion",
+          "changedFields",
+          "before",
+          "after",
+          "status",
+          "clerkNote",
+          "decidedAt",
+          "appliedVersion",
+          "createdAt"
+        ]
+      },
+      "PortalCorrectionsDto": {
+        "type": "object",
+        "properties": {
+          "types": {
+            "type": "array",
+            "description": "What a family may ask for in the portal",
+            "items": {
+              "type": "string",
+              "enum": [
+                "NAME_KH_SPELLING",
+                "NAME_LATIN_SPELLING",
+                "DATE_OF_BIRTH",
+                "PLACE_OF_BIRTH"
+              ]
+            }
+          },
+          "people": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PortalCorrectionPersonDto"
+            }
+          },
+          "requests": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PortalCorrectionRequestDto"
+            }
+          }
+        },
+        "required": [
+          "types",
+          "people",
+          "requests"
         ]
       },
       "PortalEnrolmentChildDto": {

@@ -92,8 +92,15 @@ Moved out of the MVP on 2026-12-13 to reach it sooner. Not built; listed so they
   - checking the current address against the commune police's residence book through CamDX (today the office checks
     it at the counter);
   - a teen with no parent on the birth record.
-- **After a correction (Flow 5):** replacing an ID card or passport that differs from the corrected birth record (today
-  it is only marked and the holder is told).
+- **Corrections (Flow 5):**
+  - replacing an ID card or passport that differs from the corrected birth record (today it is only marked and the
+    holder is told);
+  - uploading documents with a request (today the clerk asks the family to bring them to the commune office);
+  - asking in the portal for a court-ordered change (a new name), or for other corrections: sex, the address at birth,
+    a parent's details, a duplicate registration (today these are made at the commune office);
+  - a parent's name spelled wrong on the child's record: it comes from the parent's own ID card, so it is corrected
+    there (GDI), not on the child's record;
+  - withdrawing a request before the clerk decides.
 - **Passport (Flow 4):** minors' passports, fees and payment, express service, passport types other than ordinary,
   renewal, lost or stolen passports, home delivery.
 - **Flow 2:** a parent without a phone approving the school's request (known issue 4).
