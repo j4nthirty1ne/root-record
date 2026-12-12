@@ -664,8 +664,11 @@ function BirthRequestItem({ initial, token, userId, highlight }: { initial: Birt
       {req.status === 'SUBMITTED' && <p className="mt-3 rounded-lg bg-blue-50 p-3 text-sm text-blue-900">{t('birth.submittedHint')}</p>}
       {req.status === 'AWAITING_RECONFIRMATION' && (
         <div className="mt-3 flex flex-wrap items-center gap-3 rounded-lg bg-amber-50 p-3">
-          <p className="min-w-60 flex-1 text-sm text-amber-900">{t('birth.reconfirmHint')}</p>
-          {req.channel === 'PORTAL' && req.requestedByYou && <ConfirmWithCamDigiKey userId={userId} label={t('birth.reconfirm')} onConfirm={reconfirm} testid="portal-reconfirm" />}
+          <p className="min-w-60 flex-1 text-sm text-amber-900">
+            {t('birth.reconfirmHint')}
+            {req.channel === 'COMMUNE_OFFICE' && <span className="mt-1 block">{t('birth.reconfirmOfficeHint')}</span>}
+          </p>
+          {req.requestedByYou && <ConfirmWithCamDigiKey userId={userId} label={t('birth.reconfirm')} onConfirm={reconfirm} testid="portal-reconfirm" />}
         </div>
       )}
       {req.status === 'CONFIRMED' && req.kidc && (

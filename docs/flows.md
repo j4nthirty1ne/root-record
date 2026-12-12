@@ -10,6 +10,7 @@ how the prototype works. See the [README](../README.md) for the data model and A
    - [Main flow](#main-flow)
    - [Who fixes which mistake](#who-fixes-which-mistake)
    - [Exceptions](#exceptions)
+   - [Parents at the commune office](#parents-at-the-commune-office)
    - [The portal stores no personal data](#the-portal-stores-no-personal-data)
    - [Existing paper certificate](#existing-paper-certificate)
    - [Birth declared at the commune](#birth-declared-at-the-commune)
@@ -127,7 +128,7 @@ sequenceDiagram
     M->>M: KIDC + record + certificate + signed QR (CONFIRMED)
   else The clerk changes a field
     M-->>W: AWAITING_RECONFIRMATION with old → new
-    P->>W: Re-confirm once with CamDigiKey (office: thumbprint)
+    P->>W: Re-confirm once with CamDigiKey (office request: in the portal too, or a thumbprint at the counter)
     W->>G: reconfirmBirthRequest
     G->>M: registered: KIDC + record + certificate + QR
   end
@@ -177,6 +178,15 @@ sequenceDiagram
   the birth under the late-registration rules, with the declaration form.
 - **Home birth:** there is no hospital notice. The commune uses the birth declaration form (see below).
 - **Unmarried father:** out of scope.
+
+### Parents at the commune office
+
+The clerk never signs in to a parent's account. A parent with a phone does the request in the portal with their own
+CamDigiKey. At the office, the clerk opens the same form in the commune system (slip reference, or the mother's ID
+number + birth date + hospital) and the informant confirms with a thumbprint (`THUMBPRINT`). If that parent has a
+portal account, the office request also shows there: "please re-confirm" and "registered" reach them as portal
+notifications, and they may re-confirm a clerk change with CamDigiKey instead of coming back. Without an account
+nothing is delivered and the commune contacts the family.
 
 ### The portal stores no personal data
 

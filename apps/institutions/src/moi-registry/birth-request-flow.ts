@@ -95,6 +95,15 @@ export function approveCheck(status: string): { ok: true } | { ok: false; code: 
 }
 
 /** The parent re-confirms once after a clerk change: then it is registered (no second approval). */
+/**
+ * Who hears about a request in the citizen portal ("please re-confirm", "registered"): the parent who made it, whether
+ * they started it in the portal or at the commune office. Without a portal account nothing is delivered, and the
+ * commune contacts the family itself. Clerk-started drafts (paper, declaration) and sandbox imports keep their own path.
+ */
+export function notifiesRequester(channel: string | null | undefined): boolean {
+  return channel === 'PORTAL' || channel === 'COMMUNE_OFFICE';
+}
+
 export function reconfirmCheck(status: string): { ok: true } | { ok: false; code: string; message: string } {
   return status === REQUEST_STATUS.RECONFIRM ? { ok: true } : { ok: false, code: 'NOTHING_TO_RECONFIRM', message: `Registration is ${status}` };
 }

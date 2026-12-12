@@ -1144,6 +1144,25 @@ describe('Confirmed Flow 1: getting a birth certificate', () => {
     expect(isValidKidc(ok.kidc)).toBe(true);
   });
 
+  it('commune office, parent with a phone: told in the portal, and re-confirms there with CamDigiKey (no second trip)', async () => {
+    const auth = await portalLogin(NID.E_MOTHER); // she has a portal account
+    const n = await hospitalNotice(BIRTH_E);
+    const regId = (await request(INST).post('/moi/registrations/office-requests').send({ informantNid: NID.E_MOTHER, noticeRef: n.reference }).expect(201)).body.registrationId as string;
+    await request(INST).patch(`/moi/registrations/office-requests/${regId}`).send({ ...NAMES_E, firstNameKh: 'ស្រីនីត', firstNameEn: 'SREYNIT' }).expect(200);
+    await request(INST).post(`/moi/registrations/office-requests/${regId}/submit`).send({ thumbprint: true }).expect(200);
+    // The office request is in her portal too.
+    expect((await request(INST).get('/portal/me/birth-requests').set(auth).expect(200)).body.requests).toEqual(
+      expect.arrayContaining([expect.objectContaining({ registrationId: regId, channel: 'COMMUNE_OFFICE' })]),
+    );
+    // The clerk changes the Latin spelling: she is told in the portal and re-confirms with CamDigiKey, from home.
+    await request(INST).patch(`/moi/registrations/${regId}`).send({ firstNameEn: 'SREYNITH' }).expect(200);
+    const notes = async () => ((await request(INST).get('/portal/me/notifications').set(auth).expect(200)).body.notifications as { kind: string; link: string }[]).filter((x) => x.link === `/portal?request=${regId}`);
+    expect((await notes()).map((x) => x.kind)).toEqual(['BIRTH_REQUEST_RECONFIRM']);
+    const done = (await request(INST).post(`/portal/me/birth-requests/${regId}/reconfirm`).set(auth).send({ assertion: await assertionFor(NID.E_MOTHER) }).expect(200)).body;
+    expect(done).toMatchObject({ status: 'CONFIRMED', channel: 'COMMUNE_OFFICE', confirmation: { method: 'THUMBPRINT' }, reconfirmation: { method: 'CAMDIGIKEY' }, kidc: expect.any(String) });
+    expect((await notes()).map((x) => x.kind).sort()).toEqual(['BIRTH_REGISTERED', 'BIRTH_REQUEST_RECONFIRM']);
+  });
+
   it('commune office without the slip: the mother’s ID number + birth date + hospital find the notice, for a parent only', async () => {
     const n = await hospitalNotice(BIRTH_E);
     const birthDate = new Date(Date.parse(n.notification.birthAt) + 7 * 3_600_000).toISOString().slice(0, 10); // ICT date

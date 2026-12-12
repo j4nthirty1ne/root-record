@@ -21,7 +21,7 @@ import {
 } from '@rr/shared';
 import { apiError } from '../common/api-error';
 import { GatewayClient } from '../common/gateway-client';
-import { type AutoCheck, REQUEST_STATUS, approveCheck, autoChecks, autoChecksPass, checkParentEdit, reconfirmCheck, routeCheck, snapshotOf } from './birth-request-flow';
+import { type AutoCheck, REQUEST_STATUS, approveCheck, autoChecks, autoChecksPass, checkParentEdit, notifiesRequester, reconfirmCheck, routeCheck, snapshotOf } from './birth-request-flow';
 import { Prisma, type Registration } from './generated/prisma/client';
 import { computeLunarDate } from './lunar';
 import { MoiPrisma } from './moi-prisma.service';
@@ -520,7 +520,7 @@ export class BirthRequestService {
       confirmedSnapshot: json(snapshotOf(this.moi.regFields(reg))),
       approvedAt: at,
     });
-    if (reg.requestChannel === 'PORTAL') await this.moi.notifyCitizen([nid], 'BIRTH_REGISTERED', `/portal?request=${id}`);
+    if (notifiesRequester(reg.requestChannel)) await this.moi.notifyCitizen([nid], 'BIRTH_REGISTERED', `/portal?request=${id}`);
     return this.view(id, nid);
   }
 
@@ -568,7 +568,7 @@ export class BirthRequestService {
     const checks = await this.checksFor(reg);
     if (checks && !autoChecksPass(checks)) throw apiError(422, 'AUTO_CHECKS_FAILED', 'An automatic check failed: see the checks', { checks });
     const result = await this.moi.register(reg, null, { approvedAt: new Date() });
-    if (reg.requestChannel === 'PORTAL' && reg.requestedByNid) await this.moi.notifyCitizen([reg.requestedByNid], 'BIRTH_REGISTERED', `/portal?request=${id}`);
+    if (notifiesRequester(reg.requestChannel) && reg.requestedByNid) await this.moi.notifyCitizen([reg.requestedByNid], 'BIRTH_REGISTERED', `/portal?request=${id}`);
     return { ...result, autoChecks: checks };
   }
 

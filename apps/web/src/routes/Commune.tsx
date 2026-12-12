@@ -355,6 +355,7 @@ function RegistrationEditor({ id, pending, onPendingDone }: { id: string; pendin
           {r.status === 'AWAITING_RECONFIRMATION' && (
             <Notice tone="warning" title={t('commune.waitingReconfirm')}>
               <ClerkDiff changes={r.clerkChanges} />
+              {r.request?.channel === 'COMMUNE_OFFICE' && <p className="mt-2 text-sm">{t('commune.reconfirmEitherWay')}</p>}
               {r.request?.channel === 'COMMUNE_OFFICE' && (
                 <Button className="mt-2" icon={<Fingerprint className="size-4" />} loading={thumbReconfirm.isPending} onClick={() => thumbReconfirm.mutate()} data-testid="office-reconfirm">
                   {t('commune.thumbReconfirm')}

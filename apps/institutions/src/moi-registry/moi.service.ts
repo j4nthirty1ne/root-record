@@ -56,7 +56,7 @@ import { apiError } from '../common/api-error';
 import { instConfig } from '../common/config';
 import { GatewayClient } from '../common/gateway-client';
 import { assessCorrection } from './corrections';
-import { type ClerkEditable, REQUEST_STATUS, checkClerkEdit, clerkEditOutcome, snapshotOf } from './birth-request-flow';
+import { type ClerkEditable, REQUEST_STATUS, checkClerkEdit, clerkEditOutcome, notifiesRequester, snapshotOf } from './birth-request-flow';
 import {
   ClerkDraftDto,
   CorrectionDto,
@@ -1035,7 +1035,7 @@ export class MoiService {
       where: { id },
       data: { ...this.toDb(next), issues: json(issues), status: outcome.status, clerkChanges: json(outcome.changes) },
     });
-    if (outcome.status === REQUEST_STATUS.RECONFIRM && reg.status !== REQUEST_STATUS.RECONFIRM && reg.requestChannel === 'PORTAL' && reg.requestedByNid) {
+    if (outcome.status === REQUEST_STATUS.RECONFIRM && reg.status !== REQUEST_STATUS.RECONFIRM && notifiesRequester(reg.requestChannel) && reg.requestedByNid) {
       await this.notifyCitizen([reg.requestedByNid], 'BIRTH_REQUEST_RECONFIRM', `/portal?request=${id}`);
     }
     return this.present(saved);

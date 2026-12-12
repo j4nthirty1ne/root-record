@@ -5,6 +5,7 @@ import {
   checkClerkEdit,
   checkParentEdit,
   clerkEditOutcome,
+  notifiesRequester,
   reconfirmCheck,
   REQUEST_STATUS,
   routeCheck,
@@ -59,6 +60,14 @@ describe('Confirmed Flow 1: who may change what', () => {
 });
 
 describe('Confirmed Flow 1: submit, approve, re-confirm', () => {
+  it('the parent who made the request hears about it in the portal, from the portal or the commune office', () => {
+    expect(notifiesRequester('PORTAL')).toBe(true);
+    expect(notifiesRequester('COMMUNE_OFFICE')).toBe(true);
+    // Paper certificates and declarations (no channel) and sandbox imports keep their own path.
+    expect(notifiesRequester(null)).toBe(false);
+    expect(notifiesRequester('CAMDX_SANDBOX')).toBe(false);
+  });
+
   it('submitting is the informant’s confirmation: the commune can approve right away', () => {
     // Submit stores the CamDigiKey confirmation and sets SUBMITTED; nothing else is waiting for the parent.
     expect(approveCheck(REQUEST_STATUS.SUBMITTED)).toEqual({ ok: true });

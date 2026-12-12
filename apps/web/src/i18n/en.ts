@@ -377,6 +377,7 @@ export const en = {
     back: 'Back to the portal',
   },
   birth: {
+    reconfirmOfficeHint: 'You made this request at the commune office: you can re-confirm here, or there with a thumbprint.',
     checkDetails: 'Check the details (from the hospital and the ID register)',
     startHint: 'Type the reference on the slip the hospital gave you (BN-…). The hospital’s notice and your identity are pulled for you; you only give the child’s name.',
     slipRef: 'Reference on the slip',
@@ -449,6 +450,7 @@ export const en = {
     open: 'Open',
   },
   commune: {
+    reconfirmEitherWay: 'The parent was told in the citizen portal if they have an account: they re-confirm there with CamDigiKey, or here at the counter with a thumbprint.',
     officeNoSlip: 'No slip? Find the notice with the mother’s ID number, the birth date and the hospital',
     officeHaveSlip: 'The family has the slip',
     motherNidDefault: 'Empty = the informant’s ID number',
