@@ -17,6 +17,7 @@ how the prototype works. See the [README](../README.md) for the data model and A
    - [Who confirms in the portal](#who-confirms-in-the-portal)
    - [Family book after birth (future plan)](#family-book-after-birth-future-plan)
 3. [Reusing the record (school, ID office, passport)](#3-reusing-the-record-school-id-office-passport)
+   - [Enrolling at school from the school's QR form (Flow 2)](#enrolling-at-school-from-the-schools-qr-form-flow-2)
 4. [Corrections](#4-corrections)
 5. [CamDigiKey KYC](#5-camdigikey-kyc)
 
@@ -391,6 +392,68 @@ What each institution can receive:
 | School | Child's names, date of birth, gender, and the parents' names only |
 | ID office (15+) | The whole record, both parents in full |
 | Passport (18+) | Names, date of birth, gender, place of birth, nationality, the parents' names and nationality |
+
+### Enrolling at school from the school's QR form (Flow 2)
+
+Here the parent starts, not the school. The school publishes its enrolment form as a QR. The parent scans it with the
+citizen portal and ticks one or more children. The form fills itself from the birth record. The parent confirms once,
+and the application is sent to the school. That one tap in the portal is the consent: one consent per child, for this
+school, these fields and the purpose "school enrolment". The school then pulls each record from MoI itself, exactly as
+when it asks on its own (above), so the record never passes through the portal or the phone.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant S as School (MoEYS)
+  participant P as Parent
+  participant W as Citizen portal
+  participant G as CamDX gateway
+  participant M as Commune registry (MoI)
+
+  S->>S: Enrolment form EF-… (year, grades, the fields it asks for) as a QR
+  P->>W: Scan the QR → /portal?enrol=EF-… → Login with CamDigiKey
+  W->>G: getEnrollmentForm
+  G->>S: the school's own form → "verified school"
+  W->>G: getChildren (her children, with the parents' names)
+  G->>M: signed request
+  W->>G: listEnrollmentApplications (applications already made)
+  G->>S: signed request
+  W-->>P: children filled from the record (not stored); already applied or 15+ with own account → greyed out
+  P->>W: Tick children, grade, contact phone → Confirm (= consent)
+  W->>G: storeConsentRequest per child (requester MOEYS, SCHOOL_ENROLLMENT, the form's fields)
+  W->>G: submitEnrollmentApplication { formId, children + consent request ids, contact phone }
+  G->>S: application(s): SENT
+  W->>G: approve each consent (portal-signed token) → event consent.decided
+  G->>S: consent.decided
+  S->>G: getConsentToken (once) → getRecord with the token
+  G->>M: ACL ∩ consent: names, date of birth, sex, parents' names (no ID numbers)
+  M-->>S: the record → application RECEIVED
+  S->>G: notifyCitizen { subjects: [KIDC], kind, link } (never a parent's ID number)
+  G->>W: the portal finds the child's parents at MoI → notification to those with an account
+  S->>S: Accept (class) → student record, or Refuse (reason)
+  S->>G: notifyCitizen ACCEPTED / REFUSED
+  P->>W: My school applications (listEnrollmentApplications, fetched each time)
+```
+
+**Who builds what.** The team owns only the citizen portal. The other parts are what we assume the ministries
+provide (mocked in the prototype, to confirm with them):
+
+| Owner | What | New or existing |
+|---|---|---|
+| **Citizen portal** (ours) | The QR landing page, the children picker (greyed out when not allowed), the auto-filled preview, one-tap Confirm (= one consent per child), "My school applications" | New |
+| **MoEYS must** | Serve the enrolment form (`getEnrollmentForm`); take a parent's application (`submitEnrollmentApplication`); report status (`listEnrollmentApplications`); notify the family by child (`notifyCitizen`) | New |
+| | Pull each record from MoI with the consent token (`getConsentToken`, `getRecord`) | Existing |
+| **MoI must** | List a parent's children (`getChildren`), now with the parents' names (names only) | Small change |
+| | Send the record to the school (ACL ∩ consent); store the consent | Existing |
+| **CamDX** | Register the three MoEYS services for the portal; let MoEYS use `notifyCitizen` | New entries |
+
+**Rules.**
+- Only a parent named on the child's birth record can apply.
+- A child of 15 or older with their own portal account applies themself.
+- A child already applied or enrolled at that school can't be picked again; after a refusal they can.
+- Younger than usual for the grades is only a warning: the school decides.
+- A parent without a phone gives the school the child's KIDC, and the school asks itself (the flow above). That still
+  needs a parent to approve in the portal: see [known issue 4](known-issues.md).
 
 ### First national ID card
 

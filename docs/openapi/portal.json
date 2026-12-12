@@ -711,7 +711,144 @@
             "gateway-signature": []
           }
         ],
-        "summary": "[Root Record assumption] [gateway only, MOH or MOI] notifyCitizen: notify these people if they have a portal account (a kind and a link: never personal data)",
+        "summary": "[Root Record assumption] [gateway only, MOH, MOI or MOEYS] notifyCitizen: notify these people if they have a portal account (a kind and a link: never personal data)",
+        "tags": [
+          "Portal",
+          "portal"
+        ]
+      }
+    },
+    "/portal/me/school-forms/{formId}": {
+      "get": {
+        "operationId": "Portal_schoolEnrolment",
+        "parameters": [
+          {
+            "name": "formId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortalEnrolmentDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "[Root Record assumption] Flow 2: the school's enrolment form behind its QR (getEnrollmentForm from MoEYS), with my children from MoI and whether each may be picked",
+        "tags": [
+          "Portal",
+          "portal"
+        ]
+      }
+    },
+    "/portal/me/school-forms/{formId}/apply": {
+      "post": {
+        "operationId": "Portal_applyToSchool",
+        "parameters": [
+          {
+            "name": "formId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyToSchoolInDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortalSchoolApplicationsDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "[Root Record assumption] Flow 2: confirm = the consent (one per child, for this school, these fields). MoEYS gets the application and pulls each record from MoI",
+        "tags": [
+          "Portal",
+          "portal"
+        ]
+      }
+    },
+    "/portal/me/school-applications": {
+      "get": {
+        "operationId": "Portal_schoolApplications",
+        "parameters": [
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortalSchoolApplicationsDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "[Root Record assumption] Flow 2: my children's school applications with the school's answer (listEnrollmentApplications from MoEYS, never stored)",
         "tags": [
           "Portal",
           "portal"
@@ -1098,6 +1235,43 @@
       }
     },
     "schemas": {
+      "ApplyChildInDto": {
+        "type": "object",
+        "properties": {
+          "kidc": {
+            "type": "string",
+            "example": "1760895687",
+            "description": "KIDC (prototype, NSPI 2017–2026): 10 digits, reserved digit 1 or 9, 8 random digits, Mod 11 check digit"
+          },
+          "grade": {
+            "type": "number",
+            "example": 1
+          }
+        },
+        "required": [
+          "kidc",
+          "grade"
+        ]
+      },
+      "ApplyToSchoolInDto": {
+        "type": "object",
+        "properties": {
+          "children": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ApplyChildInDto"
+            }
+          },
+          "contactPhone": {
+            "type": "string",
+            "example": "012345678",
+            "description": "Goes straight to the school; the portal does not keep it"
+          }
+        },
+        "required": [
+          "children"
+        ]
+      },
       "BirthRecordRefDto": {
         "type": "object",
         "properties": {
@@ -2633,6 +2807,14 @@
         "type": "object",
         "properties": {
           "nids": {
+            "description": "ID numbers (MOH, MOI)",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "subjects": {
+            "description": "The children concerned (KIDC): their parents are notified, as on the birth record at MoI (MoEYS: it never learns the parents' ID numbers)",
             "type": "array",
             "items": {
               "type": "string"
@@ -2644,7 +2826,10 @@
               "BIRTH_NOTICE_REMINDER",
               "BIRTH_REQUEST_RECONFIRM",
               "BIRTH_REGISTERED",
-              "REGISTRATION_TO_CONFIRM"
+              "REGISTRATION_TO_CONFIRM",
+              "SCHOOL_APPLICATION_RECEIVED",
+              "SCHOOL_APPLICATION_ACCEPTED",
+              "SCHOOL_APPLICATION_REFUSED"
             ]
           },
           "link": {
@@ -2654,7 +2839,6 @@
           }
         },
         "required": [
-          "nids",
           "kind",
           "link"
         ]
@@ -2783,6 +2967,127 @@
           "country"
         ]
       },
+      "PortalEnrolmentChildDto": {
+        "type": "object",
+        "properties": {
+          "lastNameKh": {
+            "type": "string"
+          },
+          "firstNameKh": {
+            "type": "string"
+          },
+          "lastNameEn": {
+            "type": "string"
+          },
+          "firstNameEn": {
+            "type": "string"
+          },
+          "kidc": {
+            "type": "string",
+            "example": "1760895687"
+          },
+          "gender": {
+            "type": "string"
+          },
+          "dob": {
+            "type": "string"
+          },
+          "age": {
+            "type": "number"
+          },
+          "mother": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PortalParentNamesDto"
+              }
+            ]
+          },
+          "father": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PortalParentNamesDto"
+              }
+            ]
+          },
+          "existing": {
+            "type": "string",
+            "nullable": true,
+            "description": "An application or a place at this school already"
+          },
+          "eligibility": {
+            "$ref": "#/components/schemas/PortalEnrolmentEligibilityDto"
+          }
+        },
+        "required": [
+          "lastNameKh",
+          "firstNameKh",
+          "lastNameEn",
+          "firstNameEn",
+          "kidc",
+          "gender",
+          "dob",
+          "age",
+          "mother",
+          "father",
+          "existing",
+          "eligibility"
+        ]
+      },
+      "PortalEnrolmentDto": {
+        "type": "object",
+        "properties": {
+          "form": {
+            "$ref": "#/components/schemas/PortalSchoolFormDto"
+          },
+          "children": {
+            "description": "Your children, from MoI (pulled for this view, never stored)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PortalEnrolmentChildDto"
+            }
+          }
+        },
+        "required": [
+          "form",
+          "children"
+        ]
+      },
+      "PortalEnrolmentEligibilityDto": {
+        "type": "object",
+        "properties": {
+          "selectable": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "ALREADY_APPLIED",
+              "SUBJECT_MUST_APPROVE"
+            ]
+          },
+          "warning": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "YOUNGER_THAN_USUAL"
+            ]
+          },
+          "suggestedGrade": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "selectable",
+          "reason",
+          "warning",
+          "suggestedGrade"
+        ]
+      },
       "PortalNotificationDto": {
         "type": "object",
         "properties": {
@@ -2828,6 +3133,195 @@
         },
         "required": [
           "notifications"
+        ]
+      },
+      "PortalParentNamesDto": {
+        "type": "object",
+        "properties": {
+          "lastNameKh": {
+            "type": "string"
+          },
+          "firstNameKh": {
+            "type": "string"
+          },
+          "lastNameEn": {
+            "type": "string"
+          },
+          "firstNameEn": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "lastNameKh",
+          "firstNameKh",
+          "lastNameEn",
+          "firstNameEn"
+        ]
+      },
+      "PortalSchoolApplicationDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "formId": {
+            "type": "string"
+          },
+          "school": {
+            "$ref": "#/components/schemas/PortalSchoolDto"
+          },
+          "schoolYear": {
+            "type": "string"
+          },
+          "rootRecordId": {
+            "type": "string"
+          },
+          "grade": {
+            "type": "number"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "SENT",
+              "RECEIVED",
+              "ACCEPTED",
+              "REFUSED",
+              "FAILED",
+              "WITHDRAWN"
+            ]
+          },
+          "className": {
+            "type": "string",
+            "nullable": true
+          },
+          "refusedReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "decidedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "child": {
+            "nullable": true,
+            "description": "The child's names (from MoI)",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PortalParentNamesDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "formId",
+          "school",
+          "schoolYear",
+          "rootRecordId",
+          "grade",
+          "status",
+          "className",
+          "refusedReason",
+          "createdAt",
+          "decidedAt",
+          "child"
+        ]
+      },
+      "PortalSchoolApplicationsDto": {
+        "type": "object",
+        "properties": {
+          "applications": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PortalSchoolApplicationDto"
+            }
+          }
+        },
+        "required": [
+          "applications"
+        ]
+      },
+      "PortalSchoolDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "nameKh": {
+            "type": "string"
+          },
+          "level": {
+            "type": "string"
+          },
+          "communeCode": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "nameKh",
+          "level",
+          "communeCode"
+        ]
+      },
+      "PortalSchoolFormDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "EF-S-PP-001-2026"
+          },
+          "school": {
+            "$ref": "#/components/schemas/PortalSchoolDto"
+          },
+          "schoolYear": {
+            "type": "string",
+            "example": "2026-2027"
+          },
+          "grades": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "fields": {
+            "description": "Birth-record fields the school asks for",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "extraFields": {
+            "description": "What the parent types, e.g. contactPhone",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "OPEN",
+              "CLOSED"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "school",
+          "schoolYear",
+          "grades",
+          "fields",
+          "extraFields",
+          "status"
         ]
       },
       "PortalSessionDto": {

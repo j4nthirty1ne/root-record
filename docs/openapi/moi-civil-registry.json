@@ -2616,6 +2616,26 @@
           },
           "qrToken": {
             "type": "string"
+          },
+          "mother": {
+            "nullable": true,
+            "description": "Names only, as on the child’s record",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ParentNamesDto"
+              }
+            ]
+          },
+          "father": {
+            "nullable": true,
+            "description": "Names only, as on the child’s record",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ParentNamesDto"
+              }
+            ]
           }
         },
         "required": [
@@ -2629,7 +2649,9 @@
           "lunarDob",
           "relationship",
           "registeredAt",
-          "qrToken"
+          "qrToken",
+          "mother",
+          "father"
         ]
       },
       "ChildNameDto": {
@@ -4340,6 +4362,29 @@
           "nationality",
           "placeOfBirth",
           "residence"
+        ]
+      },
+      "ParentNamesDto": {
+        "type": "object",
+        "properties": {
+          "lastNameKh": {
+            "type": "string"
+          },
+          "firstNameKh": {
+            "type": "string"
+          },
+          "lastNameEn": {
+            "type": "string"
+          },
+          "firstNameEn": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "lastNameKh",
+          "firstNameKh",
+          "lastNameEn",
+          "firstNameEn"
         ]
       },
       "ParentPatchDto": {
