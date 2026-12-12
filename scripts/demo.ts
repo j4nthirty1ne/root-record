@@ -813,6 +813,40 @@ async function main(): Promise<void> {
   const replMotherJ = ((await http<Any>('GET', `${INST}/portal/me/notifications`, undefined, motherJ)).body.notifications ?? []).map((n: Any) => n.kind).filter((k: string) => k.endsWith('_REPLACEMENT_NEEDED'));
   check('he is told to replace both; his mother is not', replJ.includes('ID_CARD_REPLACEMENT_NEEDED') && replJ.includes('PASSPORT_REPLACEMENT_NEEDED') && replMotherJ.length === 0, { replJ, replMotherJ });
 
+  section(`K. Flow 5: a correction asked for in the portal; the commune clerk decides (${ridA}, born in section A)`);
+  step('The mother sees her baby’s record with the details she may ask to correct (she decides for him)');
+  const motherK = { authorization: `Bearer ${await login({ nid: NID.A_MOTHER })}` };
+  const viewK = (await http<Any>('GET', `${INST}/portal/me/corrections`, undefined, motherK)).body;
+  const babyK = (viewK.people ?? []).find((p: Any) => p.kidc === ridA);
+  info('what the portal offers', { types: viewK.types, baby: babyK && { name: nameEn(babyK.current), role: babyK.role, eligibility: babyK.eligibility } });
+  check('a parent may ask (role GUARDIAN); only the four clerical kinds', babyK?.role === 'GUARDIAN' && babyK?.eligibility?.selectable === true && (viewK.types ?? []).length === 4, babyK);
+  step('A new name is not a clerical fix: the portal check says a court must order it');
+  const courtK = await http<Any>('POST', `${INST}/portal/me/corrections/preview`, { kidc: ridA, type: 'NAME_LATIN_SPELLING', changes: { lastNameEn: 'SAO', firstNameEn: 'VICHEKA' }, reason: 'x' }, motherK);
+  check('422 COURT_ORDER_REQUIRED (nothing sent to the commune)', courtK.status === 422 && errOf(courtK) === 'COURT_ORDER_REQUIRED', courtK.body);
+  step('She checks a spelling fix (old → new), then sends it to the commune');
+  const fixK = { kidc: ridA, type: 'NAME_LATIN_SPELLING', changes: { firstNameEn: 'SOVAN' }, reason: 'Spelled SOVAN in the family book' };
+  const checkK = await http<Any>('POST', `${INST}/portal/me/corrections/preview`, fixK, motherK);
+  info('check', checkK.body);
+  check('clerical: firstNameEn SOVANN → SOVAN, version 2', checkK.status === 200 && checkK.body.after?.firstNameEn === 'SOVAN' && checkK.body.version === 2, checkK.body);
+  const sentK = await http<Any>('POST', `${INST}/portal/me/corrections`, fixK, motherK);
+  check('sent: PENDING at the commune, nothing applied yet', sentK.status === 201 && sentK.body.status === 'PENDING', sentK.body);
+  const directK = await http('POST', `${GW}/r1/CAMBODIA/GOV/MOI/CIVIL_REGISTRY/requestCorrection`, fixK, asMember('MOEYS'));
+  check('only the citizen portal may ask MoI for it (MOEYS → 403)', directK.status === 403, directK.body);
+  step('Commune clerk: sees who asked (ID verified by CamDigiKey), old → new and why; applies it');
+  const inboxK = ((await http<Any>('GET', `${INST}/moi/clerk/correction-requests`)).body.requests ?? []).find((r: Any) => r.id === sentK.body.id);
+  info('clerk sees', inboxK && { by: `${inboxK.requester.nameEn} (${inboxK.requester.role}) ${inboxK.requester.nid}`, change: [inboxK.before.firstNameEn, inboxK.after.firstNameEn], reason: inboxK.reason });
+  check('the request names the parent and her role', inboxK?.requester?.nid === NID.A_MOTHER && inboxK?.requester?.role === 'GUARDIAN', inboxK);
+  const appliedK = await http<Any>('POST', `${INST}/moi/clerk/correction-requests/${sentK.body.id}/approve`, { clerk: 'CLERK-120101-01' });
+  check('applied: an ordinary administrative correction, version 2', appliedK.status === 200 && appliedK.body.request?.status === 'APPLIED' && appliedK.body.result?.legalBasis === 'ADMINISTRATIVE' && appliedK.body.result?.version === 2, appliedK.body);
+  const kindsK = ((await http<Any>('GET', `${INST}/portal/me/notifications`, undefined, motherK)).body.notifications ?? []).map((n: Any) => n.kind);
+  const afterK = ((await http<Any>('GET', `${INST}/portal/me/corrections`, undefined, motherK)).body.requests ?? []).find((r: Any) => r.id === sentK.body.id);
+  check('the mother is told and sees it corrected', kindsK.includes('CORRECTION_APPLIED') && afterK?.status === 'APPLIED' && afterK?.appliedVersion === 2, { kindsK, afterK });
+  const laneK = await lane();
+  check(
+    'CamDX: portal → MoI (check, request, list), MoI → portal (notify)',
+    ['PORTAL→MOI/CIVIL_REGISTRY/previewCorrectionRequest', 'PORTAL→MOI/CIVIL_REGISTRY/requestCorrection', 'PORTAL→MOI/CIVIL_REGISTRY/listCorrectionRequests', 'MOI→PORTAL/CITIZEN_SERVICES/notifyCitizen'].every((x) => laneK.includes(x)),
+  );
+
   // ══ Audit ═══════════════════════════════════════════════════════════════
   for (const r of [S.C, S.D]) {
     section(`Audit log (family view) — ${r.key}: ${nameEn(r)} ${r.kidc}`);
