@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { Baby, BookUser, Building2, GraduationCap, IdCard, KeyRound, Network, Plane } from 'lucide-react';
+import { Baby, BookUser, Building2, GraduationCap, IdCard, KeyRound, Landmark, Network, Plane } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -13,31 +13,33 @@ import { MessageDrawer } from '../ui/MessageDrawer';
 import { Shell } from '../ui/Shell';
 import { cx } from '../ui/ui';
 
-type Node = 'MOH' | 'MOI' | 'CAMDIGIKEY' | 'MOEYS' | 'GDI' | 'PASSPORT' | 'COMMUNE_POLICE' | 'GATEWAY';
+type Node = 'MOH' | 'MOI' | 'CAMDIGIKEY' | 'PORTAL' | 'MOEYS' | 'GDI' | 'PASSPORT' | 'COMMUNE_POLICE' | 'GATEWAY';
 type Ring = Partial<Record<Node, [number, number]>>;
-/** The MVP: six members on a ring around CamDX. */
+/** The MVP: seven members on a ring around CamDX, clockwise from MoI at the top (CamDigiKey next to the portal it signs people in to). */
 const RING_MVP: Ring = {
   GATEWAY: [50, 50],
-  MOH: [17, 30],
   MOI: [50, 11],
-  CAMDIGIKEY: [83, 30],
-  MOEYS: [83, 70],
-  GDI: [50, 89],
-  PASSPORT: [17, 70],
+  CAMDIGIKEY: [80.5, 25.7],
+  PORTAL: [88, 58.7],
+  MOEYS: [66.9, 85.1],
+  GDI: [33.1, 85.1],
+  PASSPORT: [12, 58.7],
+  MOH: [19.5, 25.7],
 };
-/** With the family book on: seven members, clockwise from MoI at the top. */
+/** With the family book on: eight members, clockwise from MoI at the top. */
 const RING_FAMILY_BOOK: Ring = {
   GATEWAY: [50, 50],
   MOI: [50, 11],
-  CAMDIGIKEY: [79, 25],
-  MOEYS: [86, 59],
-  GDI: [66, 87],
-  COMMUNE_POLICE: [34, 87],
-  PASSPORT: [14, 59],
-  MOH: [21, 25],
+  CAMDIGIKEY: [77.6, 22.4],
+  PORTAL: [89, 50],
+  MOEYS: [77.6, 77.6],
+  GDI: [50, 89],
+  COMMUNE_POLICE: [22.4, 77.6],
+  PASSPORT: [11, 50],
+  MOH: [22.4, 22.4],
 };
-const ICON: Record<Node, typeof Baby> = { MOH: Baby, MOI: Building2, CAMDIGIKEY: KeyRound, MOEYS: GraduationCap, GDI: IdCard, PASSPORT: Plane, COMMUNE_POLICE: BookUser, GATEWAY: Network };
-const COLOR: Record<Node, string> = { MOH: '#14b8a6', MOI: '#818cf8', CAMDIGIKEY: '#60a5fa', MOEYS: '#4ade80', GDI: '#fbbf24', PASSPORT: '#f472b6', COMMUNE_POLICE: '#fb923c', GATEWAY: '#38bdf8' };
+const ICON: Record<Node, typeof Baby> = { MOH: Baby, MOI: Building2, CAMDIGIKEY: KeyRound, PORTAL: Landmark, MOEYS: GraduationCap, GDI: IdCard, PASSPORT: Plane, COMMUNE_POLICE: BookUser, GATEWAY: Network };
+const COLOR: Record<Node, string> = { MOH: '#14b8a6', MOI: '#818cf8', CAMDIGIKEY: '#60a5fa', PORTAL: '#fb7185', MOEYS: '#4ade80', GDI: '#fbbf24', PASSPORT: '#f472b6', COMMUNE_POLICE: '#fb923c', GATEWAY: '#38bdf8' };
 
 const ring = (): Ring => (FEATURES.familyBook ? RING_FAMILY_BOOK : RING_MVP);
 const asNode = (m: string): Node => (m in ring() ? (m as Node) : 'GATEWAY');

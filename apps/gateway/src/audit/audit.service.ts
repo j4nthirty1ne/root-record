@@ -155,7 +155,7 @@ export class AuditService {
       'X-Road-Service': r.kind === 'REQUEST' ? `${XROAD_INSTANCE}/${MEMBER_CLASS}/${r.service}` : r.service,
       'X-Road-Request-Id': r.requestId,
     };
-    if (r.consentId) h['X-Consent-Token'] = `jti=${r.consentId.slice(0, 8)}… (CamDigiKey)`;
+    if (r.consentId) h['X-Consent-Token'] = `jti=${r.consentId.slice(0, 8)}… (citizen portal)`;
     if (r.requestSignature) h['X-Gateway-Signature'] = r.requestSignature;
     return h;
   }

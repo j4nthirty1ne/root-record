@@ -334,9 +334,9 @@ export interface RecordCorrectedData {
 
 export type ConsentApproverRole = 'GUARDIAN' | 'SUBJECT';
 
-/** Claims inside a CamDigiKey consent token. */
+/** Claims inside a consent token. The citizen portal collects the decision and signs the token. */
 export interface ConsentClaims {
-  iss: 'CAMDIGIKEY';
+  iss: 'PORTAL';
   /** Subject root record id. */
   sub: string;
   /** Requesting member code. */
@@ -352,8 +352,32 @@ export interface ConsentClaims {
 }
 
 export const CONSENT_TTL_SECONDS = 15 * 60;
+
 /**
- * From this age a young person decides about their own data — but only once they can sign in to CamDigiKey, which
- * needs a national ID card. Until they have their own account, a parent on the birth record approves.
+ * CamDigiKey's identity assertion (eKYC result): "this person proved, with their ID card, that they are this
+ * holder". Signed with CamDigiKey's key for one relying party (the portal), short-lived and single use (jti).
+ * CamDigiKey takes no part in consent; the portal opens its own session from this assertion.
+ */
+export interface IdentityAssertionClaims {
+  iss: 'CAMDIGIKEY';
+  /** Relying party. */
+  aud: 'PORTAL';
+  /** CamDigiKey user id. */
+  sub: string;
+  nid: string;
+  rootRecordId: string | null;
+  nameKh: string;
+  nameLatin: string;
+  /** yyyy-MM-dd */
+  dateOfBirth: string;
+  jti: string;
+  iat: number;
+  exp: number;
+}
+
+export const IDENTITY_ASSERTION_TTL_SECONDS = 2 * 60;
+/**
+ * From this age a young person decides about their own data — but only once they can sign in to the citizen portal
+ * with CamDigiKey, which needs a national ID card. Until then, a parent on the birth record approves.
  */
 export const AGE_OF_SELF_CONSENT = 15;

@@ -584,7 +584,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description CamDigiKey consent JWT (personal-data services) */
+                /** @description Consent JWT signed by the citizen portal (personal-data services) */
                 "X-Consent-Token"?: string;
                 /** @description Bearer <member API key> */
                 Authorization: string;
@@ -613,7 +613,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description CamDigiKey consent JWT (personal-data services) */
+                /** @description Consent JWT signed by the citizen portal (personal-data services) */
                 "X-Consent-Token"?: string;
                 /** @description Bearer <member API key> */
                 Authorization: string;
@@ -642,7 +642,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description CamDigiKey consent JWT (personal-data services) */
+                /** @description Consent JWT signed by the citizen portal (personal-data services) */
                 "X-Consent-Token"?: string;
                 /** @description Bearer <member API key> */
                 Authorization: string;
@@ -671,7 +671,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description CamDigiKey consent JWT (personal-data services) */
+                /** @description Consent JWT signed by the citizen portal (personal-data services) */
                 "X-Consent-Token"?: string;
                 /** @description Bearer <member API key> */
                 Authorization: string;
@@ -700,7 +700,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description CamDigiKey consent JWT (personal-data services) */
+                /** @description Consent JWT signed by the citizen portal (personal-data services) */
                 "X-Consent-Token"?: string;
                 /** @description Bearer <member API key> */
                 Authorization: string;
@@ -729,7 +729,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description CamDigiKey consent JWT (personal-data services) */
+                /** @description Consent JWT signed by the citizen portal (personal-data services) */
                 "X-Consent-Token"?: string;
                 /** @description Bearer <member API key> */
                 Authorization: string;
@@ -758,7 +758,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description CamDigiKey consent JWT (personal-data services) */
+                /** @description Consent JWT signed by the citizen portal (personal-data services) */
                 "X-Consent-Token"?: string;
                 /** @description Bearer <member API key> */
                 Authorization: string;

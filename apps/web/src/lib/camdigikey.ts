@@ -7,8 +7,8 @@ export const cdkAuth = (token: string) => ({ authorization: `Bearer ${token}` })
 export const cdkHeader = (token: string) => ({ header: cdkAuth(token) });
 
 /**
- * CamDigiKey session per demo user, shared by the CamDigiKey phone and the citizen portal (so a parent phone and a
- * teen phone can sit side by side, and signing in to the portal reuses the phone's session).
+ * CamDigiKey session per demo user, for the CamDigiKey phone (so a parent phone and a teen phone can sit side by side).
+ * The citizen portal has its own session (lib/portal.ts), made from a one-time CamDigiKey identity assertion.
  */
 export function useCdkSession(userId: string | null) {
   return useQuery({

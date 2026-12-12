@@ -42,9 +42,12 @@ class SearchQuery {
   @ApiPropertyOptional({ description: 'KIDC or name fragment' }) @IsOptional() @IsString() q?: string;
 }
 
-/** The parent's identity is asserted by CamDigiKey (who authenticated them), never by the browser. */
-function onlyCamDigiKey(req: GatewayRequest, message = 'Only CamDigiKey may ask on behalf of a parent') {
-  if (!req.gateway?.client.includes('/CAMDIGIKEY/')) throw apiError(403, ErrorCode.ACCESS_DENIED, message);
+/**
+ * The parent's identity comes from the citizen portal, where they signed in with CamDigiKey (identity only), never
+ * from the browser. CamDigiKey itself does not act for people any more.
+ */
+function onlyPortal(req: GatewayRequest, message = 'Only the citizen portal may ask on behalf of a parent') {
+  if (!req.gateway?.client.includes('/PORTAL/')) throw apiError(403, ErrorCode.ACCESS_DENIED, message);
 }
 
 @ApiTags('moi-registry')
@@ -59,28 +62,28 @@ export class RegistrationsController {
     return this.moi.listRegistrations((q.status ?? '').split(',').filter(Boolean), q.commune);
   }
 
-  // Citizen portal requests (through CamDigiKey). Declared before the ':id' routes so 'requests' is not read as an id.
+  // Citizen portal requests. Declared before the ':id' routes so 'requests' is not read as an id.
   @Post('requests')
   @UseGuards(GatewayRequestGuard)
   @ApiSecurity('gateway-signature')
   @ApiOperation({
     summary:
-      '[gateway only, CamDigiKey] A parent asks for the birth certificate in the citizen portal. MoI pulls the hospital notices naming them from MoH (findBirthNotices) and creates the draft for the commune of the parents’ residence. No notice → 404 NO_BIRTH_NOTICE; asking again returns the same drafts',
+      '[gateway only, citizen portal] A parent asks for the birth certificate in the citizen portal. MoI pulls the hospital notices naming them from MoH (findBirthNotices) and creates the draft for the commune of the parents’ residence. No notice → 404 NO_BIRTH_NOTICE; asking again returns the same drafts',
   })
   @ApiCreatedResponse({ type: BirthRequestsDto })
   requestBirthRegistration(@Body() dto: BirthRequestBodyDto, @Req() req: GatewayRequest) {
-    onlyCamDigiKey(req);
+    onlyPortal(req);
     return this.moi.requestBirthRegistration(dto.requesterNid);
   }
 
   @Get('requests')
   @UseGuards(GatewayRequestGuard)
   @ApiSecurity('gateway-signature')
-  @ApiOperation({ summary: '[gateway only, CamDigiKey] The portal requests for children of this parent, with their status' })
+  @ApiOperation({ summary: '[gateway only, citizen portal] The portal requests for children of this parent, with their status' })
   @ApiQuery({ name: 'requesterNid', example: '100000004' })
   @ApiOkResponse({ type: BirthRequestsDto })
   listBirthRegistrationRequests(@Query('requesterNid') requesterNid: string, @Req() req: GatewayRequest) {
-    onlyCamDigiKey(req);
+    onlyPortal(req);
     if (!/^\d{9}$/.test(requesterNid ?? '')) throw apiError(400, ErrorCode.VALIDATION_FAILED, 'requesterNid must be a 9-digit ID number');
     return this.moi.listBirthRegistrationRequests(requesterNid);
   }
@@ -90,11 +93,11 @@ export class RegistrationsController {
   @ApiSecurity('gateway-signature')
   @ApiOperation({
     summary:
-      '[gateway only, CamDigiKey] The parent who asked fixes the child’s names while it is a draft. Same rules as the clerk: any ERROR → 422, nothing saved. Another person → 403 NOT_THE_REQUESTER; already sent → 409 NOT_A_DRAFT',
+      '[gateway only, citizen portal] The parent who asked fixes the child’s names while it is a draft. Same rules as the clerk: any ERROR → 422, nothing saved. Another person → 403 NOT_THE_REQUESTER; already sent → 409 NOT_A_DRAFT',
   })
   @ApiOkResponse({ type: BirthRequestDto })
   updateBirthRegistrationRequest(@Param('id') id: string, @Body() dto: BirthRequestNamesDto, @Req() req: GatewayRequest) {
-    onlyCamDigiKey(req);
+    onlyPortal(req);
     return this.moi.updateBirthRegistrationRequest(id, dto);
   }
 
@@ -153,7 +156,7 @@ export class RegistrationsController {
 
   @Post(':id/send-to-parents')
   @HttpCode(200)
-  @ApiOperation({ summary: '[clerk] Validate, set AWAITING_PARENT and ask for confirmation via CamDigiKey (event): a parent, or the person themself from 15 with an ID card. NEEDS_VERIFICATION → 409' })
+  @ApiOperation({ summary: '[clerk] Validate, set AWAITING_PARENT and ask for confirmation in the citizen portal (event): a parent, or the person themself from 15 with an ID card. NEEDS_VERIFICATION → 409' })
   @ApiOkResponse({ type: RegistrationDto })
   sendToParents(@Param('id') id: string) {
     return this.moi.sendToParents(id);
@@ -162,11 +165,11 @@ export class RegistrationsController {
   @Post(':id/parent-confirm')
   @UseGuards(GatewayRequestGuard)
   @ApiSecurity('gateway-signature')
-  @ApiOperation({ summary: '[gateway only, CamDigiKey] Parent confirms → CONFIRMED, KIDC + register entry assigned, signed QR issued' })
+  @ApiOperation({ summary: '[gateway only, citizen portal] Parent confirms → CONFIRMED, KIDC + register entry assigned, signed QR issued' })
   @ApiCreatedResponse({ type: ConfirmResultDto })
   confirm(@Param('id') id: string, @Body() dto: ParentConfirmDto, @Req() req: GatewayRequest) {
-    // The parent's identity is asserted by CamDigiKey (who authenticated them), never by the browser.
-    onlyCamDigiKey(req, 'Only CamDigiKey may confirm on behalf of a parent');
+    // The parent's identity comes from the portal session (signed in with CamDigiKey), never from the browser.
+    onlyPortal(req, 'Only the citizen portal may confirm on behalf of a parent');
     return this.moi.parentConfirm(id, dto.confirmedByNid);
   }
 }
@@ -209,7 +212,7 @@ export class RecordsController {
   @Get(':rootRecordId/guardians')
   @UseGuards(GatewayRequestGuard)
   @ApiSecurity('gateway-signature')
-  @ApiOperation({ summary: '[gateway only] Guardian ID numbers, name + date of birth (used by CamDigiKey approval rules)' })
+  @ApiOperation({ summary: '[gateway only] Guardian ID numbers, name + date of birth (used by the citizen portal approval rules)' })
   guardians(@Param('rootRecordId') id: string) {
     return this.moi.guardians(id);
   }
@@ -221,7 +224,7 @@ export class RecordsController {
     summary: '[gateway only, GDI] Enter a first national ID card in the register; the register assigns the 9-digit number',
     description:
       'Names, sex, date and place of birth come from this root record and the address from the registered residence; GDI sends only ' +
-      'height and visible marks. 15+ only (SUBJECT_TOO_YOUNG), one card per KIDC (ALREADY_EXISTS). Publishes national_id.issued to CamDigiKey.',
+      'height and visible marks. 15+ only (SUBJECT_TOO_YOUNG), one card per KIDC (ALREADY_EXISTS). Publishes national_id.issued (CamDigiKey eKYC learns the card).',
   })
   @ApiCreatedResponse({ type: NationalIdCardDto })
   registerNationalId(@Param('rootRecordId') id: string, @Body() dto: RegisterNationalIdDto, @Req() req: GatewayRequest) {
@@ -299,11 +302,11 @@ export class MoiPeopleController {
   @Get('citizens/:nid/id-card')
   @UseGuards(GatewayRequestGuard)
   @ApiSecurity('gateway-signature')
-  @ApiOperation({ summary: '[gateway only, CamDigiKey] The holder’s own national ID card (printed fields + machine-readable lines)' })
+  @ApiOperation({ summary: '[gateway only, CamDigiKey or citizen portal] The holder’s own national ID card (printed fields + machine-readable lines)' })
   @ApiOkResponse({ type: NationalIdCardDto })
   idCard(@Param('nid') nid: string, @Req() req: GatewayRequest) {
-    if (!req.gateway?.client.includes('/CAMDIGIKEY/')) {
-      throw apiError(403, ErrorCode.ACCESS_DENIED, 'Only CamDigiKey may show a card to its holder');
+    if (!req.gateway?.client.includes('/CAMDIGIKEY/') && !req.gateway?.client.includes('/PORTAL/')) {
+      throw apiError(403, ErrorCode.ACCESS_DENIED, 'Only CamDigiKey or the citizen portal may show a card to its holder');
     }
     return this.moi.idCard(nid);
   }
@@ -311,7 +314,7 @@ export class MoiPeopleController {
   @Get('parents/:nid/children')
   @UseGuards(GatewayRequestGuard)
   @ApiSecurity('gateway-signature')
-  @ApiOperation({ summary: '[gateway only] Children of a parent (CamDigiKey family view)' })
+  @ApiOperation({ summary: '[gateway only] Children of a parent (citizen portal family view)' })
   @ApiOkResponse({ type: ChildrenDto })
   children(@Param('nid') nid: string) {
     return this.moi.children(nid);

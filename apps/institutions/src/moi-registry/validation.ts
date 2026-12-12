@@ -93,7 +93,7 @@ export interface ValidationContext {
 export const DECLARATION_ON_TIME_DAYS = 30;
 export const MIN_WITNESS_AGE = 18;
 export const WITNESSES_REQUIRED = 2;
-/** From this age the person confirms their own registration in CamDigiKey (when they hold an ID card). */
+/** From this age the person confirms their own registration in the citizen portal (when they hold an ID card). */
 export const SELF_CONFIRM_AGE = 15;
 /** Paper documents: a birth certificate, or (records before 2025) a birth confirmation certificate. */
 export type LegacyType = 'BIRTH_CERTIFICATE' | 'BIRTH_CONFIRMATION';
@@ -172,8 +172,8 @@ function checkSubject(d: DraftFields, subject: { nid: string; ref: CitizenRef | 
 }
 
 /**
- * Who confirms a registration in CamDigiKey (pure). Under 15: a parent on the record. From 15 the person themself,
- * when they hold an ID card (a CamDigiKey account needs one); without a card a parent still confirms for them.
+ * Who confirms a registration in the citizen portal (pure). Under 15: a parent on the record. From 15 the person
+ * themself, when they hold an ID card (signing in with CamDigiKey needs one); without a card a parent still confirms.
  */
 export function confirmersFor(r: {
   dob: string;
@@ -456,7 +456,7 @@ export function validateDraft(d: DraftFields, ctx: ValidationContext): Validatio
   const selfConfirms = !!ctx.subject?.ref && isIsoDate(d.dob) && ageInYears(d.dob, ctx.today) >= SELF_CONFIRM_AGE;
   if (ctx.subject) issues.push(...checkSubject(d, ctx.subject));
   if (!d.mother?.idNumber && !d.father?.idNumber && !selfConfirms) {
-    issues.push(E('PARENT_ID_MISSING', 'mother.idNumber', T.PARENT_DETAILS, 'At least one parent needs a national ID number to confirm the registration in CamDigiKey (or, from 15, the person’s own ID card)'));
+    issues.push(E('PARENT_ID_MISSING', 'mother.idNumber', T.PARENT_DETAILS, 'At least one parent needs a national ID number to confirm the registration in the citizen portal (or, from 15, the person’s own ID card)'));
   }
 
   // Birth declared at the commune: the evidence its lateness requires.

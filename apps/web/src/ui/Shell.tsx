@@ -14,7 +14,7 @@ export const THEMES: Record<Institution, { accent: string; soft: string; icon: t
   hospital: { accent: '#0d9488', soft: '#ccfbf1', icon: Baby, member: 'MOH' },
   commune: { accent: '#4f46e5', soft: '#e0e7ff', icon: Building2, member: 'MOI' },
   citizen: { accent: '#1e3a8a', soft: '#dbeafe', icon: KeyRound, member: 'CAMDIGIKEY' },
-  portal: { accent: '#be123c', soft: '#ffe4e6', icon: Landmark },
+  portal: { accent: '#be123c', soft: '#ffe4e6', icon: Landmark, member: 'PORTAL' },
   school: { accent: '#15803d', soft: '#dcfce7', icon: GraduationCap, member: 'MOEYS' },
   idOffice: { accent: '#b45309', soft: '#fef3c7', icon: IdCard, member: 'GDI' },
   police: { accent: '#9a3412', soft: '#ffedd5', icon: BookUser, member: 'COMMUNE_POLICE' },

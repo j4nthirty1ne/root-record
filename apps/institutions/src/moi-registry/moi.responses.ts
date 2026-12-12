@@ -88,10 +88,10 @@ export class VerificationViewDto {
 
 /** The parent asked for the birth certificate in the citizen portal; MoI pulled the hospital notice only then. */
 export class PortalRequestViewDto {
-  @ApiProperty({ enum: ['MOTHER', 'FATHER'], description: 'Which parent asked (CamDigiKey vouched for the ID number)' }) requestedBy!: 'MOTHER' | 'FATHER';
+  @ApiProperty({ enum: ['MOTHER', 'FATHER'], description: 'Which parent asked (in the portal, signed in with CamDigiKey; or in the CamDX sandbox)' }) requestedBy!: 'MOTHER' | 'FATHER';
   @ApiProperty() requestedByNid!: string;
   @ApiProperty() requestedAt!: string;
-  @ApiProperty({ enum: ['PORTAL'] }) channel!: string;
+  @ApiProperty({ enum: ['PORTAL', 'CAMDX_SANDBOX'], description: 'Our citizen portal, or a request imported from the CamDX Hackathon sandbox' }) channel!: string;
   @ApiProperty({ type: String, nullable: true, description: 'The parent last changed the child’s names in the portal' }) parentEditedAt!: string | null;
 }
 
@@ -108,7 +108,7 @@ export class RegistrationDto {
   @ApiProperty({ type: VerificationViewDto, nullable: true, description: 'Only for a digitised paper certificate' }) verification!: VerificationViewDto | null;
   @ApiProperty({ type: DeclarationViewDto, nullable: true, description: 'Only for a birth declared at the commune' }) declaration!: DeclarationViewDto | null;
   @ApiProperty({ type: String, nullable: true, description: 'The person’s own ID card number (clerk-started drafts)' }) subjectIdNumber!: string | null;
-  @ApiProperty({ enum: ['PARENT', 'SUBJECT'], description: 'Who confirms in CamDigiKey: a parent, or the person themself (15+, with an ID card)' })
+  @ApiProperty({ enum: ['PARENT', 'SUBJECT'], description: 'Who confirms in the citizen portal: a parent, or the person themself (15+, with an ID card)' })
   confirmerRole!: string;
   @ApiProperty({ type: ReceivingCommuneDto, description: 'Commune/sangkat of the parents’ residence: receives the notice and issues the record' }) commune!: ReceivingCommuneDto;
   @ApiProperty({ type: DraftFieldsDto }) fields!: DraftFieldsDto;

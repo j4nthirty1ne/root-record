@@ -5,7 +5,8 @@
  * birth → validation → parent confirm → certificate + QR verify → school enrolment with parent consent (bound to its
  * purpose, and withdrawn afterwards) →
  * ID application at 15 (no ID card yet, so a parent consents) → first ID card issued (register assigns the number) →
- * the teen opens CamDigiKey with the card and decides from then on → correction propagates → CamDigiKey KYC (mirrored API) →
+ * the teen opens CamDigiKey with the card, signs in to the portal and decides from then on → correction propagates →
+ * CamDigiKey KYC (mirrored API) →
  * audit log + minimisation report (down to parent fields).
  * The family book (future plan) is checked only when the servers run with FEATURE_FAMILY_BOOK=true (`pnpm test:future`).
  * Every expectation is checked; the script exits 1 if any check fails.
@@ -69,10 +70,18 @@ const short = (s: string, n = 28) => (s.length > n ? `${s.slice(0, n)}…` : s);
 // ── API helpers ───────────────────────────────────────────────────────────
 type Any = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
+/**
+ * Login with CamDigiKey into the citizen portal: CamDigiKey checks the ID card holder (eKYC) and signs a short
+ * identity assertion; the portal exchanges it once for its own session. Returns the portal session token.
+ */
 async function login(identity: { nid: string }): Promise<string> {
   const r = await http<Any>('POST', `${INST}/camdigikey/login`, identity);
   if (r.status !== 200) throw new Error(`login failed ${JSON.stringify(r.body)}`);
-  return r.body.sessionToken as string;
+  const a = await http<Any>('POST', `${INST}/camdigikey/me/identity-assertion`, undefined, { authorization: `Bearer ${r.body.sessionToken}` });
+  if (a.status !== 200) throw new Error(`identity assertion failed ${JSON.stringify(a.body)}`);
+  const p = await http<Any>('POST', `${INST}/portal/sessions`, { assertion: a.body.identityAssertion });
+  if (p.status !== 201) throw new Error(`portal session failed ${JSON.stringify(p.body)}`);
+  return p.body.token as string;
 }
 
 /** Acting as an institution backend: its CamDX identity + member key. */
@@ -83,44 +92,44 @@ const asMember = (m: string) => ({
 
 /** Institutions ask for consent THROUGH the gateway (the requester is the calling member). */
 async function requestConsent(requesterMember: string, purpose: string, fields: string[], subject: string): Promise<string> {
-  const r = await http<Any>('POST', `${GW}/r1/CAMBODIA/GOV/CAMDIGIKEY/CONSENT/createConsentRequest`, { purpose, fields, subjectRootRecordId: subject }, asMember(requesterMember));
+  const r = await http<Any>('POST', `${GW}/r1/CAMBODIA/GOV/PORTAL/CITIZEN_SERVICES/createConsentRequest`, { purpose, fields, subjectRootRecordId: subject }, asMember(requesterMember));
   if (r.status !== 201) throw new Error(`consent request failed ${JSON.stringify(r.body)}`);
   return r.body.id as string;
 }
 
 /** After approval the requester collects its token (once); the phone of the citizen never holds it. */
 async function collect(requesterMember: string, requestId: string): Promise<string> {
-  const r = await http<Any>('GET', `${GW}/r1/CAMBODIA/GOV/CAMDIGIKEY/CONSENT/getConsentToken/${requestId}`, undefined, asMember(requesterMember));
+  const r = await http<Any>('GET', `${GW}/r1/CAMBODIA/GOV/PORTAL/CITIZEN_SERVICES/getConsentToken/${requestId}`, undefined, asMember(requesterMember));
   if (r.status !== 200) throw new Error(`token collection failed ${JSON.stringify(r.body)}`);
   return r.body.consentToken as string;
 }
 
-/** Clerk sends to parents → CamDigiKey inbox (event) → parent confirms in the app. */
+/** Clerk sends to parents → portal inbox (event) → parent confirms in the citizen portal. */
 async function sendAndConfirm(registrationId: string, parentNid: string): Promise<HttpResult<Any>> {
   const sent = await http<Any>('POST', `${INST}/moi/registrations/${registrationId}/send-to-parents`);
   if (sent.status !== 200) return sent;
   const session = await login({ nid: parentNid });
   await waitFor(async () => {
-    const inbox = await http<Any>('GET', `${INST}/camdigikey/me/inbox`, undefined, { authorization: `Bearer ${session}` });
+    const inbox = await http<Any>('GET', `${INST}/portal/me/inbox`, undefined, { authorization: `Bearer ${session}` });
     return (inbox.body.registrations as Any[]).some((r) => r.registrationId === registrationId);
   });
-  return http<Any>('POST', `${INST}/camdigikey/me/registrations/${registrationId}/confirm`, undefined, { authorization: `Bearer ${session}` });
+  return http<Any>('POST', `${INST}/portal/me/registrations/${registrationId}/confirm`, undefined, { authorization: `Bearer ${session}` });
 }
 
 /**
- * Citizen portal: the parent asks for the birth certificate (CamDigiKey vouches for the ID number) → MoI pulls the
+ * Citizen portal: the parent (signed in with CamDigiKey) asks for the birth certificate → MoI pulls the
  * notice from MoH over CamDX and creates the commune's draft. Returns the draft made from `notificationId`.
  */
 async function requestInPortal(parentNid: string, notificationId: string) {
   const session = await login({ nid: parentNid });
-  const res = await http<Any>('POST', `${INST}/camdigikey/me/birth-requests`, undefined, { authorization: `Bearer ${session}` });
+  const res = await http<Any>('POST', `${INST}/portal/me/birth-requests`, undefined, { authorization: `Bearer ${session}` });
   const req = res.status === 200 ? ((res.body.requests as Any[]).find((r) => r.notificationRef === notificationId) ?? null) : null;
   const draft = req ? (await http<Any>('GET', `${INST}/moi/registrations/${req.registrationId}`)).body : null;
   return { res, req, draft, session };
 }
 
 function approve(requestId: string, session: string) {
-  return http<Any>('POST', `${INST}/camdigikey/consent-requests/${requestId}/approve`, {}, { authorization: `Bearer ${session}` });
+  return http<Any>('POST', `${INST}/portal/consent-requests/${requestId}/approve`, {}, { authorization: `Bearer ${session}` });
 }
 
 /** An institution reads the birth record through CamDX with a consent token. */
@@ -168,19 +177,21 @@ async function main(): Promise<void> {
   const push = await http('POST', `${GW}/r1/CAMBODIA/GOV/MOI/CIVIL_REGISTRY/createDraft`, {}, asMember('MOH'));
   check('MOH cannot push a draft to MOI through CamDX any more (no such service)', push.status === 404 && errOf(push) === 'SERVICE_NOT_FOUND', push.body);
 
-  step('Requests that must fail: a stranger asks; a browser and MOH try to bypass CamDigiKey');
+  step('Requests that must fail: a stranger asks; a browser, MOH and CamDigiKey try to bypass the portal');
   const strangerAsks = await requestInPortal(NID.STRANGER, noticeA);
   check('stranger: 404 NO_BIRTH_NOTICE (no notice names them)', strangerAsks.res.status === 404 && errOf(strangerAsks.res) === 'NO_BIRTH_NOTICE', strangerAsks.res.body);
   const direct = await http('POST', `${INST}/moi/registrations/requests`, { requesterNid: NID.A_MOTHER });
   check('direct MOI request refused (GATEWAY_SIGNATURE_REQUIRED)', direct.status === 403 && errOf(direct) === 'GATEWAY_SIGNATURE_REQUIRED', direct.body);
   const mohAsks = await http('POST', `${GW}/r1/CAMBODIA/GOV/MOI/CIVIL_REGISTRY/requestBirthRegistration`, { requesterNid: NID.A_MOTHER }, asMember('MOH'));
-  check('only CamDigiKey may ask on behalf of a parent (MOH → 403)', mohAsks.status === 403, mohAsks.body);
-  const injected = await http('POST', `${INST}/camdigikey/me/birth-requests`, { requesterNid: NID.A_MOTHER }, { authorization: `Bearer ${strangerAsks.session}` });
+  check('only the citizen portal may ask on behalf of a parent (MOH → 403)', mohAsks.status === 403, mohAsks.body);
+  const cdkAsks = await http('POST', `${GW}/r1/CAMBODIA/GOV/MOI/CIVIL_REGISTRY/requestBirthRegistration`, { requesterNid: NID.A_MOTHER }, asMember('CAMDIGIKEY'));
+  check('CamDigiKey is identity only: it cannot ask either (403 ACCESS_DENIED)', cdkAsks.status === 403 && errOf(cdkAsks) === 'ACCESS_DENIED', cdkAsks.body);
+  const injected = await http('POST', `${INST}/portal/me/birth-requests`, { requesterNid: NID.A_MOTHER }, { authorization: `Bearer ${strangerAsks.session}` });
   check('the browser cannot name the requester: its requesterNid is ignored, the stranger asks as themself (404)', injected.status === 404 && errOf(injected) === 'NO_BIRTH_NOTICE', injected.body);
 
-  step('Mother asks in the citizen portal → CamDigiKey → CamDX → MOI pulls the notice from MoH (findBirthNotices)');
+  step('Mother signs in with CamDigiKey and asks in the citizen portal → CamDX → MOI pulls the notice from MoH (findBirthNotices)');
   const askA = await requestInPortal(NID.A_MOTHER, noticeA);
-  expectStatus(askA.res, 200, 'POST /camdigikey/me/birth-requests');
+  expectStatus(askA.res, 200, 'POST /portal/me/birth-requests');
   const draftA = askA.draft as Any;
   check('the request returns the draft made from this notice', !!draftA, askA.res.body);
   check('draft records who asked and how (MOTHER, PORTAL)', draftA?.request?.requestedBy === 'MOTHER' && draftA.request.channel === 'PORTAL' && draftA.request.requestedByNid === NID.A_MOTHER, draftA?.request);
@@ -210,25 +221,25 @@ async function main(): Promise<void> {
   check('MOH keeps the place of delivery (ទីកន្លែងសម្រាល = the hospital village)', nA.body.notification.placeOfDeliveryCode === hospitalA.placeCode, nA.body.notification);
   check('birth weight and hospital name NOT on the birth record', !('birthWeightGrams' in draftA.fields) && !JSON.stringify(draftA).includes(nA.body.notification.hospitalName));
 
-  step('Registrar sends the draft to the parents (MOI → CamDigiKey event)');
+  step('Registrar sends the draft to the parents (MOI → citizen portal event)');
   const sentA = await http<Any>('POST', `${INST}/moi/registrations/${draftA.registrationId}/send-to-parents`);
   check('status AWAITING_PARENT', sentA.status === 200 && sentA.body.status === 'AWAITING_PARENT', sentA.body);
   const motherA = await login({ nid: NID.A_MOTHER });
   const inboxA = await waitFor(async () => {
-    const r = await http<Any>('GET', `${INST}/camdigikey/me/inbox`, undefined, { authorization: `Bearer ${motherA}` });
+    const r = await http<Any>('GET', `${INST}/portal/me/inbox`, undefined, { authorization: `Bearer ${motherA}` });
     return (r.body.registrations as Any[]).find((x) => x.registrationId === draftA.registrationId) ?? null;
   });
-  check('confirmation request arrived in the CamDigiKey inbox of the mother', !!inboxA, inboxA);
+  check('confirmation request arrived in the portal inbox of the mother', !!inboxA, inboxA);
 
-  step('Someone who is not a parent tries to confirm; a browser tries to bypass CamDigiKey');
+  step('Someone who is not a parent tries to confirm; a browser tries to bypass the portal');
   const strangerS = await login({ nid: NID.STRANGER });
-  const badConfirm = await http('POST', `${INST}/camdigikey/me/registrations/${draftA.registrationId}/confirm`, undefined, { authorization: `Bearer ${strangerS}` });
+  const badConfirm = await http('POST', `${INST}/portal/me/registrations/${draftA.registrationId}/confirm`, undefined, { authorization: `Bearer ${strangerS}` });
   check('stranger rejected with NOT_A_PARENT', badConfirm.status === 403 && errOf(badConfirm) === 'NOT_A_PARENT', badConfirm.body);
   const bypass = await http('POST', `${INST}/moi/registrations/${draftA.registrationId}/parent-confirm`, { confirmedByNid: NID.A_MOTHER });
   check('direct MOI parent-confirm refused (GATEWAY_SIGNATURE_REQUIRED)', bypass.status === 403 && errOf(bypass) === 'GATEWAY_SIGNATURE_REQUIRED', bypass.body);
 
-  step('Mother confirms in CamDigiKey → CONFIRMED, KIDC + register entry + signed QR');
-  const cA = await http<Any>('POST', `${INST}/camdigikey/me/registrations/${draftA.registrationId}/confirm`, undefined, { authorization: `Bearer ${motherA}` });
+  step('Mother confirms in the citizen portal → CONFIRMED, KIDC + register entry + signed QR');
+  const cA = await http<Any>('POST', `${INST}/portal/me/registrations/${draftA.registrationId}/confirm`, undefined, { authorization: `Bearer ${motherA}` });
   expectStatus(cA, 200, 'confirm');
   const ridA = cA.body.kidc as string;
   info('KIDC', ridA);
@@ -346,7 +357,7 @@ async function main(): Promise<void> {
 
   step('The mother fixes the Latin family name in the portal (same rules as the clerk) → saved clean; she confirms');
   const fixB = (body: Any, session = askB.session) =>
-    http<Any>('PATCH', `${INST}/camdigikey/me/birth-requests/${draftB.registrationId}`, body, { authorization: `Bearer ${session}` });
+    http<Any>('PATCH', `${INST}/portal/me/birth-requests/${draftB.registrationId}`, body, { authorization: `Bearer ${session}` });
   const strangerFix = await fixB({ lastNameEn: 'CHAN' }, await login({ nid: NID.STRANGER }));
   check('a stranger cannot change the names (404)', strangerFix.status === 404, strangerFix.body);
   const pB2 = await fixB({ lastNameEn: 'chan' });
@@ -379,7 +390,7 @@ async function main(): Promise<void> {
   info('result', `HTTP ${p2.body.status} ${JSON.stringify(p2.body.body)}`);
   check('gateway refused: 403 CONSENT_REQUIRED', p2.body.status === 403 && p2.body.body.error === 'CONSENT_REQUIRED');
 
-  step('MOEYS asks CamDigiKey for consent (over-asks: whole parents incl. ID numbers + placeOfBirth)');
+  step('MOEYS asks the citizen portal for consent (over-asks: whole parents incl. ID numbers + placeOfBirth)');
   const crC = await requestConsent('MOEYS', 'SCHOOL_ENROLLMENT', [...SCHOOL_FIELDS.filter((f) => !f.includes('.')), 'mother', 'father', 'placeOfBirth'], S.C.kidc);
   info('consent request', crC);
 
@@ -393,7 +404,7 @@ async function main(): Promise<void> {
   check('the phone does not receive the token', !('consentToken' in aC.body));
   const tokenC = await collect('MOEYS', crC);
   const claimsC = decodeJwtUnsafe<ConsentClaims>(tokenC)!;
-  const again = await http<Any>('GET', `${GW}/r1/CAMBODIA/GOV/CAMDIGIKEY/CONSENT/getConsentToken/${crC}`, undefined, asMember('MOEYS'));
+  const again = await http<Any>('GET', `${GW}/r1/CAMBODIA/GOV/PORTAL/CITIZEN_SERVICES/getConsentToken/${crC}`, undefined, asMember('MOEYS'));
   check('token can be collected only once (410)', again.status === 410, again.body);
   info('consent token claims', { aud: claimsC.aud, sub: claimsC.sub, purpose: claimsC.purpose, fields: claimsC.fields, approver: claimsC.approver, ttlMin: (claimsC.exp - claimsC.iat) / 60 });
 
@@ -422,12 +433,12 @@ async function main(): Promise<void> {
   info('result', wrongPurpose.body);
   check('403 CONSENT_INVALID (WRONG_PURPOSE): the ACL accepts only SCHOOL_ENROLLMENT', wrongPurpose.status === 403 && String(wrongPurpose.body.message).includes('WRONG_PURPOSE'), wrongPurpose.body);
 
-  step('The mother withdraws her consent in CamDigiKey (the token has not expired)');
+  step('The mother withdraws her consent in the citizen portal (the token has not expired)');
   const beforeRevoke = await readRecord('MOEYS', S.C.kidc, tokenC);
   check('before: the school can still read with its token', beforeRevoke.status === 200, beforeRevoke.body);
-  const stranger = await http<Any>('POST', `${INST}/camdigikey/consent-requests/${crC}/revoke`, {}, { authorization: `Bearer ${await login({ nid: NID.STRANGER })}` });
+  const stranger = await http<Any>('POST', `${INST}/portal/consent-requests/${crC}/revoke`, {}, { authorization: `Bearer ${await login({ nid: NID.STRANGER })}` });
   check('a stranger cannot withdraw it (403 NOT_A_GUARDIAN)', stranger.status === 403 && errOf(stranger) === 'NOT_A_GUARDIAN', stranger.body);
-  const revoked = await http<Any>('POST', `${INST}/camdigikey/consent-requests/${crC}/revoke`, {}, { authorization: `Bearer ${await login({ nid: NID.C_MOTHER })}` });
+  const revoked = await http<Any>('POST', `${INST}/portal/consent-requests/${crC}/revoke`, {}, { authorization: `Bearer ${await login({ nid: NID.C_MOTHER })}` });
   check('withdrawn → REVOKED', revoked.status === 200 && revoked.body.status === 'REVOKED', revoked.body);
   const afterRevoke = await readRecord('MOEYS', S.C.kidc, tokenC);
   info('result', afterRevoke.body);
@@ -436,13 +447,13 @@ async function main(): Promise<void> {
 
   // ══ Scenario D ══════════════════════════════════════════════════════════
   section(`D. First national ID at 15 (${nameEn(S.D)}, ${S.D.kidc}, born ${S.D.dob})`);
-  step('No ID card yet → no CamDigiKey account (an account is opened with a national ID card)');
+  step('No ID card yet → no CamDigiKey account, so no portal sign-in (an account is opened with a national ID card)');
   const noAccount = await http<Any>('POST', `${INST}/camdigikey/login`, { rootRecordId: S.D.kidc });
   check('login with the birth record number is refused (400)', noAccount.status === 400, noAccount.body);
   const crD = await requestConsent('GDI', 'NATIONAL_ID_APPLICATION', GDI_FIELDS, S.D.kidc);
-  const ruleD = (await http<Any>('GET', `${INST}/camdigikey/consent-requests/${crD}`)).body.approverRule;
+  const ruleD = (await http<Any>('GET', `${INST}/portal/consent-requests/${crD}`)).body.approverRule;
   info('approver rule', ruleD);
-  check('rule GUARDIAN: a parent decides until the teen has their own account', ruleD === 'GUARDIAN');
+  check('rule GUARDIAN: a parent decides until the teen signs in to the portal', ruleD === 'GUARDIAN');
 
   step('A stranger cannot approve; the father (PICH SAMBATH) approves for his 15-year-old');
   const aStranger = await approve(crD, await login({ nid: NID.STRANGER }));
@@ -492,11 +503,16 @@ async function main(): Promise<void> {
   const twiceD = await http<Any>('POST', `${INST}/camdigikey/register`, cardDetails);
   check('the same card cannot open a second account (409)', twiceD.status === 409, twiceD.body);
 
-  step('Now only the teen decides: passport office (18+) asks; the father is refused, the teen approves, the gateway refuses');
+  step('Registered at CamDigiKey but not yet in the portal: a parent still decides');
+  const crWait = await requestConsent('PASSPORT', 'PASSPORT_APPLICATION', ['lastNameKh'], S.D.kidc);
+  const ruleWait = (await http<Any>('GET', `${INST}/portal/consent-requests/${crWait}`)).body.approverRule;
+  check('rule still GUARDIAN: the teen has not signed in to the portal yet', ruleWait === 'GUARDIAN', ruleWait);
+
+  step('Now only the teen decides (after signing in to the portal): passport office (18+) asks; the father is refused, the teen approves, the gateway refuses');
   const crP = await requestConsent('PASSPORT', 'PASSPORT_APPLICATION', ['lastNameKh', 'firstNameKh', 'lastNameEn', 'firstNameEn', 'dob', 'gender'], S.D.kidc);
   const pDad = await approve(crP, await login({ nid: NID.D_FATHER }));
   check('father → 403 SUBJECT_MUST_APPROVE', pDad.status === 403 && errOf(pDad) === 'SUBJECT_MUST_APPROVE', pDad.body);
-  const pTeen = await approve(crP, sessD);
+  const pTeen = await approve(crP, await login({ nid: cardD?.nid ?? '' }));
   check('teen approves as SUBJECT', pTeen.status === 200 && pTeen.body.approverRole === 'SUBJECT', pTeen.body);
   const pD = await http<Any>('POST', `${INST}/passport/applications`, { rootRecordId: S.D.kidc, consentToken: await collect('PASSPORT', crP) });
   info('result', pD.body);
@@ -656,8 +672,8 @@ async function main(): Promise<void> {
     }
     check(`${r.key}: every access is audited (${rows.length} rows)`, rows.length > 0);
   }
-  const consentsD = (await http<Any[]>('GET', `${INST}/camdigikey/consents?subject=${S.D.kidc}`)).body;
-  info(`CamDigiKey consents for D`, consentsD.map((c) => `${c.requesterMember}/${c.purpose}: ${c.status} by ${c.approverRole ?? '-'}`));
+  const consentsD = (await http<Any[]>('GET', `${INST}/portal/consents?subject=${S.D.kidc}`)).body;
+  info(`Portal consents for D`, consentsD.map((c) => `${c.requesterMember}/${c.purpose}: ${c.status} by ${c.approverRole ?? '-'}`));
 
   // ══ Field minimisation report ═══════════════════════════════════════════
   section('Field minimisation — what each institution actually received (all audit rows)');
@@ -673,7 +689,7 @@ async function main(): Promise<void> {
     const member = a.client.includes('/') ? a.client.split('/')[2] : a.client;
     received.set(member, new Set([...(received.get(member) ?? []), ...a.fieldsReturned]));
   }
-  for (const member of ['MOH', 'CAMDIGIKEY', 'MOEYS', 'GDI', 'PASSPORT']) {
+  for (const member of ['MOH', 'CAMDIGIKEY', 'PORTAL', 'MOEYS', 'GDI', 'PASSPORT']) {
     const got = [...(received.get(member) ?? [])];
     const acl = aclByMember.get(member) ?? new Set<string>();
     const within = got.every((f) => [...acl].some((a) => pathCovers(a, f)));

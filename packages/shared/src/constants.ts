@@ -11,6 +11,12 @@ export enum MemberCode {
   PASSPORT = 'PASSPORT',
   /** Commune administrative police post (ប៉ុស្តិ៍នគរបាលរដ្ឋបាល): family books and residence books. */
   COMMUNE_POLICE = 'COMMUNE_POLICE',
+  /**
+   * Citizen portal: the government's online service for people. A CamDX member of its own: it holds sessions
+   * (opened from a CamDigiKey identity assertion), collects consent and signs consent tokens, and forwards a
+   * signed-in person's requests (birth certificate, confirmations, own records) to the institutions.
+   */
+  PORTAL = 'PORTAL',
 }
 
 export const ALL_MEMBER_CODES = Object.values(MemberCode);
@@ -19,11 +25,12 @@ export const ALL_MEMBER_CODES = Object.values(MemberCode);
 export const MEMBER_SUBSYSTEM: Record<MemberCode, string> = {
   [MemberCode.MOH]: 'BIRTH_NOTIFY',
   [MemberCode.MOI]: 'CIVIL_REGISTRY',
-  [MemberCode.CAMDIGIKEY]: 'CONSENT',
+  [MemberCode.CAMDIGIKEY]: 'IDENTITY',
   [MemberCode.MOEYS]: 'SIS',
   [MemberCode.GDI]: 'ID_REGISTRY',
   [MemberCode.PASSPORT]: 'PASSPORT_REGISTRY',
   [MemberCode.COMMUNE_POLICE]: 'HOUSEHOLD_REGISTRY',
+  [MemberCode.PORTAL]: 'CITIZEN_SERVICES',
 };
 
 /** Client identity the gateway uses when it pushes events to subscribers. */
@@ -32,13 +39,13 @@ export const GATEWAY_EVENTS_CLIENT = `${XROAD_INSTANCE}/${MEMBER_CLASS}/GATEWAY/
 export const ServiceCode = {
   /**
    * Birth certificate on request (pull): the hospital keeps the notice at MoH. A parent asks in the citizen portal;
-   * CamDigiKey forwards the request (with the signed-in holder's ID number) to MoI, which then pulls the parent's
+   * the portal forwards the request (with the signed-in person's ID number) to MoI, which then pulls the parent's
    * unregistered notices from MoH and creates the drafts.
    */
   requestBirthRegistration: 'requestBirthRegistration',
-  /** CamDigiKey → MOI: the requester's birth registrations, for the portal's status view. */
+  /** Portal → MOI: the requester's birth registrations, for the portal's status view. */
   listBirthRegistrationRequests: 'listBirthRegistrationRequests',
-  /** CamDigiKey → MOI: the requester corrects the child's names while the registration is still a draft. */
+  /** Portal → MOI: the requester corrects the child's names while the registration is still a draft. */
   updateBirthRegistrationRequest: 'updateBirthRegistrationRequest',
   /** MOI → MOH: unregistered birth notices of a parent (no birth weight, no hospital name). */
   findBirthNotices: 'findBirthNotices',
@@ -46,8 +53,11 @@ export const ServiceCode = {
   getGuardians: 'getGuardians',
   lookupParent: 'lookupParent',
   getChildren: 'getChildren',
+  /** Portal → MOI: a parent signed in to the portal confirms a birth registration. */
   confirmRegistration: 'confirmRegistration',
+  /** Requester → portal: ask the person (or their guardian) for consent; they decide in the citizen portal. */
   createConsentRequest: 'createConsentRequest',
+  /** Requester → portal: collect the portal-signed consent token once the request is approved. */
   getConsentToken: 'getConsentToken',
   /**
    * Holder → MOI: after a record.corrected notice (field names only), pull the new values. No consent token: the
@@ -56,11 +66,11 @@ export const ServiceCode = {
   getRecordUpdate: 'getRecordUpdate',
   /** GDI → MOI: enter a newly issued card in the national ID register (the register assigns the number). */
   registerNationalId: 'registerNationalId',
-  /** CamDigiKey → MOI: the signed-in holder's own card, for the digital ID card in the app. */
+  /** CamDigiKey or portal → MOI: the signed-in holder's own card (digital ID card in the app and the portal). */
   getIdCard: 'getIdCard',
   /** MOI → commune police: add a newly registered child to the parents' family book (the birth record is the evidence). */
   familyBookMemberAdd: 'family-book-member-add',
-  /** CamDigiKey → commune police: the signed-in holder's own family book. */
+  /** Portal → commune police: the signed-in person's own family book. */
   familyBookGet: 'family-book-get',
 } as const;
 
@@ -110,7 +120,8 @@ export interface KycResponse {
 export const MEMBER_NAMES: Record<string, string> = {
   MOH: 'Ministry of Health',
   MOI: 'Ministry of Interior — Civil Registration',
-  CAMDIGIKEY: 'CamDigiKey',
+  CAMDIGIKEY: 'CamDigiKey (digital identity, eKYC)',
+  PORTAL: 'Citizen portal',
   MOEYS: 'Ministry of Education, Youth and Sport',
   GDI: 'General Department of Identification',
   PASSPORT: 'Passport Office',

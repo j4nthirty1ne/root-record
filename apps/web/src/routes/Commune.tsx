@@ -1,10 +1,11 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { CheckCircle2, FileText, Gavel, Hourglass, Inbox, PenLine, Save, ScrollText, Search, Send, ShieldCheck, UserCheck } from 'lucide-react';
+import { CheckCircle2, CloudDownload, FileText, Gavel, Hourglass, Inbox, PenLine, Save, ScrollText, Search, Send, ShieldCheck, UserCheck } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router';
 import { ApiError, call, inst, isApiError, type I } from '../api/client';
 import { errorCode, explain, toastError } from '../lib/errors';
+import { FEATURES } from '../lib/features';
 import { fullNameEn, fullNameKh, placeText, useFieldLabel } from '../lib/fields';
 import { usePrefs } from '../lib/prefs';
 import { CORRECTION_INPUTS, CORRECTION_TYPES, type CorrectionType } from '../lib/queries';
@@ -327,14 +328,14 @@ function RegistrationEditor({ id, pending, onPendingDone }: { id: string; pendin
     <div className="space-y-4">
       {r.status === 'AWAITING_PARENT' && (
         <Notice tone="warning" title={t('commune.waitingParents')}>
-          <Hourglass className="inline size-4 animate-pulse" /> CamDigiKey
+          <Hourglass className="inline size-4 animate-pulse" /> {t('screens.portal')}
         </Notice>
       )}
       {r.status === 'CONFIRMED' && r.kidc && (
         <div data-testid="registered">
         <Notice tone="success" title={t('commune.confirmed')}>
           <div className="flex flex-wrap items-center gap-3">
-            <SourceBadge source="CamDigiKey" what={t('commune.confirmedVia')} service="MOI/CIVIL_REGISTRY/confirmRegistration" at={r.updatedAt} />
+            <SourceBadge source="Portal" what={t('commune.confirmedVia')} service="MOI/CIVIL_REGISTRY/confirmRegistration" at={r.updatedAt} />
             <Kidc id={r.kidc} className="text-base" />
             <Link to={`/commune/certificate/${r.kidc}`} className="inline-flex items-center gap-1 font-semibold text-accent underline">
               <FileText className="size-4" /> {t('commune.printCertificate')}
@@ -348,11 +349,15 @@ function RegistrationEditor({ id, pending, onPendingDone }: { id: string; pendin
         <div className="rounded-lg border border-teal-200 bg-teal-50 p-3 text-sm text-teal-900" data-testid="hospital-notice">
           <div className="flex flex-wrap items-center gap-2 font-bold">
             {t('commune.hospitalNotice')}
-            <SourceBadge source="MOH" what={t('commune.fromHospitalNotice')} service="MOH/BIRTH_NOTIFY/findBirthNotices" at={r.createdAt} />
+            {r.notificationRef?.startsWith('SBX-') ? (
+              <SourceBadge source="CamDX sandbox" what={t('commune.fromSandbox')} service={`MOH birth-notices/${r.notificationRef.slice(4)}`} at={r.createdAt} />
+            ) : (
+              <SourceBadge source="MOH" what={t('commune.fromHospitalNotice')} service="MOH/BIRTH_NOTIFY/findBirthNotices" at={r.createdAt} />
+            )}
           </div>
           {r.request && (
             <div className="mt-1 font-semibold" data-testid="portal-request-line">
-              {t('commune.portalRequest', { who: t(`fields.${r.request.requestedBy === 'FATHER' ? 'father' : 'mother'}`).toLowerCase() })}
+              {t(r.request.channel === 'CAMDX_SANDBOX' ? 'commune.sandboxRequest' : 'commune.portalRequest', { who: t(`fields.${r.request.requestedBy === 'FATHER' ? 'father' : 'mother'}`).toLowerCase() })}
               {r.request.parentEditedAt && <span className="ml-2 rounded bg-amber-100 px-1.5 text-amber-900">{t('commune.parentEditedNames')}</span>}
             </div>
           )}
@@ -531,6 +536,140 @@ function RegistrationEditor({ id, pending, onPendingDone }: { id: string; pendin
 }
 
 // ── Drafts the clerk starts: paper certificate, or a birth declared at the commune ──
+/**
+ * CamDX Hackathon sandbox (read-only, fictional): birth registration requests a parent submitted there. Import → MoI
+ * reads the request, its birth notice, the people, household and area, and makes the usual draft with that parent as the
+ * requester (server side, team token).
+ */
+function SandboxImport({ onOpen, onCancel }: { onOpen: (regId: string) => void; onCancel: () => void }) {
+  const { t } = useTranslation();
+  const list = useQuery({ queryKey: ['sandbox-requests'], queryFn: () => call(inst.GET('/moi/sandbox/birth-requests')), staleTime: 30_000 });
+  const [result, setResult] = useState<I['SandboxImportDto'] | null>(null);
+  const imp = useMutation({
+    mutationFn: (applicationId: string) => call(inst.POST('/moi/sandbox/birth-requests/{applicationId}/import', { params: { path: { applicationId } } })),
+    onSuccess: (r) => {
+      setResult(r);
+      toast.success(r.alreadyImported ? t('commune.sandboxAgain') : t('commune.sandboxImported', { id: r.registrationId.slice(0, 8) }));
+      void list.refetch();
+    },
+    onError: (e) => toastError(e),
+  });
+  const calls = result?.calls ?? list.data?.calls ?? [];
+  return (
+    <div className="space-y-3" data-testid="sandbox-import">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="flex items-center gap-2 text-lg font-bold">
+          <CloudDownload className="size-5" /> {t('commune.sandboxTitle')}
+        </h2>
+        <Button variant="secondary" onClick={onCancel}>
+          {t('common.cancel')}
+        </Button>
+      </div>
+      <p className="text-sm text-slate-600">{t('commune.sandboxHint')}</p>
+      {list.isLoading && (
+        <div className="flex items-center gap-2 text-slate-600">
+          <Spinner /> {t('commune.sandboxLoading')}
+        </div>
+      )}
+      {list.error && <Notice tone="error" title={explain(list.error)} />}
+      {list.data && (
+        <>
+          <div className="flex flex-wrap items-center gap-2 text-sm font-semibold text-slate-700">
+            {t('commune.sandboxCount', { submitted: list.data.submitted, total: list.data.total })}
+            {Object.entries(list.data.byStatus).map(([status, n]) => (
+              <Badge key={status} tone={status === 'SUBMITTED' ? 'amber' : status === 'COMPLETED' ? 'green' : status === 'REJECTED' ? 'red' : 'slate'}>
+                {n} {t(`commune.sandboxStatus_${status}`, { defaultValue: status.toLowerCase() })}
+              </Badge>
+            ))}
+          </div>
+          {list.data.requests.length === 0 && <Empty>{t('commune.sandboxEmpty')}</Empty>}
+          {list.data.requests.map((r) => (
+            <div key={r.applicationId} className="rounded-lg border border-slate-200 p-3" data-testid="sandbox-request">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="text-lg font-bold">
+                    {r.child ? (
+                      <>
+                        {r.child.nameKh} <span className="font-semibold text-slate-600">/ {r.child.nameEn}</span>
+                      </>
+                    ) : (
+                      r.serviceName
+                    )}
+                  </div>
+                  <div className="text-sm text-slate-600">
+                    {t('commune.sandboxAskedBy')}: <b>{r.applicant.nameKh}</b> / {r.applicant.nameEn} · {r.serviceName} · <code>{r.applicationId}</code>
+                  </div>
+                  {r.noticeId ? (
+                    <div className="text-sm text-slate-600">
+                      {r.child && <>{t(`common.sex_${r.child.gender}`)} · </>}
+                      {r.birthDate && (
+                        <>
+                          <KhDate date={r.birthDate} /> ·{' '}
+                        </>
+                      )}
+                      {r.areaKh} ({r.areaEn}) · {t('commune.sandboxDelivered')}: {r.facilityName} · <code>{r.noticeId}</code>
+                    </div>
+                  ) : (
+                    <div className="text-sm text-amber-800">{t('commune.sandboxNoNotice')}</div>
+                  )}
+                </div>
+                {r.registrationId ? (
+                  <Button variant="secondary" onClick={() => onOpen(r.registrationId!)} data-testid="sandbox-open">
+                    {t('commune.sandboxOpen')} {r.registrationStatus && <StatusBadge status={r.registrationStatus} />}
+                  </Button>
+                ) : (
+                  <Button
+                    icon={<CloudDownload className="size-4" />}
+                    disabled={!r.noticeId}
+                    loading={imp.isPending && imp.variables === r.applicationId}
+                    onClick={() => imp.mutate(r.applicationId)}
+                    data-testid="sandbox-import-button"
+                  >
+                    {t('commune.sandboxImport')}
+                  </Button>
+                )}
+              </div>
+            </div>
+          ))}
+        </>
+      )}
+      {result && (
+        <div className="space-y-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-950" data-testid="sandbox-result">
+          <div className="flex flex-wrap items-center justify-between gap-2 font-bold">
+            {result.alreadyImported ? t('commune.sandboxAgain') : t('commune.sandboxImported', { id: result.registrationId.slice(0, 8) })}
+            <Button onClick={() => onOpen(result.registrationId)} data-testid="sandbox-open-result">
+              {t('commune.sandboxOpen')}
+            </Button>
+          </div>
+          <div>{t('commune.sandboxApplication', { id: result.application.id, status: result.application.status })}</div>
+          {result.notes.length > 0 && (
+            <div>
+              <div className="font-semibold">{t('commune.sandboxNotes')}</div>
+              <ul className="ml-5 list-disc">
+                {result.notes.map((n) => (
+                  <li key={n.code + n.message}>{n.message}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      )}
+      {calls.length > 0 && (
+        <details className="rounded-lg border border-slate-200 p-2 text-xs" data-testid="sandbox-calls">
+          <summary className="cursor-pointer font-semibold">{t('commune.sandboxCalls', { n: calls.length })}</summary>
+          <ul className="mt-1 space-y-0.5 font-mono">
+            {calls.map((c, i) => (
+              <li key={i} className={cx(c.status >= 400 || c.status === 0 ? 'text-red-700' : 'text-slate-700')}>
+                {c.status} · {c.source} · GET {c.path} · {c.ms} ms
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </div>
+  );
+}
+
 type ClerkMode = 'paper' | 'declaration';
 type Tier = 'ON_TIME' | 'LATE';
 type WitnessMethod = 'THUMBPRINT' | 'CAMDIGIKEY';
@@ -1280,6 +1419,7 @@ export default function Commune() {
   const regId = params.get('reg');
   const newParam = params.get('new');
   const clerkMode: ClerkMode | null = newParam === 'paper' || newParam === 'declaration' ? newParam : null;
+  const sandboxMode = newParam === 'sandbox' && FEATURES.camdxSandbox;
   const recordParam = params.get('record');
   const [pendingEdit, setPendingEdit] = useState<PendingEdit | null>(null);
   const [pendingCorrection, setPendingCorrection] = useState<PendingCorrection | null>(null);
@@ -1321,7 +1461,7 @@ export default function Commune() {
     }
     knownIds.current = ids;
   }, [inbox.data, t]);
-  const waiting = tab === 'inbox' && !regId && !clerkMode && inbox.data?.length === 0;
+  const waiting = tab === 'inbox' && !regId && !clerkMode && !sandboxMode && inbox.data?.length === 0;
   const clerkButtons = (
     <div className="flex flex-wrap gap-2">
       <Button variant="secondary" icon={<UserCheck className="size-4" />} onClick={() => go({ reg: null, new: 'declaration' })} data-testid="declaration-open">
@@ -1330,6 +1470,11 @@ export default function Commune() {
       <Button variant="secondary" icon={<ScrollText className="size-4" />} onClick={() => go({ reg: null, new: 'paper' })} data-testid="paper-open">
         {t('commune.paperButton')}
       </Button>
+      {FEATURES.camdxSandbox && (
+        <Button variant="secondary" icon={<CloudDownload className="size-4" />} onClick={() => go({ reg: null, new: 'sandbox' })} data-testid="sandbox-open-panel">
+          {t('commune.sandboxButton')}
+        </Button>
+      )}
     </div>
   );
 
@@ -1376,7 +1521,9 @@ export default function Commune() {
             <InboxList selected={regId} onSelect={(id) => go({ reg: id, new: null })} />
           </Card>
           <Card>
-            {clerkMode ? (
+            {sandboxMode ? (
+              <SandboxImport onOpen={(id) => go({ new: null, reg: id })} onCancel={() => go({ new: null })} />
+            ) : clerkMode ? (
               <ClerkDraftForm key={clerkMode} mode={clerkMode} onCreated={(id) => go({ new: null, reg: id })} onCancel={() => go({ new: null })} />
             ) : regId ? (
               <RegistrationEditor key={regId} id={regId} pending={pendingEdit} onPendingDone={() => setPendingEdit(null)} />

@@ -9,7 +9,8 @@ import { CamdigikeyService } from './camdigikey.service';
 /**
  * "Login with CamDigiKey" for a website such as the citizen portal (Root Record extension: the real CamDigiKey
  * login API is not modelled). The website opens a login request and shows its QR code and 6-digit code; the holder
- * scans it in the CamDigiKey app and approves; the website then receives a CamDigiKey session for that holder.
+ * scans it in the CamDigiKey app and approves; the website then receives a signed identity assertion (who the holder
+ * is) and opens its own session from it. CamDigiKey shares identity only: no CamDigiKey session leaves the phone.
  * Requests live in memory for 3 minutes (a server restart forgets them, which only means scanning again).
  */
 export const LOGIN_REQUEST_TTL_MS = 3 * 60_000;
@@ -23,7 +24,7 @@ interface LoginRequest {
   expiresAt: Date;
   userId: string | null;
   /** Handed to the website once, on the first poll after approval. */
-  sessionToken: string | null;
+  identityAssertion: string | null;
   user: Approver | null;
 }
 
@@ -70,8 +71,12 @@ export class LoginRequestDto {
 
 export class LoginRequestPollDto extends LoginRequestDto {
   @ApiProperty({ type: ApproverDto, nullable: true, description: 'The holder who approved' }) user!: ApproverDto | null;
-  @ApiProperty({ type: String, nullable: true, description: 'CamDigiKey session for the website: returned once, on the first poll after approval' })
-  sessionToken!: string | null;
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description: 'Identity assertion for the website (JWT signed by CamDigiKey, two minutes, single use): returned once, on the first poll after approval',
+  })
+  identityAssertion!: string | null;
 }
 
 @Injectable()
@@ -86,16 +91,16 @@ export class LoginRequestService {
     let code: string;
     do code = String(randomInt(0, 1_000_000)).padStart(6, '0');
     while (pending.has(code));
-    const r: LoginRequest = { id: randomUUID(), code, client, status: 'PENDING', expiresAt: new Date(Date.now() + LOGIN_REQUEST_TTL_MS), userId: null, sessionToken: null, user: null };
+    const r: LoginRequest = { id: randomUUID(), code, client, status: 'PENDING', expiresAt: new Date(Date.now() + LOGIN_REQUEST_TTL_MS), userId: null, identityAssertion: null, user: null };
     this.requests.set(r.id, r);
     return this.view(r);
   }
 
-  /** The website polls; the session token is handed over once. */
+  /** The website polls; the identity assertion is handed over once. */
   poll(id: string): LoginRequestPollDto {
     const r = this.get(id);
-    const out = { ...this.view(r), user: r.user, sessionToken: r.sessionToken };
-    r.sessionToken = null;
+    const out = { ...this.view(r), user: r.user, identityAssertion: r.identityAssertion };
+    r.identityAssertion = null;
     return out;
   }
 
@@ -111,8 +116,8 @@ export class LoginRequestService {
   async approve(id: string, authorization: string | undefined) {
     const user = await this.cdk.userFromSession(authorization);
     const r = this.open(id);
-    const session = await this.cdk.openSession(user);
-    Object.assign(r, { status: 'APPROVED' as const, userId: user.id, sessionToken: session.sessionToken, user: session.user });
+    const { identityAssertion } = this.cdk.identityAssertion(user);
+    Object.assign(r, { status: 'APPROVED' as const, userId: user.id, identityAssertion, user: await this.cdk.me(authorization) });
     return this.view(r);
   }
 
@@ -165,7 +170,7 @@ export class LoginRequestController {
   }
 
   @Get('login-requests/:id')
-  @ApiOperation({ summary: EXT + 'The website polls its login request; after approval it receives the CamDigiKey session once' })
+  @ApiOperation({ summary: EXT + 'The website polls its login request; after approval it receives the signed identity assertion once' })
   @ApiOkResponse({ type: LoginRequestPollDto })
   poll(@Param('id') id: string) {
     return this.login.poll(id);

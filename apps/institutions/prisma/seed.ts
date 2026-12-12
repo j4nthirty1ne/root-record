@@ -1,5 +1,5 @@
 /**
- * Seeds every institution schema with reference data, the CamDigiKey KYC identities, the commune police family books and
+ * Seeds every institution schema with reference data, the CamDigiKey accounts and KYC identities, the commune police family books and
  * residence books, and demo scenarios C, D, E (A, B and F are created live by scripts/demo.ts). Idempotent: wipes first.
  * Seeding is admin tooling, so it writes each schema with that schema's own client.
  */
@@ -14,13 +14,15 @@ import { PrismaClient as MoiClient, Prisma } from '../src/moi-registry/generated
 import { computeLunarDate } from '../src/moi-registry/lunar';
 import { allocateCertificateNo, reserveKidcs } from '../src/moi-registry/root-record-id';
 import { PrismaClient as PassportClient } from '../src/passport/generated/prisma/client';
-import { loadAdminAreas } from './admin-areas';
+import { PrismaClient as PortalClient } from '../src/portal/generated/prisma/client';
+import { loadAdminAreas, withSandboxAreas } from './admin-areas';
 import { CITIZENS, CitizenFixture, HOSPITALS, HOUSEHOLDS, REGISTRARS, SCHOOLS, scenarios, VILLAGES } from './fixtures';
 
 const adapter = () => new PrismaPg({ connectionString: requireEnv('DATABASE_URL'), max: 2 });
 const moh = new MohClient({ adapter: adapter() });
 const moi = new MoiClient({ adapter: adapter() });
 const cdk = new CamdigikeyClient({ adapter: adapter() });
+const portal = new PortalClient({ adapter: adapter() });
 const moeys = new MoeysClient({ adapter: adapter() });
 const gdi = new GdiClient({ adapter: adapter() });
 const passport = new PassportClient({ adapter: adapter() });
@@ -36,9 +38,12 @@ async function wipe(): Promise<void> {
   // moi.issued_kidc is never wiped: a KIDC, once issued, is never reused (not even across demo resets)
   await moi.nationalIdCitizen.deleteMany();
   await moi.adminArea.deleteMany();
-  await cdk.consent.deleteMany();
-  await cdk.pendingConfirmation.deleteMany();
-  await cdk.consentRequest.deleteMany();
+  // The citizen portal starts empty: a person's portal account is made the first time they sign in with CamDigiKey.
+  await portal.consent.deleteMany();
+  await portal.pendingConfirmation.deleteMany();
+  await portal.consentRequest.deleteMany();
+  await portal.session.deleteMany();
+  await portal.user.deleteMany();
   await cdk.session.deleteMany();
   await cdk.user.deleteMany();
   await cdk.kycIdentity.deleteMany();
@@ -83,7 +88,7 @@ async function main(): Promise<void> {
   await moh.hospital.createMany({ data: HOSPITALS });
 
   // MOI reference data: admin areas (village level), demo chiefs (certificate signers) per commune
-  const { areas: areaRows, source } = loadAdminAreas();
+  const { areas: areaRows, source } = await withSandboxAreas(loadAdminAreas().areas);
   await moi.adminArea.createMany({
     data: areaRows.map((a) => ({ ...a, registrarName: REGISTRARS[a.code]?.name ?? null, registrarActing: REGISTRARS[a.code]?.acting ?? false })),
   });
@@ -173,7 +178,8 @@ async function main(): Promise<void> {
   }
 
   // CamDigiKey accounts: only people with a national ID card (an account is opened with one). The teens in scenarios
-  // D and E have none yet, so a parent approves for them until they get a card and register.
+  // D and E have none yet, so a parent approves for them in the portal until they get a card, register with CamDigiKey
+  // and sign in to the portal themselves.
   const nameKh = (p: { lastNameKh: string; firstNameKh: string }) => `${p.lastNameKh} ${p.firstNameKh}`;
   const nameEn = (p: { lastNameEn: string; firstNameEn: string }) => `${p.lastNameEn} ${p.firstNameEn}`;
   await cdk.user.createMany({
@@ -253,5 +259,5 @@ main()
     process.exit(1);
   })
   .finally(async () => {
-    await Promise.all([moh, moi, cdk, moeys, gdi, passport, police].map((c) => c.$disconnect()));
+    await Promise.all([moh, moi, cdk, portal, moeys, gdi, passport, police].map((c) => c.$disconnect()));
   });

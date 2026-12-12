@@ -10,16 +10,16 @@ datasource db {
   schemas  = ["camdigikey"]
 }
 
-/// CamDigiKey account. Adults link to an NID; a 15+ young person without an NID links to their rootRecordId.
+/// CamDigiKey account, opened with a national ID card (eKYC). CamDigiKey is identity only: it proves who someone
+/// is to a relying party (the citizen portal) and takes no part in consent.
 model User {
-  id           String           @id
-  nid          String?          @unique
-  rootRecordId String?          @unique @map("root_record_id")
-  nameKh       String           @map("name_kh")
-  nameLatin    String           @map("name_latin")
-  dateOfBirth  DateTime         @map("date_of_birth") @db.Date
+  id           String    @id
+  nid          String?   @unique
+  rootRecordId String?   @unique @map("root_record_id")
+  nameKh       String    @map("name_kh")
+  nameLatin    String    @map("name_latin")
+  dateOfBirth  DateTime  @map("date_of_birth") @db.Date
   sessions     Session[]
-  decisions    ConsentRequest[]
 
   @@map("user")
   @@schema("camdigikey")
@@ -33,74 +33,6 @@ model Session {
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("session")
-  @@schema("camdigikey")
-}
-
-model ConsentRequest {
-  id                  String    @id @default(uuid())
-  requesterMember     String    @map("requester_member")
-  purpose             String
-  fields              String[]
-  subjectRootRecordId String    @map("subject_root_record_id")
-  /// Filled at creation from MOI getGuardians (via the gateway) — decides who may approve.
-  subjectNameKh       String?   @map("subject_name_kh")
-  subjectNameLatin    String?   @map("subject_name_latin")
-  subjectDateOfBirth  String?   @map("subject_date_of_birth")
-  /// GUARDIAN (under 15) | SUBJECT (15+)
-  approverRule        String?   @map("approver_rule")
-  guardianNids        String[]  @map("guardian_nids")
-  /// PENDING | APPROVED | REJECTED
-  status              String    @default("PENDING")
-  approverUserId      String?   @map("approver_user_id")
-  approverRole        String?   @map("approver_role")
-  decidedAt           DateTime? @map("decided_at")
-  createdAt           DateTime  @default(now()) @map("created_at")
-  approver            User?     @relation(fields: [approverUserId], references: [id])
-  consent             Consent?
-
-  @@index([subjectRootRecordId])
-  @@map("consent_request")
-  @@schema("camdigikey")
-}
-
-/// An issued consent. The token is kept only until the requester collects it once.
-model Consent {
-  id        String         @id
-  requestId String         @unique @map("request_id")
-  tokenHash String         @map("token_hash")
-  /// Held only until the requesting institution collects it (once), then cleared.
-  token       String?        @map("token")
-  collectedAt DateTime?      @map("collected_at")
-  issuedAt  DateTime       @map("issued_at")
-  expiresAt DateTime       @map("expires_at")
-  revokedAt DateTime?      @map("revoked_at")
-  request   ConsentRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
-
-  @@map("consent")
-  @@schema("camdigikey")
-}
-
-/// MOI asked (via a gateway event) for parents to confirm a draft birth registration.
-model PendingConfirmation {
-  registrationId String   @id @map("registration_id")
-  /// Who may confirm: the parents, or the person themself (confirmerRole SUBJECT).
-  parentNids     String[] @map("parent_nids")
-  /// PARENT | SUBJECT (a person aged 15+ with an ID card confirms their own registration)
-  confirmerRole  String   @default("PARENT") @map("confirmer_role")
-  childNameKh    String   @map("child_name_kh")
-  childNameLatin String   @map("child_name_latin")
-  childSex       String   @map("child_sex")
-  childDob       String   @map("child_dob")
-  /// Place of birth as on the certificate (the hospital name stays with MoH).
-  placeOfBirth   String?  @map("place_of_birth")
-  /// PENDING | CONFIRMED
-  status         String   @default("PENDING")
-  rootRecordId   String?  @map("root_record_id")
-  confirmedBy    String?  @map("confirmed_by")
-  createdAt      DateTime @default(now()) @map("created_at")
-  updatedAt      DateTime @updatedAt @map("updated_at")
-
-  @@map("pending_confirmation")
   @@schema("camdigikey")
 }
 

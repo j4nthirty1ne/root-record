@@ -620,7 +620,7 @@ export default function Presenter() {
       forgetSessions();
       try {
         Object.keys(sessionStorage)
-          .filter((k) => k.startsWith('cdk:'))
+          .filter((k) => k.startsWith('cdk:') || k.startsWith('portal:'))
           .forEach((k) => sessionStorage.removeItem(k));
       } catch {
         /* ignore */

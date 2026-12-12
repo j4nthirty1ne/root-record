@@ -295,7 +295,7 @@
             "gateway-signature": []
           }
         ],
-        "summary": "[gateway only, CamDigiKey] A parent asks for the birth certificate in the citizen portal. MoI pulls the hospital notices naming them from MoH (findBirthNotices) and creates the draft for the commune of the parents’ residence. No notice → 404 NO_BIRTH_NOTICE; asking again returns the same drafts",
+        "summary": "[gateway only, citizen portal] A parent asks for the birth certificate in the citizen portal. MoI pulls the hospital notices naming them from MoH (findBirthNotices) and creates the draft for the commune of the parents’ residence. No notice → 404 NO_BIRTH_NOTICE; asking again returns the same drafts",
         "tags": [
           "moi-registry"
         ]
@@ -330,7 +330,7 @@
             "gateway-signature": []
           }
         ],
-        "summary": "[gateway only, CamDigiKey] The portal requests for children of this parent, with their status",
+        "summary": "[gateway only, citizen portal] The portal requests for children of this parent, with their status",
         "tags": [
           "moi-registry"
         ]
@@ -376,7 +376,7 @@
             "gateway-signature": []
           }
         ],
-        "summary": "[gateway only, CamDigiKey] The parent who asked fixes the child’s names while it is a draft. Same rules as the clerk: any ERROR → 422, nothing saved. Another person → 403 NOT_THE_REQUESTER; already sent → 409 NOT_A_DRAFT",
+        "summary": "[gateway only, citizen portal] The parent who asked fixes the child’s names while it is a draft. Same rules as the clerk: any ERROR → 422, nothing saved. Another person → 403 NOT_THE_REQUESTER; already sent → 409 NOT_A_DRAFT",
         "tags": [
           "moi-registry"
         ]
@@ -623,7 +623,7 @@
             }
           }
         },
-        "summary": "[clerk] Validate, set AWAITING_PARENT and ask for confirmation via CamDigiKey (event): a parent, or the person themself from 15 with an ID card. NEEDS_VERIFICATION → 409",
+        "summary": "[clerk] Validate, set AWAITING_PARENT and ask for confirmation in the citizen portal (event): a parent, or the person themself from 15 with an ID card. NEEDS_VERIFICATION → 409",
         "tags": [
           "moi-registry"
         ]
@@ -669,7 +669,7 @@
             "gateway-signature": []
           }
         ],
-        "summary": "[gateway only, CamDigiKey] Parent confirms → CONFIRMED, KIDC + register entry assigned, signed QR issued",
+        "summary": "[gateway only, citizen portal] Parent confirms → CONFIRMED, KIDC + register entry assigned, signed QR issued",
         "tags": [
           "moi-registry"
         ]
@@ -781,7 +781,7 @@
             "gateway-signature": []
           }
         ],
-        "summary": "[gateway only] Guardian ID numbers, name + date of birth (used by CamDigiKey approval rules)",
+        "summary": "[gateway only] Guardian ID numbers, name + date of birth (used by the citizen portal approval rules)",
         "tags": [
           "moi-registry"
         ]
@@ -789,7 +789,7 @@
     },
     "/moi/records/{rootRecordId}/national-id": {
       "post": {
-        "description": "Names, sex, date and place of birth come from this root record and the address from the registered residence; GDI sends only height and visible marks. 15+ only (SUBJECT_TOO_YOUNG), one card per KIDC (ALREADY_EXISTS). Publishes national_id.issued to CamDigiKey.",
+        "description": "Names, sex, date and place of birth come from this root record and the address from the registered residence; GDI sends only height and visible marks. 15+ only (SUBJECT_TOO_YOUNG), one card per KIDC (ALREADY_EXISTS). Publishes national_id.issued (CamDigiKey eKYC learns the card).",
         "operationId": "Records_registerNationalId",
         "parameters": [
           {
@@ -1107,7 +1107,7 @@
             "gateway-signature": []
           }
         ],
-        "summary": "[gateway only, CamDigiKey] The holder’s own national ID card (printed fields + machine-readable lines)",
+        "summary": "[gateway only, CamDigiKey or citizen portal] The holder’s own national ID card (printed fields + machine-readable lines)",
         "tags": [
           "moi-registry"
         ]
@@ -1143,7 +1143,7 @@
             "gateway-signature": []
           }
         ],
-        "summary": "[gateway only] Children of a parent (CamDigiKey family view)",
+        "summary": "[gateway only] Children of a parent (citizen portal family view)",
         "tags": [
           "moi-registry"
         ]
@@ -1263,6 +1263,81 @@
         "summary": "[public] One admin area with its parents (to pre-fill cascading dropdowns from a village code)",
         "tags": [
           "MoiPublic",
+          "moi-registry"
+        ]
+      }
+    },
+    "/moi/sandbox/status": {
+      "get": {
+        "operationId": "Sandbox_status",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SandboxStatusDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "[clerk] Is the CamDX sandbox import on?",
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
+    "/moi/sandbox/birth-requests": {
+      "get": {
+        "operationId": "Sandbox_requests",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SandboxRequestsDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "[clerk] Birth registration requests submitted in the CamDX sandbox (MoI service-applications for a BIRTH service, status SUBMITTED), with the parent who asked, the child and the MoH birth notice",
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
+    "/moi/sandbox/birth-requests/{applicationId}/import": {
+      "post": {
+        "operationId": "Sandbox_import",
+        "parameters": [
+          {
+            "name": "applicationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SandboxImportDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "[clerk] Import a submitted sandbox birth request as a draft: its birth notice → child, parents, household, ID cards → residence commune (matched to our admin areas) → the usual draft checks; the parent who asked is recorded as the requester (channel CAMDX_SANDBOX). Imported again → the same draft. Not SUBMITTED → 409 SANDBOX_REQUEST_NOT_SUBMITTED; no birth notice → 422 SANDBOX_NO_BIRTH_NOTICE; notice already registered in the sandbox → 409 SANDBOX_ALREADY_REGISTERED; residence not in our area list → 422 SANDBOX_AREA_UNMAPPED; sandbox down or token refused → 502 SANDBOX_UNAVAILABLE",
+        "tags": [
           "moi-registry"
         ]
       }
@@ -1395,9 +1470,9 @@
         ]
       }
     },
-    "/camdigikey/me/inbox": {
-      "get": {
-        "operationId": "Camdigikey_inbox",
+    "/camdigikey/me/identity-assertion": {
+      "post": {
+        "operationId": "Camdigikey_identityAssertion",
         "parameters": [
           {
             "name": "authorization",
@@ -1414,7 +1489,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InboxDto"
+                  "$ref": "#/components/schemas/IdentityAssertionDto"
                 }
               }
             }
@@ -1425,44 +1500,7 @@
             "bearer": []
           }
         ],
-        "summary": "[Root Record extension, not part of the real CamDigiKey API] Pending consent requests (with who may approve) and birth registrations to confirm",
-        "tags": [
-          "Camdigikey",
-          "camdigikey-app"
-        ]
-      }
-    },
-    "/camdigikey/me/family": {
-      "get": {
-        "operationId": "Camdigikey_family",
-        "parameters": [
-          {
-            "name": "authorization",
-            "required": true,
-            "in": "header",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/FamilyDto"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "[Root Record extension, not part of the real CamDigiKey API] My children (from MOI via CamDX) or, for a young person, my own record id",
+        "summary": "[Root Record extension, not part of the real CamDigiKey API] A signed identity assertion for the citizen portal (who the signed-in holder is: ID number, root record id, names, date of birth). The portal opens its own session from it; CamDigiKey takes no part in consent",
         "tags": [
           "Camdigikey",
           "camdigikey-app"
@@ -1506,491 +1544,6 @@
         ]
       }
     },
-    "/camdigikey/me/family-book": {
-      "get": {
-        "operationId": "Camdigikey_familyBook",
-        "parameters": [
-          {
-            "name": "authorization",
-            "required": true,
-            "in": "header",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MyFamilyBookDto"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "[Root Record extension, not part of the real CamDigiKey API] The family book I hold (head of family or spouse), from the commune police (family-book-get via CamDX); null if none",
-        "tags": [
-          "Camdigikey",
-          "camdigikey-app"
-        ]
-      }
-    },
-    "/camdigikey/me/birth-requests": {
-      "post": {
-        "operationId": "Camdigikey_requestBirthCertificate",
-        "parameters": [
-          {
-            "name": "authorization",
-            "required": true,
-            "in": "header",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BirthRequestsDto"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "[Root Record extension, not part of the real CamDigiKey API] Citizen portal: ask for the birth certificate of my newborn. CamDigiKey sends my ID number (from my session) to MOI (requestBirthRegistration via CamDX); MOI pulls the hospital notice from MoH and creates the commune’s draft. No notice → 404 NO_BIRTH_NOTICE",
-        "tags": [
-          "Camdigikey",
-          "camdigikey-app"
-        ]
-      },
-      "get": {
-        "operationId": "Camdigikey_birthCertificateRequests",
-        "parameters": [
-          {
-            "name": "authorization",
-            "required": true,
-            "in": "header",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BirthRequestsDto"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "[Root Record extension, not part of the real CamDigiKey API] Citizen portal: my birth certificate requests and where they are (MOI listBirthRegistrationRequests via CamDX)",
-        "tags": [
-          "Camdigikey",
-          "camdigikey-app"
-        ]
-      }
-    },
-    "/camdigikey/me/birth-requests/{id}": {
-      "patch": {
-        "operationId": "Camdigikey_updateBirthCertificateRequest",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "authorization",
-            "required": true,
-            "in": "header",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/BirthRequestNamesInDto"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BirthRequestDto"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "[Root Record extension, not part of the real CamDigiKey API] Citizen portal: fix the child’s names while the commune has not sent it yet (MOI updateBirthRegistrationRequest via CamDX). Any ERROR → 422, nothing saved",
-        "tags": [
-          "Camdigikey",
-          "camdigikey-app"
-        ]
-      }
-    },
-    "/camdigikey/me/registrations/{id}/confirm": {
-      "post": {
-        "operationId": "Camdigikey_confirm",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "authorization",
-            "required": true,
-            "in": "header",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ConfirmedDto"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "[Root Record extension, not part of the real CamDigiKey API] Parent confirms a birth registration → MOI issues the root record (via CamDX)",
-        "tags": [
-          "Camdigikey",
-          "camdigikey-app"
-        ]
-      }
-    },
-    "/camdigikey/consent-requests": {
-      "post": {
-        "operationId": "Camdigikey_create",
-        "parameters": [],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateConsentRequestDto"
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ConsentRequestDto"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "gateway-signature": []
-          }
-        ],
-        "summary": "[Root Record extension, not part of the real CamDigiKey API] [gateway only] An institution asks for consent; the requester is the calling CamDX member",
-        "tags": [
-          "Camdigikey",
-          "camdigikey-consent"
-        ]
-      }
-    },
-    "/camdigikey/consent-requests/{id}": {
-      "get": {
-        "operationId": "Camdigikey_get",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ConsentRequestDto"
-                }
-              }
-            }
-          }
-        },
-        "tags": [
-          "Camdigikey",
-          "camdigikey-consent"
-        ]
-      }
-    },
-    "/camdigikey/consent-requests/{id}/token": {
-      "get": {
-        "operationId": "Camdigikey_token",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TokenDto"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "gateway-signature": []
-          }
-        ],
-        "summary": "[Root Record extension, not part of the real CamDigiKey API] [gateway only] Requester collects the approved consent token (once)",
-        "tags": [
-          "Camdigikey",
-          "camdigikey-consent"
-        ]
-      }
-    },
-    "/camdigikey/consent-requests/{id}/approve": {
-      "post": {
-        "operationId": "Camdigikey_approve",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "authorization",
-            "required": true,
-            "in": "header",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApproveResultDto"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "[Root Record extension, not part of the real CamDigiKey API] Approve. Under 15: a guardian on the birth record; 15+: only the subject. Token goes to the requester, not the phone",
-        "tags": [
-          "Camdigikey",
-          "camdigikey-consent"
-        ]
-      }
-    },
-    "/camdigikey/consent-requests/{id}/reject": {
-      "post": {
-        "operationId": "Camdigikey_reject",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "authorization",
-            "required": true,
-            "in": "header",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ConsentRequestDto"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "tags": [
-          "Camdigikey",
-          "camdigikey-consent"
-        ]
-      }
-    },
-    "/camdigikey/consent-requests/{id}/revoke": {
-      "post": {
-        "operationId": "Camdigikey_revoke",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "authorization",
-            "required": true,
-            "in": "header",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ConsentRequestDto"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "[Root Record extension, not part of the real CamDigiKey API] Withdraw an approved consent. CamDX refuses its token from then on (consent.revoked), even before it expires; the requester is told",
-        "tags": [
-          "Camdigikey",
-          "camdigikey-consent"
-        ]
-      }
-    },
-    "/camdigikey/consents": {
-      "get": {
-        "operationId": "Camdigikey_list",
-        "parameters": [
-          {
-            "name": "subject",
-            "required": true,
-            "in": "query",
-            "schema": {
-              "example": "1760895687",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/ConsentHistoryDto"
-                  }
-                }
-              }
-            }
-          }
-        },
-        "summary": "[Root Record extension, not part of the real CamDigiKey API] Family view: consent requests and decisions for a subject (no tokens)",
-        "tags": [
-          "Camdigikey",
-          "camdigikey-consent"
-        ]
-      }
-    },
     "/camdigikey/events": {
       "post": {
         "operationId": "Camdigikey_onEvent",
@@ -2010,7 +1563,7 @@
             "description": ""
           }
         },
-        "summary": "[Root Record extension, not part of the real CamDigiKey API] [gateway only] Event delivery (registration.awaiting_parent, national_id.issued)",
+        "summary": "[Root Record extension, not part of the real CamDigiKey API] [gateway only] Event delivery (national_id.issued: the new card joins the eKYC identity table)",
         "tags": [
           "Camdigikey",
           "camdigikey-app"
@@ -2126,7 +1679,7 @@
             }
           }
         },
-        "summary": "[Root Record extension, not part of the real CamDigiKey API] The website polls its login request; after approval it receives the CamDigiKey session once",
+        "summary": "[Root Record extension, not part of the real CamDigiKey API] The website polls its login request; after approval it receives the signed identity assertion once",
         "tags": [
           "camdigikey-app"
         ]
@@ -2275,6 +1828,733 @@
         ]
       }
     },
+    "/portal/sessions": {
+      "post": {
+        "operationId": "Portal_openSession",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpenSessionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortalSessionDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "[Root Record assumption] Sign in with CamDigiKey: exchange the identity assertion (from the login request poll, or POST /camdigikey/me/identity-assertion) for a portal session. Bad, expired or reused assertion → 401",
+        "tags": [
+          "Portal",
+          "portal"
+        ]
+      }
+    },
+    "/portal/me": {
+      "get": {
+        "operationId": "Portal_me",
+        "parameters": [
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortalUserDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Portal",
+          "portal"
+        ]
+      }
+    },
+    "/portal/me/sign-out": {
+      "post": {
+        "operationId": "Portal_signOut",
+        "parameters": [
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignedOutDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Portal",
+          "portal"
+        ]
+      }
+    },
+    "/portal/me/inbox": {
+      "get": {
+        "operationId": "Portal_inbox",
+        "parameters": [
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InboxDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "[Root Record assumption] Consent requests waiting for my decision (with who may approve), my decisions, and birth registrations to confirm",
+        "tags": [
+          "Portal",
+          "portal"
+        ]
+      }
+    },
+    "/portal/me/family": {
+      "get": {
+        "operationId": "Portal_family",
+        "parameters": [
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FamilyDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "[Root Record assumption] My children (from MOI via CamDX) or, for a young person, my own record id",
+        "tags": [
+          "Portal",
+          "portal"
+        ]
+      }
+    },
+    "/portal/me/id-card": {
+      "get": {
+        "operationId": "Portal_idCard",
+        "parameters": [
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyIdCardDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "[Root Record assumption] My national ID card, from the national ID register (MOI getIdCard via CamDX); null before a first card",
+        "tags": [
+          "Portal",
+          "portal"
+        ]
+      }
+    },
+    "/portal/me/family-book": {
+      "get": {
+        "operationId": "Portal_familyBook",
+        "parameters": [
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyFamilyBookDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "[Root Record assumption] The family book I hold (head of family or spouse), from the commune police (family-book-get via CamDX); null if none",
+        "tags": [
+          "Portal",
+          "portal"
+        ]
+      }
+    },
+    "/portal/me/birth-requests": {
+      "post": {
+        "operationId": "Portal_requestBirthCertificate",
+        "parameters": [
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BirthRequestsDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "[Root Record assumption] Ask for the birth certificate of my newborn. The portal sends my ID number (from my session) to MOI (requestBirthRegistration via CamDX); MOI pulls the hospital notice from MoH and creates the commune’s draft. No notice → 404 NO_BIRTH_NOTICE",
+        "tags": [
+          "Portal",
+          "portal"
+        ]
+      },
+      "get": {
+        "operationId": "Portal_birthCertificateRequests",
+        "parameters": [
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BirthRequestsDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "[Root Record assumption] My birth certificate requests and where they are (MOI listBirthRegistrationRequests via CamDX)",
+        "tags": [
+          "Portal",
+          "portal"
+        ]
+      }
+    },
+    "/portal/me/birth-requests/{id}": {
+      "patch": {
+        "operationId": "Portal_updateBirthCertificateRequest",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BirthRequestNamesInDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BirthRequestDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "[Root Record assumption] Fix the child’s names while the commune has not sent it yet (MOI updateBirthRegistrationRequest via CamDX). Any ERROR → 422, nothing saved",
+        "tags": [
+          "Portal",
+          "portal"
+        ]
+      }
+    },
+    "/portal/me/registrations/{id}/confirm": {
+      "post": {
+        "operationId": "Portal_confirm",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfirmedDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "[Root Record assumption] A parent (or the person themself, 15+) confirms a birth registration → MOI issues the root record (confirmRegistration via CamDX)",
+        "tags": [
+          "Portal",
+          "portal"
+        ]
+      }
+    },
+    "/portal/consent-requests": {
+      "post": {
+        "operationId": "Portal_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateConsentRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsentRequestDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
+        "summary": "[Root Record assumption] [gateway only] An institution asks for consent; the requester is the calling CamDX member. The family decides in the portal",
+        "tags": [
+          "Portal",
+          "portal-consent"
+        ]
+      }
+    },
+    "/portal/consent-requests/{id}": {
+      "get": {
+        "operationId": "Portal_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsentRequestDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Portal",
+          "portal-consent"
+        ]
+      }
+    },
+    "/portal/consent-requests/{id}/token": {
+      "get": {
+        "operationId": "Portal_token",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
+        "summary": "[Root Record assumption] [gateway only] Requester collects the approved consent token, signed by the portal (once)",
+        "tags": [
+          "Portal",
+          "portal-consent"
+        ]
+      }
+    },
+    "/portal/consent-requests/{id}/approve": {
+      "post": {
+        "operationId": "Portal_approve",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApproveResultDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "[Root Record assumption] Approve. Under 15 (or 15+ not yet signed in to the portal): a guardian on the birth record; 15+ with a portal account: only the subject. The token goes to the requester, not the browser",
+        "tags": [
+          "Portal",
+          "portal-consent"
+        ]
+      }
+    },
+    "/portal/consent-requests/{id}/reject": {
+      "post": {
+        "operationId": "Portal_reject",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsentRequestDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Portal",
+          "portal-consent"
+        ]
+      }
+    },
+    "/portal/consent-requests/{id}/revoke": {
+      "post": {
+        "operationId": "Portal_revoke",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsentRequestDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "[Root Record assumption] Withdraw an approved consent. CamDX refuses its token from then on (consent.revoked), even before it expires; the requester is told",
+        "tags": [
+          "Portal",
+          "portal-consent"
+        ]
+      }
+    },
+    "/portal/consents": {
+      "get": {
+        "operationId": "Portal_list",
+        "parameters": [
+          {
+            "name": "subject",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "example": "1760895687",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ConsentHistoryDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "summary": "[Root Record assumption] Family view: consent requests and decisions for a subject (no tokens)",
+        "tags": [
+          "Portal",
+          "portal-consent"
+        ]
+      }
+    },
+    "/portal/events": {
+      "post": {
+        "operationId": "Portal_onEvent",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GatewayEventDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "[Root Record assumption] [gateway only] Event delivery (registration.awaiting_parent)",
+        "tags": [
+          "Portal",
+          "portal"
+        ]
+      }
+    },
     "/moeys/schools": {
       "get": {
         "operationId": "Moeys_schools",
@@ -2325,7 +2605,7 @@
             }
           }
         },
-        "summary": "Ask the family (CamDigiKey, via CamDX) for the fields a school needs",
+        "summary": "Ask the family (citizen portal, via CamDX) for the fields a school needs",
         "tags": [
           "moeys-school"
         ]
@@ -2948,7 +3228,7 @@
             "gateway-signature": []
           }
         ],
-        "summary": "[gateway only, CamDigiKey] family-book-get: the family book the signed-in holder keeps (head of family or spouse)",
+        "summary": "[gateway only, citizen portal] family-book-get: the family book the signed-in holder keeps (head of family or spouse)",
         "tags": [
           "commune-police"
         ]
@@ -3083,7 +3363,7 @@
   },
   "info": {
     "title": "Root Record — institution mocks",
-    "description": "MOH, MOI civil registry (birth record owner), CamDigiKey (KYC mirror + consent extension), MOEYS school, GDI national ID, Passport, commune police (family books). Endpoints marked [gateway only] reject calls that do not carry a CamDX gateway signature. Only the CamDigiKey KYC endpoints follow a published API; the other contracts are assumptions to confirm with each ministry.",
+    "description": "MOH, MOI civil registry (birth record owner), CamDigiKey (identity only: KYC mirror + sign-in extension), citizen portal (consent and online services), MOEYS school, GDI national ID, Passport, commune police (family books). Endpoints marked [gateway only] reject calls that do not carry a CamDX gateway signature. Only the CamDigiKey KYC endpoints follow a published API; the other contracts are assumptions to confirm with each ministry.",
     "version": "0.3.0",
     "contact": {}
   },
@@ -3105,12 +3385,16 @@
       "description": "CamDigiKey KYC — mirrors the published API (/r1/CAMBODIA/GOV/CAMDX-20201222/CAMDIGIKEY_KYC/{info-v2.1 | info-face-v2.1 | ocr-idcard-v2.1})."
     },
     {
-      "name": "camdigikey-consent",
-      "description": "Consent requests and tokens. Root Record extension (not part of the real CamDigiKey API)."
+      "name": "camdigikey-app",
+      "description": "CamDigiKey app: identity only (account from an ID card, sign-in, digital ID card, Login with CamDigiKey and identity assertions). Root Record extension (not part of the real CamDigiKey API)."
     },
     {
-      "name": "camdigikey-app",
-      "description": "Citizen app (sign-in, inbox, decisions). Root Record extension (not part of the real CamDigiKey API)."
+      "name": "portal",
+      "description": "Citizen portal (a CamDX member): sign in with a CamDigiKey identity assertion, approvals, birth confirmations, birth certificate requests, own records. Assumed contract — to confirm with the ministry."
+    },
+    {
+      "name": "portal-consent",
+      "description": "Consent requests and portal-signed consent tokens (the citizen portal collects consent; CamDigiKey takes no part). Assumed contract — to confirm with the ministry."
     },
     {
       "name": "moeys-school",
@@ -3977,7 +4261,7 @@
               "MOTHER",
               "FATHER"
             ],
-            "description": "Which parent asked (CamDigiKey vouched for the ID number)"
+            "description": "Which parent asked (in the portal, signed in with CamDigiKey; or in the CamDX sandbox)"
           },
           "requestedByNid": {
             "type": "string"
@@ -3988,8 +4272,10 @@
           "channel": {
             "type": "string",
             "enum": [
-              "PORTAL"
-            ]
+              "PORTAL",
+              "CAMDX_SANDBOX"
+            ],
+            "description": "Our citizen portal, or a request imported from the CamDX Hackathon sandbox"
           },
           "parentEditedAt": {
             "type": "string",
@@ -4113,7 +4399,7 @@
               "PARENT",
               "SUBJECT"
             ],
-            "description": "Who confirms in CamDigiKey: a parent, or the person themself (15+, with an ID card)"
+            "description": "Who confirms in the citizen portal: a parent, or the person themself (15+, with an ID card)"
           },
           "commune": {
             "description": "Commune/sangkat of the parents’ residence: receives the notice and issues the record",
@@ -4207,7 +4493,7 @@
           "requesterNid": {
             "type": "string",
             "example": "100000004",
-            "description": "The parent’s ID number, as CamDigiKey vouches for it (never from the browser)"
+            "description": "The parent’s ID number, from their portal session (proved by CamDigiKey at sign-in, never from the browser)"
           }
         },
         "required": [
@@ -4232,7 +4518,7 @@
               "AWAITING_PARENT",
               "CONFIRMED"
             ],
-            "description": "DRAFT: the commune checks it; AWAITING_PARENT: confirm in CamDigiKey"
+            "description": "DRAFT: the commune checks it; AWAITING_PARENT: confirm in the citizen portal"
           },
           "requestedAt": {
             "type": "string"
@@ -4335,7 +4621,7 @@
           "requesterNid": {
             "type": "string",
             "example": "100000004",
-            "description": "The parent’s ID number, as CamDigiKey vouches for it (never from the browser)"
+            "description": "The parent’s ID number, from their portal session (proved by CamDigiKey at sign-in, never from the browser)"
           },
           "lastNameKh": {
             "type": "string"
@@ -4524,7 +4810,7 @@
           "subjectIdNumber": {
             "type": "string",
             "example": "100000010",
-            "description": "The person’s own national ID card number. From 15, with it, only they confirm in CamDigiKey"
+            "description": "The person’s own national ID card number. From 15, with it, only they confirm in the citizen portal"
           },
           "paper": {
             "$ref": "#/components/schemas/PaperEntryDto"
@@ -4690,7 +4976,7 @@
           "subjectIdNumber": {
             "type": "string",
             "example": "100000010",
-            "description": "The person’s own national ID card number. From 15, with it, only they confirm in CamDigiKey"
+            "description": "The person’s own national ID card number. From 15, with it, only they confirm in the citizen portal"
           },
           "birthSetting": {
             "type": "string",
@@ -5877,6 +6163,289 @@
           "path"
         ]
       },
+      "SandboxStatusDto": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "SANDBOX_ENABLED=true and a team token in the root .env"
+          }
+        },
+        "required": [
+          "enabled"
+        ]
+      },
+      "SandboxPersonSummaryDto": {
+        "type": "object",
+        "properties": {
+          "nameKh": {
+            "type": "string",
+            "example": "អ៊ុក កុសល"
+          },
+          "nameEn": {
+            "type": "string",
+            "example": "OUK Kosal"
+          },
+          "gender": {
+            "type": "string",
+            "example": "M"
+          }
+        },
+        "required": [
+          "nameKh",
+          "nameEn",
+          "gender"
+        ]
+      },
+      "SandboxRequestDto": {
+        "type": "object",
+        "properties": {
+          "applicationId": {
+            "type": "string",
+            "example": "SERVICE-APPLICATION-0001"
+          },
+          "serviceName": {
+            "type": "string",
+            "example": "Birth registration"
+          },
+          "submittedAt": {
+            "type": "string",
+            "nullable": true,
+            "example": "2026-12-02T09:00:00+07:00"
+          },
+          "status": {
+            "type": "string",
+            "example": "SUBMITTED"
+          },
+          "applicant": {
+            "description": "The parent who asked",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SandboxPersonSummaryDto"
+              }
+            ]
+          },
+          "child": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SandboxPersonSummaryDto"
+              }
+            ]
+          },
+          "noticeId": {
+            "type": "string",
+            "nullable": true,
+            "example": "BIRTH-NOTICE-0007",
+            "description": "The MoH birth notice the request is about (needed to import)"
+          },
+          "birthDate": {
+            "type": "string",
+            "nullable": true,
+            "example": "2026-11-20"
+          },
+          "areaKh": {
+            "type": "string",
+            "nullable": true,
+            "example": "សង្កាត់ទន្លេបាសាក់"
+          },
+          "areaEn": {
+            "type": "string",
+            "nullable": true,
+            "example": "Tonle Basak"
+          },
+          "facilityName": {
+            "type": "string",
+            "nullable": true,
+            "example": "Tonle Basak community clinic"
+          },
+          "registrationId": {
+            "type": "string",
+            "nullable": true,
+            "description": "Our draft, once imported"
+          },
+          "registrationStatus": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "applicationId",
+          "serviceName",
+          "submittedAt",
+          "status",
+          "applicant",
+          "child",
+          "noticeId",
+          "birthDate",
+          "areaKh",
+          "areaEn",
+          "facilityName",
+          "registrationId",
+          "registrationStatus"
+        ]
+      },
+      "SandboxCallDto": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "MOH",
+              "MOI",
+              "MOP"
+            ]
+          },
+          "path": {
+            "type": "string",
+            "example": "/moi/open-api/v1/service-applications/SERVICE-APPLICATION-0001"
+          },
+          "status": {
+            "type": "number",
+            "example": 200
+          },
+          "ms": {
+            "type": "number",
+            "example": 84
+          }
+        },
+        "required": [
+          "source",
+          "path",
+          "status",
+          "ms"
+        ]
+      },
+      "SandboxRequestsDto": {
+        "type": "object",
+        "properties": {
+          "total": {
+            "type": "number",
+            "description": "Birth registration requests in the sandbox"
+          },
+          "submitted": {
+            "type": "number",
+            "description": "Of which SUBMITTED (waiting for the commune)"
+          },
+          "byStatus": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "number"
+            },
+            "example": {
+              "COMPLETED": 24,
+              "SUBMITTED": 1,
+              "REJECTED": 1,
+              "DRAFT": 1
+            }
+          },
+          "requests": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SandboxRequestDto"
+            }
+          },
+          "calls": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SandboxCallDto"
+            }
+          }
+        },
+        "required": [
+          "total",
+          "submitted",
+          "byStatus",
+          "requests",
+          "calls"
+        ]
+      },
+      "ImportNoteDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "REQUESTED_BY"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ]
+      },
+      "SandboxApplicationDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "SERVICE-APPLICATION-0001"
+          },
+          "status": {
+            "type": "string",
+            "example": "SUBMITTED"
+          },
+          "applicantId": {
+            "type": "string",
+            "example": "PERSON-0007"
+          },
+          "submittedAt": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "applicantId",
+          "submittedAt"
+        ]
+      },
+      "SandboxImportDto": {
+        "type": "object",
+        "properties": {
+          "registrationId": {
+            "type": "string",
+            "description": "Our draft at the commune of the family’s residence"
+          },
+          "alreadyImported": {
+            "type": "boolean",
+            "description": "Imported before: the same draft is returned"
+          },
+          "notes": {
+            "description": "Who asked, and what the import assumed or could not do",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ImportNoteDto"
+            }
+          },
+          "calls": {
+            "description": "Every sandbox call, in order",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SandboxCallDto"
+            }
+          },
+          "application": {
+            "description": "The sandbox request imported",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SandboxApplicationDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "registrationId",
+          "alreadyImported",
+          "notes",
+          "calls",
+          "application"
+        ]
+      },
       "LoginDto": {
         "type": "object",
         "properties": {
@@ -6005,6 +6574,386 @@
           "dob",
           "issuedDate",
           "expiredDate"
+        ]
+      },
+      "IdentityAssertionDto": {
+        "type": "object",
+        "properties": {
+          "identityAssertion": {
+            "type": "string",
+            "description": "JWT signed by CamDigiKey (iss CAMDIGIKEY, aud PORTAL): who the holder is, nothing more. Two minutes, single use"
+          },
+          "expiresAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "identityAssertion",
+          "expiresAt"
+        ]
+      },
+      "MyIdCardDto": {
+        "type": "object",
+        "properties": {
+          "card": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/NationalIdCardDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "card"
+        ]
+      },
+      "KycRequestDto": {
+        "type": "object",
+        "properties": {
+          "idNumber": {
+            "type": "string",
+            "example": "100000001"
+          },
+          "firstNameKh": {
+            "type": "string",
+            "example": "ចន្ទនារី"
+          },
+          "lastNameKh": {
+            "type": "string",
+            "example": "សុខ"
+          },
+          "firstNameEn": {
+            "type": "string",
+            "example": "CHANNARY"
+          },
+          "lastNameEn": {
+            "type": "string",
+            "example": "SOK"
+          },
+          "gender": {
+            "type": "string",
+            "enum": [
+              "M",
+              "F"
+            ]
+          },
+          "dob": {
+            "type": "string",
+            "example": "1995-03-12"
+          },
+          "issuedDate": {
+            "type": "string",
+            "example": "2022-04-18"
+          },
+          "expiredDate": {
+            "type": "string",
+            "example": "2032-04-18"
+          }
+        },
+        "required": [
+          "idNumber",
+          "firstNameKh",
+          "lastNameKh",
+          "firstNameEn",
+          "lastNameEn",
+          "gender",
+          "dob",
+          "issuedDate",
+          "expiredDate"
+        ]
+      },
+      "KycDataDto": {
+        "type": "object",
+        "properties": {
+          "idNumber": {
+            "type": "string"
+          },
+          "score": {
+            "type": "number",
+            "description": "Share of the submitted fields that match (0–100)",
+            "example": 100
+          },
+          "incorrectFields": {
+            "example": [],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "idNumber",
+          "score",
+          "incorrectFields"
+        ]
+      },
+      "KycResponseDto": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "number",
+            "example": 0,
+            "description": "0 = success"
+          },
+          "message": {
+            "type": "string",
+            "example": "Success"
+          },
+          "data": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/KycDataDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "error",
+          "message",
+          "data"
+        ]
+      },
+      "CreateLoginRequestDto": {
+        "type": "object",
+        "properties": {
+          "client": {
+            "type": "string",
+            "description": "Name of the website asking, shown on the phone",
+            "example": "Citizen portal"
+          }
+        }
+      },
+      "LoginRequestDto": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string",
+            "example": "482913"
+          },
+          "client": {
+            "type": "string",
+            "example": "Citizen portal"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "APPROVED",
+              "REJECTED",
+              "EXPIRED"
+            ]
+          },
+          "expiresAt": {
+            "type": "string"
+          },
+          "qrPayload": {
+            "type": "string",
+            "description": "Payload of the QR code the website shows",
+            "example": "camdigikey://login?request=…"
+          }
+        },
+        "required": [
+          "requestId",
+          "code",
+          "client",
+          "status",
+          "expiresAt",
+          "qrPayload"
+        ]
+      },
+      "ApproverDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "nid": {
+            "type": "string",
+            "nullable": true
+          },
+          "rootRecordId": {
+            "type": "string",
+            "nullable": true
+          },
+          "nameKh": {
+            "type": "string"
+          },
+          "nameLatin": {
+            "type": "string"
+          },
+          "dateOfBirth": {
+            "type": "string"
+          },
+          "age": {
+            "type": "number"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "ADULT",
+              "YOUNG_PERSON"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "nid",
+          "rootRecordId",
+          "nameKh",
+          "nameLatin",
+          "dateOfBirth",
+          "age",
+          "kind"
+        ]
+      },
+      "LoginRequestPollDto": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string",
+            "example": "482913"
+          },
+          "client": {
+            "type": "string",
+            "example": "Citizen portal"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "APPROVED",
+              "REJECTED",
+              "EXPIRED"
+            ]
+          },
+          "expiresAt": {
+            "type": "string"
+          },
+          "qrPayload": {
+            "type": "string",
+            "description": "Payload of the QR code the website shows",
+            "example": "camdigikey://login?request=…"
+          },
+          "user": {
+            "nullable": true,
+            "description": "The holder who approved",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ApproverDto"
+              }
+            ]
+          },
+          "identityAssertion": {
+            "type": "string",
+            "nullable": true,
+            "description": "Identity assertion for the website (JWT signed by CamDigiKey, two minutes, single use): returned once, on the first poll after approval"
+          }
+        },
+        "required": [
+          "requestId",
+          "code",
+          "client",
+          "status",
+          "expiresAt",
+          "qrPayload",
+          "user",
+          "identityAssertion"
+        ]
+      },
+      "OpenSessionDto": {
+        "type": "object",
+        "properties": {
+          "assertion": {
+            "type": "string",
+            "description": "Identity assertion from Login with CamDigiKey (JWT signed by CamDigiKey, aud PORTAL, two minutes, single use)"
+          }
+        },
+        "required": [
+          "assertion"
+        ]
+      },
+      "PortalUserDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The CamDigiKey user id"
+          },
+          "nid": {
+            "type": "string",
+            "nullable": true
+          },
+          "rootRecordId": {
+            "type": "string",
+            "nullable": true
+          },
+          "nameKh": {
+            "type": "string"
+          },
+          "nameLatin": {
+            "type": "string"
+          },
+          "dateOfBirth": {
+            "type": "string"
+          },
+          "age": {
+            "type": "number"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "ADULT",
+              "YOUNG_PERSON"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "nid",
+          "rootRecordId",
+          "nameKh",
+          "nameLatin",
+          "dateOfBirth",
+          "age",
+          "kind"
+        ]
+      },
+      "PortalSessionDto": {
+        "type": "object",
+        "properties": {
+          "sessionToken": {
+            "type": "string",
+            "description": "Portal session (Bearer) — the portal’s own, not a CamDigiKey session"
+          },
+          "user": {
+            "$ref": "#/components/schemas/PortalUserDto"
+          }
+        },
+        "required": [
+          "sessionToken",
+          "user"
+        ]
+      },
+      "SignedOutDto": {
+        "type": "object",
+        "properties": {
+          "signedOut": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "signedOut"
         ]
       },
       "SubjectDto": {
@@ -6210,6 +7159,7 @@
             }
           },
           "recentDecisions": {
+            "description": "Decided requests (newest first): approved ones can be withdrawn",
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/InboxConsentDto"
@@ -6325,23 +7275,6 @@
         "required": [
           "self",
           "children"
-        ]
-      },
-      "MyIdCardDto": {
-        "type": "object",
-        "properties": {
-          "card": {
-            "nullable": true,
-            "type": "object",
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/NationalIdCardDto"
-              }
-            ]
-          }
-        },
-        "required": [
-          "card"
         ]
       },
       "HouseholdDto": {
@@ -6771,7 +7704,8 @@
             "type": "string"
           },
           "consentToken": {
-            "type": "string"
+            "type": "string",
+            "description": "Consent JWT signed by the citizen portal (iss PORTAL)"
           },
           "expiresAt": {
             "type": "string"
@@ -6888,268 +7822,6 @@
           "decidedAt",
           "createdAt",
           "approverName"
-        ]
-      },
-      "KycRequestDto": {
-        "type": "object",
-        "properties": {
-          "idNumber": {
-            "type": "string",
-            "example": "100000001"
-          },
-          "firstNameKh": {
-            "type": "string",
-            "example": "ចន្ទនារី"
-          },
-          "lastNameKh": {
-            "type": "string",
-            "example": "សុខ"
-          },
-          "firstNameEn": {
-            "type": "string",
-            "example": "CHANNARY"
-          },
-          "lastNameEn": {
-            "type": "string",
-            "example": "SOK"
-          },
-          "gender": {
-            "type": "string",
-            "enum": [
-              "M",
-              "F"
-            ]
-          },
-          "dob": {
-            "type": "string",
-            "example": "1995-03-12"
-          },
-          "issuedDate": {
-            "type": "string",
-            "example": "2022-04-18"
-          },
-          "expiredDate": {
-            "type": "string",
-            "example": "2032-04-18"
-          }
-        },
-        "required": [
-          "idNumber",
-          "firstNameKh",
-          "lastNameKh",
-          "firstNameEn",
-          "lastNameEn",
-          "gender",
-          "dob",
-          "issuedDate",
-          "expiredDate"
-        ]
-      },
-      "KycDataDto": {
-        "type": "object",
-        "properties": {
-          "idNumber": {
-            "type": "string"
-          },
-          "score": {
-            "type": "number",
-            "description": "Share of the submitted fields that match (0–100)",
-            "example": 100
-          },
-          "incorrectFields": {
-            "example": [],
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          }
-        },
-        "required": [
-          "idNumber",
-          "score",
-          "incorrectFields"
-        ]
-      },
-      "KycResponseDto": {
-        "type": "object",
-        "properties": {
-          "error": {
-            "type": "number",
-            "example": 0,
-            "description": "0 = success"
-          },
-          "message": {
-            "type": "string",
-            "example": "Success"
-          },
-          "data": {
-            "nullable": true,
-            "type": "object",
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/KycDataDto"
-              }
-            ]
-          }
-        },
-        "required": [
-          "error",
-          "message",
-          "data"
-        ]
-      },
-      "CreateLoginRequestDto": {
-        "type": "object",
-        "properties": {
-          "client": {
-            "type": "string",
-            "description": "Name of the website asking, shown on the phone",
-            "example": "Citizen portal"
-          }
-        }
-      },
-      "LoginRequestDto": {
-        "type": "object",
-        "properties": {
-          "requestId": {
-            "type": "string"
-          },
-          "code": {
-            "type": "string",
-            "example": "482913"
-          },
-          "client": {
-            "type": "string",
-            "example": "Citizen portal"
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "PENDING",
-              "APPROVED",
-              "REJECTED",
-              "EXPIRED"
-            ]
-          },
-          "expiresAt": {
-            "type": "string"
-          },
-          "qrPayload": {
-            "type": "string",
-            "description": "Payload of the QR code the website shows",
-            "example": "camdigikey://login?request=…"
-          }
-        },
-        "required": [
-          "requestId",
-          "code",
-          "client",
-          "status",
-          "expiresAt",
-          "qrPayload"
-        ]
-      },
-      "ApproverDto": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "nid": {
-            "type": "string",
-            "nullable": true
-          },
-          "rootRecordId": {
-            "type": "string",
-            "nullable": true
-          },
-          "nameKh": {
-            "type": "string"
-          },
-          "nameLatin": {
-            "type": "string"
-          },
-          "dateOfBirth": {
-            "type": "string"
-          },
-          "age": {
-            "type": "number"
-          },
-          "kind": {
-            "type": "string",
-            "enum": [
-              "ADULT",
-              "YOUNG_PERSON"
-            ]
-          }
-        },
-        "required": [
-          "id",
-          "nid",
-          "rootRecordId",
-          "nameKh",
-          "nameLatin",
-          "dateOfBirth",
-          "age",
-          "kind"
-        ]
-      },
-      "LoginRequestPollDto": {
-        "type": "object",
-        "properties": {
-          "requestId": {
-            "type": "string"
-          },
-          "code": {
-            "type": "string",
-            "example": "482913"
-          },
-          "client": {
-            "type": "string",
-            "example": "Citizen portal"
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "PENDING",
-              "APPROVED",
-              "REJECTED",
-              "EXPIRED"
-            ]
-          },
-          "expiresAt": {
-            "type": "string"
-          },
-          "qrPayload": {
-            "type": "string",
-            "description": "Payload of the QR code the website shows",
-            "example": "camdigikey://login?request=…"
-          },
-          "user": {
-            "nullable": true,
-            "description": "The holder who approved",
-            "type": "object",
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/ApproverDto"
-              }
-            ]
-          },
-          "sessionToken": {
-            "type": "string",
-            "nullable": true,
-            "description": "CamDigiKey session for the website: returned once, on the first poll after approval"
-          }
-        },
-        "required": [
-          "requestId",
-          "code",
-          "client",
-          "status",
-          "expiresAt",
-          "qrPayload",
-          "user",
-          "sessionToken"
         ]
       },
       "SchoolDto": {

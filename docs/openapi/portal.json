@@ -1,0 +1,2208 @@
+{
+  "openapi": "3.0.0",
+  "paths": {
+    "/portal/sessions": {
+      "post": {
+        "operationId": "Portal_openSession",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpenSessionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortalSessionDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "[Root Record assumption] Sign in with CamDigiKey: exchange the identity assertion (from the login request poll, or POST /camdigikey/me/identity-assertion) for a portal session. Bad, expired or reused assertion → 401",
+        "tags": [
+          "Portal",
+          "portal"
+        ]
+      }
+    },
+    "/portal/me": {
+      "get": {
+        "operationId": "Portal_me",
+        "parameters": [
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortalUserDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Portal",
+          "portal"
+        ]
+      }
+    },
+    "/portal/me/sign-out": {
+      "post": {
+        "operationId": "Portal_signOut",
+        "parameters": [
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignedOutDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Portal",
+          "portal"
+        ]
+      }
+    },
+    "/portal/me/inbox": {
+      "get": {
+        "operationId": "Portal_inbox",
+        "parameters": [
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InboxDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "[Root Record assumption] Consent requests waiting for my decision (with who may approve), my decisions, and birth registrations to confirm",
+        "tags": [
+          "Portal",
+          "portal"
+        ]
+      }
+    },
+    "/portal/me/family": {
+      "get": {
+        "operationId": "Portal_family",
+        "parameters": [
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FamilyDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "[Root Record assumption] My children (from MOI via CamDX) or, for a young person, my own record id",
+        "tags": [
+          "Portal",
+          "portal"
+        ]
+      }
+    },
+    "/portal/me/id-card": {
+      "get": {
+        "operationId": "Portal_idCard",
+        "parameters": [
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyIdCardDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "[Root Record assumption] My national ID card, from the national ID register (MOI getIdCard via CamDX); null before a first card",
+        "tags": [
+          "Portal",
+          "portal"
+        ]
+      }
+    },
+    "/portal/me/family-book": {
+      "get": {
+        "operationId": "Portal_familyBook",
+        "parameters": [
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyFamilyBookDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "[Root Record assumption] The family book I hold (head of family or spouse), from the commune police (family-book-get via CamDX); null if none",
+        "tags": [
+          "Portal",
+          "portal"
+        ]
+      }
+    },
+    "/portal/me/birth-requests": {
+      "post": {
+        "operationId": "Portal_requestBirthCertificate",
+        "parameters": [
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BirthRequestsDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "[Root Record assumption] Ask for the birth certificate of my newborn. The portal sends my ID number (from my session) to MOI (requestBirthRegistration via CamDX); MOI pulls the hospital notice from MoH and creates the commune’s draft. No notice → 404 NO_BIRTH_NOTICE",
+        "tags": [
+          "Portal",
+          "portal"
+        ]
+      },
+      "get": {
+        "operationId": "Portal_birthCertificateRequests",
+        "parameters": [
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BirthRequestsDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "[Root Record assumption] My birth certificate requests and where they are (MOI listBirthRegistrationRequests via CamDX)",
+        "tags": [
+          "Portal",
+          "portal"
+        ]
+      }
+    },
+    "/portal/me/birth-requests/{id}": {
+      "patch": {
+        "operationId": "Portal_updateBirthCertificateRequest",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BirthRequestNamesInDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BirthRequestDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "[Root Record assumption] Fix the child’s names while the commune has not sent it yet (MOI updateBirthRegistrationRequest via CamDX). Any ERROR → 422, nothing saved",
+        "tags": [
+          "Portal",
+          "portal"
+        ]
+      }
+    },
+    "/portal/me/registrations/{id}/confirm": {
+      "post": {
+        "operationId": "Portal_confirm",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfirmedDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "[Root Record assumption] A parent (or the person themself, 15+) confirms a birth registration → MOI issues the root record (confirmRegistration via CamDX)",
+        "tags": [
+          "Portal",
+          "portal"
+        ]
+      }
+    },
+    "/portal/consent-requests": {
+      "post": {
+        "operationId": "Portal_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateConsentRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsentRequestDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
+        "summary": "[Root Record assumption] [gateway only] An institution asks for consent; the requester is the calling CamDX member. The family decides in the portal",
+        "tags": [
+          "Portal",
+          "portal-consent"
+        ]
+      }
+    },
+    "/portal/consent-requests/{id}": {
+      "get": {
+        "operationId": "Portal_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsentRequestDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Portal",
+          "portal-consent"
+        ]
+      }
+    },
+    "/portal/consent-requests/{id}/token": {
+      "get": {
+        "operationId": "Portal_token",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
+        "summary": "[Root Record assumption] [gateway only] Requester collects the approved consent token, signed by the portal (once)",
+        "tags": [
+          "Portal",
+          "portal-consent"
+        ]
+      }
+    },
+    "/portal/consent-requests/{id}/approve": {
+      "post": {
+        "operationId": "Portal_approve",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApproveResultDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "[Root Record assumption] Approve. Under 15 (or 15+ not yet signed in to the portal): a guardian on the birth record; 15+ with a portal account: only the subject. The token goes to the requester, not the browser",
+        "tags": [
+          "Portal",
+          "portal-consent"
+        ]
+      }
+    },
+    "/portal/consent-requests/{id}/reject": {
+      "post": {
+        "operationId": "Portal_reject",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsentRequestDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Portal",
+          "portal-consent"
+        ]
+      }
+    },
+    "/portal/consent-requests/{id}/revoke": {
+      "post": {
+        "operationId": "Portal_revoke",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsentRequestDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "[Root Record assumption] Withdraw an approved consent. CamDX refuses its token from then on (consent.revoked), even before it expires; the requester is told",
+        "tags": [
+          "Portal",
+          "portal-consent"
+        ]
+      }
+    },
+    "/portal/consents": {
+      "get": {
+        "operationId": "Portal_list",
+        "parameters": [
+          {
+            "name": "subject",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "example": "1760895687",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ConsentHistoryDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "summary": "[Root Record assumption] Family view: consent requests and decisions for a subject (no tokens)",
+        "tags": [
+          "Portal",
+          "portal-consent"
+        ]
+      }
+    },
+    "/portal/events": {
+      "post": {
+        "operationId": "Portal_onEvent",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GatewayEventDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "[Root Record assumption] [gateway only] Event delivery (registration.awaiting_parent)",
+        "tags": [
+          "Portal",
+          "portal"
+        ]
+      }
+    }
+  },
+  "info": {
+    "title": "Citizen portal (mock)",
+    "description": "Assumed contract — to confirm with the ministry. This contract is what the Root Record prototype assumes; no public specification exists. Field names and paths may change once confirmed.",
+    "version": "0.3.0",
+    "contact": {},
+    "x-contract-status": "assumed"
+  },
+  "tags": [
+    {
+      "name": "portal",
+      "description": "Citizen portal (a CamDX member): sign in with a CamDigiKey identity assertion, approvals, birth confirmations, birth certificate requests, own records. Assumed contract — to confirm with the ministry."
+    },
+    {
+      "name": "portal-consent",
+      "description": "Consent requests and portal-signed consent tokens (the citizen portal collects consent; CamDigiKey takes no part). Assumed contract — to confirm with the ministry."
+    }
+  ],
+  "servers": [],
+  "components": {
+    "securitySchemes": {
+      "bearer": {
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "type": "http"
+      },
+      "gateway-signature": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-Gateway-Signature"
+      }
+    },
+    "schemas": {
+      "ApproveResultDto": {
+        "type": "object",
+        "properties": {
+          "consentId": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string"
+          },
+          "approverRole": {
+            "type": "string"
+          },
+          "requesterMember": {
+            "type": "string"
+          },
+          "purpose": {
+            "type": "string"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "subjectRootRecordId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "consentId",
+          "expiresAt",
+          "approverRole",
+          "requesterMember",
+          "purpose",
+          "fields",
+          "subjectRootRecordId"
+        ]
+      },
+      "BirthRecordRefDto": {
+        "type": "object",
+        "properties": {
+          "communeCode": {
+            "type": "string",
+            "example": "120101"
+          },
+          "registerBookNo": {
+            "type": "string",
+            "example": "01/2026"
+          },
+          "certificateNo": {
+            "type": "string",
+            "example": "0001"
+          },
+          "version": {
+            "type": "number",
+            "example": 1,
+            "description": "Birth record version the line was copied from"
+          }
+        },
+        "required": [
+          "communeCode",
+          "registerBookNo",
+          "certificateNo",
+          "version"
+        ]
+      },
+      "BirthRequestDto": {
+        "type": "object",
+        "properties": {
+          "registrationId": {
+            "type": "string"
+          },
+          "notificationRef": {
+            "type": "string",
+            "nullable": true,
+            "description": "The MoH birth notice it came from"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "DRAFT",
+              "AWAITING_PARENT",
+              "CONFIRMED"
+            ],
+            "description": "DRAFT: the commune checks it; AWAITING_PARENT: confirm in the citizen portal"
+          },
+          "requestedAt": {
+            "type": "string"
+          },
+          "requestedByYou": {
+            "type": "boolean",
+            "description": "This person asked (only they may change the names)"
+          },
+          "canEditNames": {
+            "type": "boolean",
+            "description": "The names can still be changed: a draft, and this person asked"
+          },
+          "parentEditedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "lastNameKh": {
+            "type": "string"
+          },
+          "firstNameKh": {
+            "type": "string"
+          },
+          "lastNameEn": {
+            "type": "string"
+          },
+          "firstNameEn": {
+            "type": "string"
+          },
+          "gender": {
+            "type": "string",
+            "enum": [
+              "M",
+              "F"
+            ]
+          },
+          "dob": {
+            "type": "string"
+          },
+          "commune": {
+            "description": "The commune/sangkat that registers the birth",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ReceivingCommuneDto"
+              }
+            ]
+          },
+          "residenceAtBirth": {
+            "$ref": "#/components/schemas/ResidenceDto"
+          },
+          "issues": {
+            "description": "Rule checks on the names (other issues are for the clerk)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ValidationIssueDto"
+            }
+          },
+          "kidc": {
+            "type": "string",
+            "nullable": true,
+            "description": "KIDC, once confirmed"
+          }
+        },
+        "required": [
+          "registrationId",
+          "notificationRef",
+          "status",
+          "requestedAt",
+          "requestedByYou",
+          "canEditNames",
+          "parentEditedAt",
+          "lastNameKh",
+          "firstNameKh",
+          "lastNameEn",
+          "firstNameEn",
+          "gender",
+          "dob",
+          "commune",
+          "residenceAtBirth",
+          "issues",
+          "kidc"
+        ]
+      },
+      "BirthRequestNamesInDto": {
+        "type": "object",
+        "properties": {
+          "lastNameKh": {
+            "type": "string",
+            "example": "កែវ"
+          },
+          "firstNameKh": {
+            "type": "string",
+            "example": "សុវណ្ណ"
+          },
+          "lastNameEn": {
+            "type": "string",
+            "example": "KEO"
+          },
+          "firstNameEn": {
+            "type": "string",
+            "example": "SOVANN"
+          }
+        }
+      },
+      "BirthRequestsDto": {
+        "type": "object",
+        "properties": {
+          "requests": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BirthRequestDto"
+            }
+          }
+        },
+        "required": [
+          "requests"
+        ]
+      },
+      "ChildSummaryDto": {
+        "type": "object",
+        "properties": {
+          "nameKh": {
+            "type": "string",
+            "description": "Family + given name (Khmer)"
+          },
+          "nameEn": {
+            "type": "string",
+            "description": "Family + given name (Latin)"
+          },
+          "gender": {
+            "type": "string"
+          },
+          "dob": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "nameKh",
+          "nameEn",
+          "gender",
+          "dob"
+        ]
+      },
+      "ConfirmedDto": {
+        "type": "object",
+        "properties": {
+          "registrationId": {
+            "type": "string"
+          },
+          "kidc": {
+            "type": "string",
+            "description": "KIDC (prototype)"
+          },
+          "qrToken": {
+            "type": "string"
+          },
+          "registeredAt": {
+            "type": "string"
+          },
+          "familyBook": {
+            "nullable": true,
+            "description": "The commune police added the child to the family book (or opened a task); null while FEATURE_FAMILY_BOOK is off",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FamilyBookOutcomeDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "registrationId",
+          "kidc",
+          "qrToken",
+          "registeredAt",
+          "familyBook"
+        ]
+      },
+      "ConsentHistoryDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "requesterMember": {
+            "type": "string"
+          },
+          "purpose": {
+            "type": "string"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "subjectRootRecordId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "APPROVED",
+              "REJECTED",
+              "REVOKED"
+            ],
+            "description": "REVOKED: approved, then withdrawn by the family"
+          },
+          "approverRole": {
+            "type": "string",
+            "nullable": true
+          },
+          "approverRule": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "GUARDIAN",
+              "SUBJECT"
+            ]
+          },
+          "decidedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "approverName": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "requesterMember",
+          "purpose",
+          "fields",
+          "subjectRootRecordId",
+          "status",
+          "approverRole",
+          "approverRule",
+          "decidedAt",
+          "createdAt",
+          "approverName"
+        ]
+      },
+      "ConsentRequestDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "requesterMember": {
+            "type": "string"
+          },
+          "purpose": {
+            "type": "string"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "subjectRootRecordId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "APPROVED",
+              "REJECTED",
+              "REVOKED"
+            ],
+            "description": "REVOKED: approved, then withdrawn by the family"
+          },
+          "approverRole": {
+            "type": "string",
+            "nullable": true
+          },
+          "approverRule": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "GUARDIAN",
+              "SUBJECT"
+            ]
+          },
+          "decidedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "requesterMember",
+          "purpose",
+          "fields",
+          "subjectRootRecordId",
+          "status",
+          "approverRole",
+          "approverRule",
+          "decidedAt",
+          "createdAt"
+        ]
+      },
+      "CreateConsentRequestDto": {
+        "type": "object",
+        "properties": {
+          "purpose": {
+            "type": "string",
+            "example": "SCHOOL_ENROLLMENT"
+          },
+          "fields": {
+            "type": "array",
+            "description": "Record fields, or dotted paths into a parent such as father.lastNameKh",
+            "example": [
+              "kidc",
+              "lastNameKh",
+              "firstNameKh",
+              "dob",
+              "mother.lastNameKh"
+            ],
+            "items": {
+              "type": "string",
+              "enum": [
+                "kidc",
+                "lastNameKh",
+                "firstNameKh",
+                "lastNameEn",
+                "firstNameEn",
+                "gender",
+                "dob",
+                "lunarDob",
+                "nationality",
+                "placeOfBirth",
+                "father",
+                "mother",
+                "residenceAtBirth",
+                "registerBookNo",
+                "certificateNo",
+                "registeredAt",
+                "issuedAtPlace",
+                "registrarName",
+                "father.lastNameKh",
+                "father.firstNameKh",
+                "father.lastNameEn",
+                "father.firstNameEn",
+                "father.nationality",
+                "father.dob",
+                "father.placeOfBirth",
+                "father.idNumber",
+                "mother.lastNameKh",
+                "mother.firstNameKh",
+                "mother.lastNameEn",
+                "mother.firstNameEn",
+                "mother.nationality",
+                "mother.dob",
+                "mother.placeOfBirth",
+                "mother.idNumber"
+              ]
+            }
+          },
+          "subjectRootRecordId": {
+            "type": "string",
+            "example": "1760895687",
+            "description": "KIDC (prototype, NSPI 2017–2026): 10 digits, reserved digit 1 or 9, 8 random digits, Mod 11 check digit"
+          }
+        },
+        "required": [
+          "purpose",
+          "fields",
+          "subjectRootRecordId"
+        ]
+      },
+      "FamilyBookDto": {
+        "type": "object",
+        "properties": {
+          "bookNo": {
+            "type": "string",
+            "example": "FB-120101-0035"
+          },
+          "issuedAt": {
+            "type": "string",
+            "example": "2021-11-15"
+          },
+          "issuedBy": {
+            "type": "string",
+            "example": "ប៉ុស្តិ៍នគរបាលរដ្ឋបាលសង្កាត់ទន្លេបាសាក់"
+          },
+          "updatedAt": {
+            "type": "string"
+          },
+          "household": {
+            "$ref": "#/components/schemas/HouseholdDto"
+          },
+          "residenceBookNo": {
+            "type": "string",
+            "nullable": true,
+            "example": "RB-120101-0035",
+            "description": "Residence book (សៀវភៅស្នាក់នៅ) of the same household"
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FamilyBookMemberDto"
+            }
+          }
+        },
+        "required": [
+          "bookNo",
+          "issuedAt",
+          "issuedBy",
+          "updatedAt",
+          "household",
+          "residenceBookNo",
+          "members"
+        ]
+      },
+      "FamilyBookEvidenceDto": {
+        "type": "object",
+        "properties": {
+          "service": {
+            "type": "string",
+            "example": "family-book-member-add"
+          },
+          "client": {
+            "type": "string",
+            "example": "CAMBODIA/GOV/MOI/CIVIL_REGISTRY"
+          },
+          "gatewayRequestId": {
+            "type": "string"
+          },
+          "recordRef": {
+            "$ref": "#/components/schemas/BirthRecordRefDto"
+          },
+          "receivedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "service",
+          "client",
+          "gatewayRequestId",
+          "recordRef",
+          "receivedAt"
+        ]
+      },
+      "FamilyBookMemberDto": {
+        "type": "object",
+        "properties": {
+          "seq": {
+            "type": "number",
+            "example": 3
+          },
+          "relationship": {
+            "type": "string",
+            "example": "កូន",
+            "description": "មេគ្រួសារ, ប្រពន្ធ, ប្តី or កូន"
+          },
+          "nid": {
+            "type": "string",
+            "nullable": true,
+            "example": "100000002"
+          },
+          "kidc": {
+            "type": "string",
+            "nullable": true,
+            "description": "KIDC (prototype)"
+          },
+          "lastNameKh": {
+            "type": "string",
+            "example": "កែវ"
+          },
+          "firstNameKh": {
+            "type": "string",
+            "example": "សុវណ្ណ"
+          },
+          "lastNameEn": {
+            "type": "string",
+            "example": "KEO"
+          },
+          "firstNameEn": {
+            "type": "string",
+            "example": "SOVANN"
+          },
+          "gender": {
+            "type": "string",
+            "enum": [
+              "M",
+              "F"
+            ]
+          },
+          "dob": {
+            "type": "string",
+            "example": "2026-12-10"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "COUNTER",
+              "MOI"
+            ],
+            "description": "COUNTER: written at the police post; MOI: added from a birth record over CamDX"
+          },
+          "evidence": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FamilyBookEvidenceDto"
+              }
+            ]
+          },
+          "addedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "seq",
+          "relationship",
+          "nid",
+          "kidc",
+          "lastNameKh",
+          "firstNameKh",
+          "lastNameEn",
+          "firstNameEn",
+          "gender",
+          "dob",
+          "source",
+          "evidence",
+          "addedAt"
+        ]
+      },
+      "FamilyBookOutcomeDto": {
+        "type": "object",
+        "properties": {
+          "familyBookNo": {
+            "type": "string",
+            "nullable": true,
+            "example": "FB-120101-0035"
+          },
+          "seq": {
+            "type": "number",
+            "nullable": true,
+            "example": 3
+          },
+          "relationship": {
+            "type": "string",
+            "nullable": true,
+            "example": "កូន"
+          },
+          "task": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FamilyBookTaskRefDto"
+              }
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ADDED",
+              "ALREADY_MEMBER",
+              "PENDING_TASK",
+              "FAILED"
+            ]
+          },
+          "gatewayRequestId": {
+            "type": "string",
+            "nullable": true,
+            "description": "CamDX request id of the call"
+          }
+        },
+        "required": [
+          "familyBookNo",
+          "seq",
+          "relationship",
+          "task",
+          "status",
+          "gatewayRequestId"
+        ]
+      },
+      "FamilyBookTaskRefDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "CREATE_FAMILY_BOOK",
+              "CHOOSE_FAMILY_BOOK"
+            ]
+          },
+          "titleKh": {
+            "type": "string",
+            "example": "ត្រូវបង្កើតសៀវភៅគ្រួសារ"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "titleKh"
+        ]
+      },
+      "FamilyChildDto": {
+        "type": "object",
+        "properties": {
+          "kidc": {
+            "type": "string"
+          },
+          "lastNameKh": {
+            "type": "string"
+          },
+          "firstNameKh": {
+            "type": "string"
+          },
+          "lastNameEn": {
+            "type": "string"
+          },
+          "firstNameEn": {
+            "type": "string"
+          },
+          "gender": {
+            "type": "string"
+          },
+          "dob": {
+            "type": "string"
+          },
+          "lunarDob": {
+            "type": "string",
+            "nullable": true
+          },
+          "relationship": {
+            "type": "string"
+          },
+          "registeredAt": {
+            "type": "string"
+          },
+          "qrToken": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kidc",
+          "lastNameKh",
+          "firstNameKh",
+          "lastNameEn",
+          "firstNameEn",
+          "gender",
+          "dob",
+          "lunarDob",
+          "relationship",
+          "registeredAt",
+          "qrToken"
+        ]
+      },
+      "FamilyDto": {
+        "type": "object",
+        "properties": {
+          "self": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SelfDto"
+              }
+            ]
+          },
+          "children": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FamilyChildDto"
+            }
+          }
+        },
+        "required": [
+          "self",
+          "children"
+        ]
+      },
+      "GatewayEventDto": {
+        "type": "object",
+        "properties": {
+          "eventId": {
+            "type": "string"
+          },
+          "eventType": {
+            "type": "string",
+            "enum": [
+              "record.created",
+              "record.corrected",
+              "consent.decided",
+              "consent.revoked",
+              "registration.awaiting_parent",
+              "correction.rejected",
+              "national_id.issued"
+            ]
+          },
+          "publisher": {
+            "type": "string"
+          },
+          "subjectRootRecordId": {
+            "type": "string"
+          },
+          "occurredAt": {
+            "type": "string"
+          },
+          "data": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "eventId",
+          "eventType",
+          "publisher",
+          "subjectRootRecordId",
+          "occurredAt",
+          "data"
+        ]
+      },
+      "HouseholdDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "HH-120101-0035"
+          },
+          "communeCode": {
+            "type": "string",
+            "example": "120101"
+          },
+          "villageCode": {
+            "type": "string",
+            "example": "12010103"
+          },
+          "addressKh": {
+            "type": "string",
+            "example": "ផ្ទះលេខ ១២ ផ្លូវ ៣០៨ ភូមិ៣ សង្កាត់ទន្លេបាសាក់ ខណ្ឌចំការមន រាជធានីភ្នំពេញ"
+          }
+        },
+        "required": [
+          "id",
+          "communeCode",
+          "villageCode",
+          "addressKh"
+        ]
+      },
+      "InboxConsentDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "requesterMember": {
+            "type": "string"
+          },
+          "purpose": {
+            "type": "string"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "subjectRootRecordId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "APPROVED",
+              "REJECTED",
+              "REVOKED"
+            ],
+            "description": "REVOKED: approved, then withdrawn by the family"
+          },
+          "approverRole": {
+            "type": "string",
+            "nullable": true
+          },
+          "approverRule": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "GUARDIAN",
+              "SUBJECT"
+            ]
+          },
+          "decidedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "subject": {
+            "$ref": "#/components/schemas/SubjectDto"
+          },
+          "canApprove": {
+            "type": "boolean"
+          },
+          "canRevoke": {
+            "type": "boolean",
+            "description": "An approved consent this user may withdraw (who approved it, or who decides for the person now)"
+          },
+          "blockedReason": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "ONLY_SUBJECT",
+              "NOT_A_GUARDIAN"
+            ]
+          },
+          "validForMinutes": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "requesterMember",
+          "purpose",
+          "fields",
+          "subjectRootRecordId",
+          "status",
+          "approverRole",
+          "approverRule",
+          "decidedAt",
+          "createdAt",
+          "subject",
+          "canApprove",
+          "canRevoke",
+          "blockedReason",
+          "validForMinutes"
+        ]
+      },
+      "InboxDto": {
+        "type": "object",
+        "properties": {
+          "consents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InboxConsentDto"
+            }
+          },
+          "recentDecisions": {
+            "description": "Decided requests (newest first): approved ones can be withdrawn",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InboxConsentDto"
+            }
+          },
+          "registrations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InboxRegistrationDto"
+            }
+          }
+        },
+        "required": [
+          "consents",
+          "recentDecisions",
+          "registrations"
+        ]
+      },
+      "InboxRegistrationDto": {
+        "type": "object",
+        "properties": {
+          "registrationId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "CONFIRMED"
+            ]
+          },
+          "child": {
+            "$ref": "#/components/schemas/ChildSummaryDto"
+          },
+          "placeOfBirth": {
+            "type": "string",
+            "nullable": true,
+            "description": "Place of birth (the hospital name stays with MoH)"
+          },
+          "confirmerRole": {
+            "type": "string",
+            "enum": [
+              "PARENT",
+              "SUBJECT"
+            ],
+            "description": "SUBJECT: the signed-in person confirms their own birth registration (15+)"
+          },
+          "kidc": {
+            "type": "string",
+            "nullable": true,
+            "description": "KIDC once confirmed"
+          },
+          "createdAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "registrationId",
+          "status",
+          "child",
+          "placeOfBirth",
+          "confirmerRole",
+          "kidc",
+          "createdAt"
+        ]
+      },
+      "MyFamilyBookDto": {
+        "type": "object",
+        "properties": {
+          "book": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FamilyBookDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "book"
+        ]
+      },
+      "MyIdCardDto": {
+        "type": "object",
+        "properties": {
+          "card": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/NationalIdCardDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "card"
+        ]
+      },
+      "NationalIdCardDto": {
+        "type": "object",
+        "properties": {
+          "nid": {
+            "type": "string",
+            "example": "100000001",
+            "description": "9-digit national ID number"
+          },
+          "lastNameKh": {
+            "type": "string",
+            "example": "សុខ"
+          },
+          "firstNameKh": {
+            "type": "string",
+            "example": "ចន្ទនារី"
+          },
+          "lastNameEn": {
+            "type": "string",
+            "example": "SOK"
+          },
+          "firstNameEn": {
+            "type": "string",
+            "example": "CHANNARY"
+          },
+          "gender": {
+            "type": "string",
+            "enum": [
+              "M",
+              "F"
+            ]
+          },
+          "dob": {
+            "type": "string",
+            "example": "1995-03-12"
+          },
+          "nationality": {
+            "type": "string",
+            "example": "KHM"
+          },
+          "heightCm": {
+            "type": "number",
+            "nullable": true,
+            "example": 158,
+            "description": "កំពស់ (cm)"
+          },
+          "placeOfBirth": {
+            "description": "ទីកន្លែងកំណើត",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PlaceDto"
+              }
+            ]
+          },
+          "address": {
+            "description": "អាសយដ្ឋាន: the registered residence",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PlaceDto"
+              }
+            ]
+          },
+          "distinguishingMarks": {
+            "type": "string",
+            "nullable": true,
+            "example": "ប្រជ្រុយ ០,៣ស.ម លើចិញ្ចើមស្តាំ",
+            "description": "ភិនភាគ: visible marks"
+          },
+          "issuedDate": {
+            "type": "string",
+            "example": "2022-04-18",
+            "description": "សុពលភាព from"
+          },
+          "expiredDate": {
+            "type": "string",
+            "example": "2032-04-18",
+            "description": "សុពលភាព to (10 years)"
+          },
+          "mrz": {
+            "minItems": 3,
+            "maxItems": 3,
+            "description": "Machine-readable zone (ICAO 9303 TD1, 3 × 30 characters)",
+            "example": [
+              "IDKHM1000000018<<<<<<<<<<<<<<<",
+              "9503124F3204186KHM<<<<<<<<<<<0",
+              "SOK<<CHANNARY<<<<<<<<<<<<<<<<<"
+            ],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "nid",
+          "lastNameKh",
+          "firstNameKh",
+          "lastNameEn",
+          "firstNameEn",
+          "gender",
+          "dob",
+          "nationality",
+          "heightCm",
+          "placeOfBirth",
+          "address",
+          "distinguishingMarks",
+          "issuedDate",
+          "expiredDate",
+          "mrz"
+        ]
+      },
+      "OpenSessionDto": {
+        "type": "object",
+        "properties": {
+          "assertion": {
+            "type": "string",
+            "description": "Identity assertion from Login with CamDigiKey (JWT signed by CamDigiKey, aud PORTAL, two minutes, single use)"
+          }
+        },
+        "required": [
+          "assertion"
+        ]
+      },
+      "PlaceDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "nullable": true,
+            "description": "Village code (Ministry of Planning 2023); null for a place abroad"
+          },
+          "village": {
+            "type": "string",
+            "example": "ភូមិ៣"
+          },
+          "commune": {
+            "type": "string",
+            "example": "សង្កាត់វត្តភ្នំ"
+          },
+          "district": {
+            "type": "string",
+            "example": "ខណ្ឌដូនពេញ"
+          },
+          "province": {
+            "type": "string",
+            "example": "រាជធានីភ្នំពេញ"
+          },
+          "country": {
+            "type": "string",
+            "example": "កម្ពុជា"
+          }
+        },
+        "required": [
+          "code",
+          "village",
+          "commune",
+          "district",
+          "province",
+          "country"
+        ]
+      },
+      "PortalSessionDto": {
+        "type": "object",
+        "properties": {
+          "sessionToken": {
+            "type": "string",
+            "description": "Portal session (Bearer) — the portal’s own, not a CamDigiKey session"
+          },
+          "user": {
+            "$ref": "#/components/schemas/PortalUserDto"
+          }
+        },
+        "required": [
+          "sessionToken",
+          "user"
+        ]
+      },
+      "PortalUserDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The CamDigiKey user id"
+          },
+          "nid": {
+            "type": "string",
+            "nullable": true
+          },
+          "rootRecordId": {
+            "type": "string",
+            "nullable": true
+          },
+          "nameKh": {
+            "type": "string"
+          },
+          "nameLatin": {
+            "type": "string"
+          },
+          "dateOfBirth": {
+            "type": "string"
+          },
+          "age": {
+            "type": "number"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "ADULT",
+              "YOUNG_PERSON"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "nid",
+          "rootRecordId",
+          "nameKh",
+          "nameLatin",
+          "dateOfBirth",
+          "age",
+          "kind"
+        ]
+      },
+      "ReceivingCommuneDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "120101"
+          },
+          "nameKh": {
+            "type": "string",
+            "example": "សង្កាត់ទន្លេបាសាក់"
+          },
+          "nameEn": {
+            "type": "string",
+            "example": "Tonle Basak"
+          }
+        },
+        "required": [
+          "code",
+          "nameKh",
+          "nameEn"
+        ]
+      },
+      "ResidenceDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "nullable": true,
+            "description": "Village code (Ministry of Planning 2023)"
+          },
+          "village": {
+            "type": "string",
+            "example": "ភូមិ៣"
+          },
+          "commune": {
+            "type": "string",
+            "example": "សង្កាត់ទន្លេបាសាក់"
+          },
+          "district": {
+            "type": "string",
+            "example": "ខណ្ឌចំការមន"
+          },
+          "province": {
+            "type": "string",
+            "example": "រាជធានីភ្នំពេញ"
+          }
+        },
+        "required": [
+          "code",
+          "village",
+          "commune",
+          "district",
+          "province"
+        ]
+      },
+      "SelfDto": {
+        "type": "object",
+        "properties": {
+          "rootRecordId": {
+            "type": "string"
+          },
+          "nameKh": {
+            "type": "string"
+          },
+          "nameLatin": {
+            "type": "string"
+          },
+          "dateOfBirth": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "rootRecordId",
+          "nameKh",
+          "nameLatin",
+          "dateOfBirth"
+        ]
+      },
+      "SignedOutDto": {
+        "type": "object",
+        "properties": {
+          "signedOut": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "signedOut"
+        ]
+      },
+      "SubjectDto": {
+        "type": "object",
+        "properties": {
+          "rootRecordId": {
+            "type": "string"
+          },
+          "nameKh": {
+            "type": "string",
+            "nullable": true
+          },
+          "nameLatin": {
+            "type": "string",
+            "nullable": true
+          },
+          "age": {
+            "type": "number",
+            "nullable": true
+          },
+          "isMe": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "rootRecordId",
+          "nameKh",
+          "nameLatin",
+          "age",
+          "isMe"
+        ]
+      },
+      "TokenDto": {
+        "type": "object",
+        "properties": {
+          "consentId": {
+            "type": "string"
+          },
+          "consentToken": {
+            "type": "string",
+            "description": "Consent JWT signed by the citizen portal (iss PORTAL)"
+          },
+          "expiresAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "consentId",
+          "consentToken",
+          "expiresAt"
+        ]
+      },
+      "ValidationIssueDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "GENDER_MISMATCH_HOSPITAL"
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "ERROR",
+              "WARNING"
+            ]
+          },
+          "field": {
+            "type": "string",
+            "example": "gender",
+            "description": "Field path, e.g. firstNameEn or mother.dob"
+          },
+          "errorType": {
+            "type": "string",
+            "example": "GENDER"
+          },
+          "message": {
+            "type": "string"
+          },
+          "details": {
+            "type": "object",
+            "nullable": true
+          }
+        },
+        "required": [
+          "code",
+          "severity",
+          "field",
+          "errorType",
+          "message"
+        ]
+      }
+    }
+  }
+}

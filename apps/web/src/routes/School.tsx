@@ -60,7 +60,7 @@ function AccessPanel({ ar, onDone }: { ar: I['AccessRequestDto']; onDone: () => 
             <span className="flex flex-wrap items-center gap-2">
               {t('school.filled')}
               <SourceBadge source="MOI" what={t('school.filled')} service="MOI/CIVIL_REGISTRY/getRecord" at={ar.updatedAt} />
-              <SourceBadge source="CamDigiKey" what="consent" service="CAMDIGIKEY/CONSENT/getConsentToken" at={ar.updatedAt} />
+              <SourceBadge source="Portal" what="consent" service="PORTAL/CITIZEN_SERVICES/getConsentToken" at={ar.updatedAt} />
             </span>
           }
         >

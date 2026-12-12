@@ -62,15 +62,15 @@ const PLAN_ALL: Plan[] = [
   { scenario: 'C', step: 'C3', expect: [] },
   { scenario: 'C', step: 'C4', expect: [{ pane: 'L', text: 'Filled from the root record via CamDX' }, { pane: 'L', text: 'HENG DALIN' }, { exchange: /getRecord/ }] },
   { scenario: 'C', step: 'C5', expect: [{ pane: 'L', text: /Enrolled|HENG DALIN/ }] },
-  // The mother withdraws her consent on the phone: CamDX keeps the withdrawal (consent.revoked) and refuses the token from then on.
+  // The mother withdraws her consent in the citizen portal: CamDX keeps the withdrawal (consent.revoked) and refuses the token from then on.
   { scenario: 'C', step: 'C6', expect: [{ pane: 'R', text: 'withdrawn' }, { exchange: /consent\.revoked/ }] },
   { scenario: 'D', step: 'D1', expect: [] },
-  // No ID card yet → no CamDigiKey account: the father's phone can approve, and says why.
-  { scenario: 'D', step: 'D2', expect: [{ pane: 'R', text: /PICH MAKARA is 15 but has no ID card yet/ }, { exchange: /createConsentRequest/ }] },
+  // No ID card yet → no CamDigiKey, so he cannot sign in: the father approves in the portal, which says why.
+  { scenario: 'D', step: 'D2', expect: [{ pane: 'R', text: /PICH MAKARA is 15 but has not signed in to the portal/ }, { exchange: /createConsentRequest/ }] },
   { scenario: 'D', step: 'D3', expect: [{ pane: 'L', text: 'Awaiting photo & fingerprints' }, { pane: 'L', text: 'PICH MAKARA' }] },
   { scenario: 'D', step: 'D4', expect: [{ pane: 'L', text: /Issued: \d{9}/ }, { exchange: /registerNationalId/ }, { exchange: /national_id\.issued · delivery/ }] },
-  // He opens CamDigiKey with the card; his phone then shows the card, read from the register.
-  { scenario: 'D', step: 'D5', expect: [{ pane: 'R', text: 'PICH<<MAKARA' }, { exchange: /getIdCard/ }] },
+  // He opens CamDigiKey with the card (eKYC) and signs in to the portal; both show the card, read from the register.
+  { scenario: 'D', step: 'D5', expect: [{ pane: 'L', text: 'PICH<<MAKARA' }, { pane: 'R', text: 'PICH<<MAKARA' }, { exchange: /getIdCard/ }] },
   { scenario: 'D', step: 'D6', expect: [{ pane: 'R', text: /Only .*PICH MAKARA.* can approve now/ }] },
   { scenario: 'D', step: 'D7', expect: [{ pane: 'L', text: 'under 15' }, { exchange: /SUBJECT_TOO_YOUNG/ }] },
   { scenario: 'E', step: 'E1', expect: [{ pane: 'L', text: 'TEP CHANMONEY' }, { pane: 'R', text: 'TEP CHANMONEY' }] },
@@ -197,7 +197,8 @@ test('rehearse the full demo through /presenter', async ({ page, context, reques
   await context.addInitScript(() => localStorage.setItem('rr:prefs', JSON.stringify({ lang: 'km', khmerNumerals: true, showLunar: true })));
   for (const [name, url] of [
     ['km-commune', '/commune?tab=records'],
-    ['km-citizen', '/citizen?as=U-100000004&tab=family'],
+    ['km-citizen', '/citizen?as=U-100000004'],
+    ['km-portal', '/portal?as=U-100000004'],
     ['km-school', '/school?school=S-PP-002'],
     ['km-exchange', '/exchange'],
     ...(FAMILY_BOOK ? ([['km-police', '/police?q=FB-120101-0035']] as const) : []),
@@ -274,9 +275,12 @@ test('backup plan: realtime stream down → polling, manual refresh, paste inste
   const ar = await (await request.post(`${INST}/moeys/access-requests`, { data: { schoolId: 'S-SR-001', rootRecordId: rid } })).json();
   await page.goto('/school?school=S-SR-001');
   await expect(page.getByText('Waiting for a parent to approve')).toBeVisible({ timeout: 10_000 });
-  const login = await (await request.post(`${INST}/camdigikey/login`, { data: { userId: 'U-100000004' } })).json();
+  // Sign in to the portal with CamDigiKey (identity assertion), then approve there.
+  const cdk = await (await request.post(`${INST}/camdigikey/login`, { data: { userId: 'U-100000004' } })).json();
+  const assertion = await (await request.post(`${INST}/camdigikey/me/identity-assertion`, { headers: { authorization: `Bearer ${cdk.sessionToken}` } })).json();
+  const portal = await (await request.post(`${INST}/portal/sessions`, { data: { assertion: assertion.identityAssertion } })).json();
   const t0 = Date.now();
-  await request.post(`${INST}/camdigikey/consent-requests/${ar.consentRequestId}/approve`, { headers: { authorization: `Bearer ${login.sessionToken}` } });
+  await request.post(`${INST}/portal/consent-requests/${ar.consentRequestId}/approve`, { headers: { authorization: `Bearer ${portal.sessionToken}` } });
   await expect(page.getByText('Filled from the root record via CamDX')).toBeVisible({ timeout: 12_000 });
   console.log(`polling fallback: school updated ${Date.now() - t0}ms after approval (stream blocked)`);
 

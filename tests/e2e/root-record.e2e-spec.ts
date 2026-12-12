@@ -10,6 +10,7 @@ import {
   nationalIdMrz,
   requireEnv,
   signEd25519,
+  signJwt,
   todayIct,
   verifyEd25519,
 } from '@rr/shared';
@@ -36,10 +37,18 @@ const FUTURE = isFuture();
 const describeFuture = FUTURE ? describe : describe.skip;
 const describeMvp = FUTURE ? describe.skip : describe;
 
+/** A CamDigiKey session on the phone (identity only: register, digital ID card, Login with CamDigiKey). */
 const cdkLogin = async (nid: string) => ({ authorization: `Bearer ${(await request(INST).post('/camdigikey/login').send({ nid }).expect(200)).body.sessionToken}` });
 
+/** Sign in to the citizen portal with CamDigiKey: CamDigiKey's identity assertion → the portal's own session. */
+async function portalLogin(nid: string) {
+  const assertion = (await request(INST).post('/camdigikey/me/identity-assertion').set(await cdkLogin(nid)).expect(200)).body.identityAssertion as string;
+  const session = await request(INST).post('/portal/sessions').send({ assertion }).expect(201);
+  return { authorization: `Bearer ${session.body.sessionToken}` };
+}
+
 /**
- * The hospital saves the notice (it stays at MoH); a parent asks in the citizen portal (CamDigiKey → CamDX → MOI,
+ * The hospital saves the notice (it stays at MoH); a parent asks in the citizen portal (portal → CamDX → MOI,
  * which pulls the notice from MoH). Returns the MoH notice, the commune's draft and the requester's session.
  */
 async function noticeAndRequest(notice: Record<string, unknown>, requesterNid: string) {
@@ -47,22 +56,20 @@ async function noticeAndRequest(notice: Record<string, unknown>, requesterNid: s
     .post('/moh/notifications')
     .send({ birthDatetime: new Date(Date.now() - 60_000).toISOString(), ...notice })
     .expect(201);
-  const auth = await cdkLogin(requesterNid);
-  const asked = await request(INST).post('/camdigikey/me/birth-requests').set(auth).expect(200);
+  const auth = await portalLogin(requesterNid);
+  const asked = await request(INST).post('/portal/me/birth-requests').set(auth).expect(200);
   const req = asked.body.requests.find((r: { notificationRef: string }) => r.notificationRef === n.body.notification.id);
   expect(req).toBeDefined();
   const draft = (await request(INST).get(`/moi/registrations/${req.registrationId}`).expect(200)).body;
   return { notice: n.body, regId: req.registrationId as string, draft, req, auth };
 }
 
-/** Hospital notice → portal request → send to parents → a parent confirms in CamDigiKey; returns CamDigiKey's confirm answer. */
+/** Hospital notice → portal request → send to parents → a parent confirms in the portal; returns the portal's confirm answer. */
 async function registerBirth(notice: Record<string, unknown>, parentNid: string) {
-  const { regId } = await noticeAndRequest(notice, parentNid);
+  const { regId, auth } = await noticeAndRequest(notice, parentNid);
   await request(INST).post(`/moi/registrations/${regId}/send-to-parents`).expect(200);
-  const login = await request(INST).post('/camdigikey/login').send({ nid: parentNid }).expect(200);
-  const auth = { authorization: `Bearer ${login.body.sessionToken}` };
-  await waitFor(async () => (await request(INST).get('/camdigikey/me/inbox').set(auth)).body.registrations?.some((r: { registrationId: string }) => r.registrationId === regId));
-  return (await request(INST).post(`/camdigikey/me/registrations/${regId}/confirm`).set(auth).expect(200)).body;
+  await waitFor(async () => (await request(INST).get('/portal/me/inbox').set(auth)).body.registrations?.some((r: { registrationId: string }) => r.registrationId === regId));
+  return (await request(INST).post(`/portal/me/registrations/${regId}/confirm`).set(auth).expect(200)).body;
 }
 
 /** A baby girl for family E (parents live in Wat Phnom; their family book is FB-120202-0064 when the feature is on). */
@@ -81,26 +88,21 @@ const BIRTH_E = {
 
 const SUBSYS: Record<string, string> = { MOEYS: 'SIS', GDI: 'ID_REGISTRY', PASSPORT: 'PASSPORT_REGISTRY' };
 
-/** Institution asks (via gateway) → family member approves in CamDigiKey → institution collects the token. */
-/** Ask for consent as an institution, approve on the phone of `approver` (by national ID number), collect the token. */
+/** Ask for consent as an institution (via the gateway), approve in the citizen portal as `approver` (by national ID number), collect the token. */
 async function consent(member: string, purpose: string, fields: string[], subject: string, approver: { nid: string }) {
   const cr = await request(GW)
-    .post(route('CAMDIGIKEY', 'CONSENT', 'createConsentRequest'))
+    .post(route('PORTAL', 'CITIZEN_SERVICES', 'createConsentRequest'))
     .set(as(member, SUBSYS[member]!))
     .send({ purpose, fields, subjectRootRecordId: subject })
     .expect(201);
-  const login = await request(INST).post('/camdigikey/login').send(approver).expect(200);
-  const res = await request(INST).post(`/camdigikey/consent-requests/${cr.body.id}/approve`).set('authorization', `Bearer ${login.body.sessionToken}`);
+  const res = await request(INST).post(`/portal/consent-requests/${cr.body.id}/approve`).set(await portalLogin(approver.nid));
   if (res.status !== 200) return { status: res.status, body: res.body };
-  const tok = await request(GW).get(route('CAMDIGIKEY', 'CONSENT', 'getConsentToken', cr.body.id)).set(as(member, SUBSYS[member]!)).expect(200);
+  const tok = await request(GW).get(route('PORTAL', 'CITIZEN_SERVICES', 'getConsentToken', cr.body.id)).set(as(member, SUBSYS[member]!)).expect(200);
   return { status: res.status, body: { ...res.body, consentToken: tok.body.consentToken as string, consentRequestId: cr.body.id as string } };
 }
 
-/** A CamDigiKey session for a citizen (by national ID number). */
-async function phone(nid: string) {
-  const login = await request(INST).post('/camdigikey/login').send({ nid }).expect(200);
-  return { authorization: `Bearer ${login.body.sessionToken}` };
-}
+/** A citizen portal session for a citizen (by national ID number), signed in with CamDigiKey. */
+const phone = portalLogin;
 
 type AuditRow = { client: string; service: string; status: string; providerMember: string | null; fieldsReturned: string[]; fieldsSent: string[] };
 
@@ -172,25 +174,25 @@ describe('consent', () => {
     await request(GW).get(RECORD(S.C.kidc)).set({ ...MOEYS, [H.consent]: token }).expect(200);
 
     // A stranger cannot withdraw it; the other parent can (they decide for a 6-year-old too).
-    const stranger = await request(INST).post(`/camdigikey/consent-requests/${c.body.consentRequestId}/revoke`).set(await phone(NID.STRANGER));
+    const stranger = await request(INST).post(`/portal/consent-requests/${c.body.consentRequestId}/revoke`).set(await phone(NID.STRANGER));
     expect([stranger.status, stranger.body.error]).toEqual([403, 'NOT_A_GUARDIAN']);
-    const revoked = await request(INST).post(`/camdigikey/consent-requests/${c.body.consentRequestId}/revoke`).set(await phone(NID.C_FATHER)).expect(200);
+    const revoked = await request(INST).post(`/portal/consent-requests/${c.body.consentRequestId}/revoke`).set(await phone(NID.C_FATHER)).expect(200);
     expect(revoked.body.status).toBe('REVOKED');
 
     // The same, unexpired token is now refused; withdrawing twice is not possible.
     const after = await request(GW).get(RECORD(S.C.kidc)).set({ ...MOEYS, [H.consent]: token });
     expect([after.status, after.body.error]).toEqual([403, 'CONSENT_REVOKED']);
     expect(c.body.expiresAt > new Date().toISOString()).toBe(true);
-    await request(INST).post(`/camdigikey/consent-requests/${c.body.consentRequestId}/revoke`).set(await phone(NID.C_MOTHER)).expect(409);
+    await request(INST).post(`/portal/consent-requests/${c.body.consentRequestId}/revoke`).set(await phone(NID.C_MOTHER)).expect(409);
 
     // Through the school's own flow: approved → data received → the mother withdraws → the school is told and cannot enrol.
     const ar = (await request(INST).post('/moeys/access-requests').send({ schoolId: 'S-SR-001', rootRecordId: S.C.kidc }).expect(201)).body;
     const mother = await phone(NID.C_MOTHER);
-    await request(INST).post(`/camdigikey/consent-requests/${ar.consentRequestId}/approve`).set(mother).expect(200);
+    await request(INST).post(`/portal/consent-requests/${ar.consentRequestId}/approve`).set(mother).expect(200);
     expect(await waitFor(async () => (await request(INST).get(`/moeys/access-requests/${ar.id}`)).body.status === 'READY')).toBe(true);
-    const inbox = (await request(INST).get('/camdigikey/me/inbox').set(mother).expect(200)).body;
+    const inbox = (await request(INST).get('/portal/me/inbox').set(mother).expect(200)).body;
     expect(inbox.recentDecisions.find((r: { id: string }) => r.id === ar.consentRequestId)).toMatchObject({ status: 'APPROVED', canRevoke: true });
-    await request(INST).post(`/camdigikey/consent-requests/${ar.consentRequestId}/revoke`).set(mother).expect(200);
+    await request(INST).post(`/portal/consent-requests/${ar.consentRequestId}/revoke`).set(mother).expect(200);
     const told = await waitFor(async () => {
       const x = (await request(INST).get(`/moeys/access-requests/${ar.id}`)).body;
       return x.status === 'REVOKED' ? x : null;
@@ -206,14 +208,14 @@ describe('consent', () => {
     expect(res.body.error).toBe('NOT_A_GUARDIAN');
   });
 
-  it('a 15+ teen without an ID card has no CamDigiKey account: a parent on the birth record approves', async () => {
-    // Accounts are opened with a national ID card; there is no login by birth record number.
+  it('a 15+ teen without an ID card cannot sign in to the portal: a parent on the birth record approves', async () => {
+    // CamDigiKey accounts are opened with a national ID card; there is no login by birth record number.
     const byKidc = await request(INST).post('/camdigikey/login').send({ rootRecordId: S.D.kidc });
     expect(byKidc.status).toBe(400);
     const stranger = await consent('GDI', 'NATIONAL_ID_APPLICATION', ['lastNameKh'], S.D.kidc, { nid: NID.STRANGER });
     expect(stranger.status).toBe(403);
     expect(stranger.body.error).toBe('NOT_A_GUARDIAN');
-    expect(stranger.body.message).toContain('no CamDigiKey account yet');
+    expect(stranger.body.message).toContain('no portal account yet');
     const parent = await consent('GDI', 'NATIONAL_ID_APPLICATION', ['lastNameKh'], S.D.kidc, { nid: NID.D_MOTHER });
     expect(parent.status).toBe(200);
     expect(parent.body.approverRole).toBe('GUARDIAN');
@@ -221,17 +223,39 @@ describe('consent', () => {
 
   it('the approving phone never receives the token; the requester collects it once', async () => {
     const cr = await request(GW)
-      .post(route('CAMDIGIKEY', 'CONSENT', 'createConsentRequest'))
+      .post(route('PORTAL', 'CITIZEN_SERVICES', 'createConsentRequest'))
       .set(MOEYS)
       .send({ purpose: 'SCHOOL_ENROLLMENT', fields: ['lastNameKh'], subjectRootRecordId: S.C.kidc })
       .expect(201);
-    const login = await request(INST).post('/camdigikey/login').send({ nid: NID.C_MOTHER }).expect(200);
-    const ok = await request(INST).post(`/camdigikey/consent-requests/${cr.body.id}/approve`).set('authorization', `Bearer ${login.body.sessionToken}`).expect(200);
+    const ok = await request(INST).post(`/portal/consent-requests/${cr.body.id}/approve`).set(await portalLogin(NID.C_MOTHER)).expect(200);
     expect(ok.body.consentToken).toBeUndefined();
-    const other = await request(GW).get(route('CAMDIGIKEY', 'CONSENT', 'getConsentToken', cr.body.id)).set(as('GDI', 'ID_REGISTRY'));
+    const other = await request(GW).get(route('PORTAL', 'CITIZEN_SERVICES', 'getConsentToken', cr.body.id)).set(as('GDI', 'ID_REGISTRY'));
     expect(other.status).toBe(404);
-    await request(GW).get(route('CAMDIGIKEY', 'CONSENT', 'getConsentToken', cr.body.id)).set(MOEYS).expect(200);
-    await request(GW).get(route('CAMDIGIKEY', 'CONSENT', 'getConsentToken', cr.body.id)).set(MOEYS).expect(410);
+    await request(GW).get(route('PORTAL', 'CITIZEN_SERVICES', 'getConsentToken', cr.body.id)).set(MOEYS).expect(200);
+    await request(GW).get(route('PORTAL', 'CITIZEN_SERVICES', 'getConsentToken', cr.body.id)).set(MOEYS).expect(410);
+  });
+
+  it('CamDigiKey is identity only: it cannot take consent requests, sign a consent CamDX accepts, or act for a parent', async () => {
+    const body = { purpose: 'SCHOOL_ENROLLMENT', fields: ['lastNameKh'], subjectRootRecordId: S.C.kidc };
+    // Consent requests now go to the portal; CamDigiKey has no such service, and may not call the portal's.
+    const toCdk = await request(GW).post(route('CAMDIGIKEY', 'IDENTITY', 'createConsentRequest')).set(MOEYS).send(body);
+    expect([toCdk.status, toCdk.body.error]).toEqual([404, 'SERVICE_NOT_FOUND']);
+    const byCdk = await request(GW).post(route('PORTAL', 'CITIZEN_SERVICES', 'createConsentRequest')).set(as('CAMDIGIKEY', 'IDENTITY')).send(body);
+    expect([byCdk.status, byCdk.body.error]).toEqual([403, 'ACCESS_DENIED']);
+    // A consent token signed by CamDigiKey (its own key, its own name) is refused: only the portal signs consents.
+    const now = Math.floor(Date.now() / 1000);
+    const claims = { iss: 'CAMDIGIKEY', sub: S.C.kidc, aud: 'MOEYS', purpose: 'SCHOOL_ENROLLMENT', fields: ['lastNameKh'], jti: 'cdk-forged', iat: now, exp: now + 600, approver: { userId: `U-${NID.C_MOTHER}`, role: 'GUARDIAN' } };
+    const res = await request(GW).get(RECORD(S.C.kidc)).set({ ...MOEYS, [H.consent]: signJwt(claims, requireEnv('CAMDIGIKEY_PRIVATE_KEY')) });
+    expect([res.status, res.body.error]).toEqual([403, 'CONSENT_INVALID']);
+    // Nor may it confirm a birth or read the family's records for anyone: those are the portal's, for its signed-in user.
+    for (const [service, path, method] of [
+      ['confirmRegistration', '00000000-0000-0000-0000-000000000000', 'post'],
+      ['getChildren', NID.C_MOTHER, 'get'],
+      ['getGuardians', S.C.kidc, 'get'],
+    ] as const) {
+      const r = await request(GW)[method](route('MOI', 'CIVIL_REGISTRY', service, path)).set(as('CAMDIGIKEY', 'IDENTITY')).send({});
+      expect([service, r.status, r.body.error]).toEqual([service, 403, 'ACCESS_DENIED']);
+    }
   });
 
   it('a token for one requester/subject cannot be reused by another', async () => {
@@ -371,18 +395,17 @@ describe('birth registration + QR', () => {
   it('hospital → draft → parent confirm → QR verify (minimal answer)', async () => {
     const { draft, regId } = await noticeAndRequest(S.births.A, NID.A_MOTHER);
     expect(draft.issues).toEqual([]);
-    // A browser cannot confirm directly at MOI: only CamDigiKey (via the gateway) may.
+    // A browser cannot confirm directly at MOI: only the citizen portal (via the gateway) may.
     const direct = await request(INST).post(`/moi/registrations/${regId}/parent-confirm`).send({ confirmedByNid: NID.A_FATHER });
     expect(direct.status).toBe(403);
     await request(INST).post(`/moi/registrations/${regId}/send-to-parents`).expect(200);
-    const login = await request(INST).post('/camdigikey/login').send({ nid: NID.A_FATHER }).expect(200);
-    const auth = { authorization: `Bearer ${login.body.sessionToken}` };
+    const auth = await portalLogin(NID.A_FATHER);
     const arrived = await waitFor(async () => {
-      const inbox = await request(INST).get('/camdigikey/me/inbox').set(auth);
+      const inbox = await request(INST).get('/portal/me/inbox').set(auth);
       return inbox.body.registrations?.some((r: { registrationId: string }) => r.registrationId === regId);
     });
     expect(arrived).toBe(true);
-    const c = await request(INST).post(`/camdigikey/me/registrations/${regId}/confirm`).set(auth).expect(200);
+    const c = await request(INST).post(`/portal/me/registrations/${regId}/confirm`).set(auth).expect(200);
     expect(c.body.kidc).toMatch(/^1\d{9}$/); // KIDC (prototype): citizen digit + 8 random + check digit
     expect(isValidKidc(c.body.kidc)).toBe(true);
     const cert = await request(INST).get(`/moi/clerk/records/${c.body.kidc}/certificate`).expect(200);
@@ -450,11 +473,11 @@ describe('birth registration + QR', () => {
     const inbox = await request(INST).get(`/moi/registrations?commune=${TONLE_BASAK}`).expect(200);
     expect(inbox.body.map((r: { registrationId: string }) => r.registrationId)).toContain(regId);
 
-    // From here on it is the hospital path: send to parents, the mother confirms in CamDigiKey.
+    // From here on it is the hospital path: send to parents, the mother confirms in the portal.
     await request(INST).post(`/moi/registrations/${regId}/send-to-parents`).expect(200);
     const auth = await phone(NID.A_MOTHER);
-    await waitFor(async () => (await request(INST).get('/camdigikey/me/inbox').set(auth)).body.registrations?.some((r: { registrationId: string }) => r.registrationId === regId));
-    const c = await request(INST).post(`/camdigikey/me/registrations/${regId}/confirm`).set(auth).expect(200);
+    await waitFor(async () => (await request(INST).get('/portal/me/inbox').set(auth)).body.registrations?.some((r: { registrationId: string }) => r.registrationId === regId));
+    const c = await request(INST).post(`/portal/me/registrations/${regId}/confirm`).set(auth).expect(200);
     expect(isValidKidc(c.body.kidc)).toBe(true);
 
     // The record keeps the paper entry (no new entry in this year's book).
@@ -525,7 +548,7 @@ describe('birth registration + QR', () => {
     await request(INST).post(`/moi/registrations/${id}/send-to-parents`).expect(200);
   });
 
-  it('paper certificate of an adult: the person confirms their own registration in CamDigiKey (15+, with an ID card)', async () => {
+  it('paper certificate of an adult: the person confirms their own registration in the portal (15+, with an ID card)', async () => {
     const me = CITIZENS.find((c) => c.nid === NID.STRANGER)!;
     const d = await request(INST)
       .post('/moi/registrations/paper')
@@ -558,12 +581,12 @@ describe('birth registration + QR', () => {
     await request(INST).post(`/moi/registrations/${regId}/send-to-parents`).expect(200);
     const auth = await phone(NID.STRANGER);
     const arrived = await waitFor(async () =>
-      (await request(INST).get('/camdigikey/me/inbox').set(auth)).body.registrations?.some(
+      (await request(INST).get('/portal/me/inbox').set(auth)).body.registrations?.some(
         (r: { registrationId: string; confirmerRole: string }) => r.registrationId === regId && r.confirmerRole === 'SUBJECT',
       ),
     );
     expect(arrived).toBe(true);
-    const c = await request(INST).post(`/camdigikey/me/registrations/${regId}/confirm`).set(auth).expect(200);
+    const c = await request(INST).post(`/portal/me/registrations/${regId}/confirm`).set(auth).expect(200);
     expect(isValidKidc(c.body.kidc)).toBe(true);
     // Somebody else cannot confirm it (only the person themself was asked).
     const other = await request(INST).post(`/moi/registrations/${regId}/parent-confirm`).send({ confirmedByNid: NID.A_MOTHER });
@@ -595,12 +618,12 @@ describe('birth registration + QR', () => {
   ];
   const REASON = 'Born at home; the family lived far from the commune office';
 
-  /** Send to parents, the mother confirms in CamDigiKey; returns the confirm answer. */
+  /** Send to parents, the mother confirms in the portal; returns the confirm answer. */
   async function confirmByMother(regId: string) {
     await request(INST).post(`/moi/registrations/${regId}/send-to-parents`).expect(200);
     const auth = await phone(NID.A_MOTHER);
-    await waitFor(async () => (await request(INST).get('/camdigikey/me/inbox').set(auth)).body.registrations?.some((r: { registrationId: string }) => r.registrationId === regId));
-    return (await request(INST).post(`/camdigikey/me/registrations/${regId}/confirm`).set(auth).expect(200)).body;
+    await waitFor(async () => (await request(INST).get('/portal/me/inbox').set(auth)).body.registrations?.some((r: { registrationId: string }) => r.registrationId === regId));
+    return (await request(INST).post(`/portal/me/registrations/${regId}/confirm`).set(auth).expect(200)).body;
   }
 
   it('declared birth: born at home 5 days ago, a village chief statement is enough → record with a new register entry', async () => {
@@ -686,14 +709,13 @@ describe('birth registration + QR', () => {
     expect(reg.body.notified.placeOfDeliveryCode).toBe(CALMETTE.placeCode); // shown to the clerk only
 
     await request(INST).post(`/moi/registrations/${regId}/send-to-parents`).expect(200);
-    const login = await request(INST).post('/camdigikey/login').send({ nid: NID.C_MOTHER }).expect(200);
-    const auth = { authorization: `Bearer ${login.body.sessionToken}` };
+    const auth = await portalLogin(NID.C_MOTHER);
     const arrived = await waitFor(async () => {
-      const box = await request(INST).get('/camdigikey/me/inbox').set(auth);
+      const box = await request(INST).get('/portal/me/inbox').set(auth);
       return box.body.registrations?.some((r: { registrationId: string }) => r.registrationId === regId);
     });
     expect(arrived).toBe(true);
-    const c = await request(INST).post(`/camdigikey/me/registrations/${regId}/confirm`).set(auth).expect(200);
+    const c = await request(INST).post(`/portal/me/registrations/${regId}/confirm`).set(auth).expect(200);
 
     const cert = await request(INST).get(`/moi/clerk/records/${c.body.kidc}/certificate`).expect(200);
     expect(cert.body.issuingCommune).toMatchObject({ code: TONLE_BASAK, nameKh: 'សង្កាត់ទន្លេបាសាក់', nameEn: 'Tonle Basak' });
@@ -752,12 +774,11 @@ describeMvp('MVP scope: the family book is switched off (FEATURE_FAMILY_BOOK=fal
     expect(feed.some((r) => r.service.includes('confirmRegistration'))).toBe(true);
     expect(feed.filter((r) => r.providerMember === 'COMMUNE_POLICE' || r.service.includes('family-book'))).toEqual([]);
 
-    // Even MOI's own call finds no such service; the police post's routes are not registered; CamDigiKey has no book.
+    // Even MOI's own call finds no such service; the police post's routes are not registered; the portal has no book.
     const refused = await request(GW).post(POLICE('family-book-member-add')).set(as('MOI', 'CIVIL_REGISTRY')).send({});
     expect([refused.status, refused.body.error]).toEqual([404, 'SERVICE_NOT_FOUND']);
     await request(INST).get('/commune-police/office/family-books').expect(404);
-    const holder = await request(INST).post('/camdigikey/login').send({ nid: NID.A_FATHER }).expect(200);
-    expect((await request(INST).get('/camdigikey/me/family-book').set('authorization', `Bearer ${holder.body.sessionToken}`).expect(200)).body).toEqual({ book: null });
+    expect((await request(INST).get('/portal/me/family-book').set(await portalLogin(NID.A_FATHER)).expect(200)).body).toEqual({ book: null });
   });
 });
 
@@ -816,7 +837,7 @@ describeFuture('family book after birth (commune police) [future plan: FEATURE_F
     expect(books).toEqual([]);
   });
 
-  it('only MOI may add a child, with nothing beyond the minimal fields; only CamDigiKey reads a book, for its holder', async () => {
+  it('only MOI may add a child, with nothing beyond the minimal fields; only the portal reads a book, for its holder', async () => {
     const body = {
       recordRef: { communeCode: TONLE_BASAK, registerBookNo: '01/2026', certificateNo: '0999', version: 1 },
       kidc: S.C.kidc,
@@ -837,17 +858,16 @@ describeFuture('family book after birth (commune police) [future plan: FEATURE_F
       const res = await request(GW).post(POLICE('family-book-member-add')).set(as('MOI', 'CIVIL_REGISTRY')).send({ ...body, ...extra });
       expect(res.status).toBe(400);
     }
-    // family-book-get: CamDigiKey only, and it shows the signed-in holder their own book.
+    // family-book-get: the citizen portal only (not CamDigiKey), and it shows the signed-in holder their own book.
     expect((await request(GW).get(POLICE('family-book-get', NID.A_FATHER)).set(as('MOI', 'CIVIL_REGISTRY'))).body.error).toBe('ACCESS_DENIED');
-    const holder = await request(INST).post('/camdigikey/login').send({ nid: NID.A_FATHER }).expect(200);
-    const mine = await request(INST).get('/camdigikey/me/family-book').set('authorization', `Bearer ${holder.body.sessionToken}`).expect(200);
+    expect((await request(GW).get(POLICE('family-book-get', NID.A_FATHER)).set(as('CAMDIGIKEY', 'IDENTITY'))).body.error).toBe('ACCESS_DENIED');
+    const mine = await request(INST).get('/portal/me/family-book').set(await portalLogin(NID.A_FATHER)).expect(200);
     expect(mine.body.book).toMatchObject({ bookNo: 'FB-120101-0035', household: { communeCode: TONLE_BASAK } });
     expect(mine.body.book.members.slice(0, 2).map((m: { relationship: string; nid: string }) => [m.relationship, m.nid])).toEqual([
       ['មេគ្រួសារ', NID.A_FATHER],
       ['ប្រពន្ធ', NID.A_MOTHER],
     ]);
-    const none = await request(INST).post('/camdigikey/login').send({ nid: NID.B_MOTHER }).expect(200);
-    expect((await request(INST).get('/camdigikey/me/family-book').set('authorization', `Bearer ${none.body.sessionToken}`).expect(200)).body).toEqual({ book: null });
+    expect((await request(INST).get('/portal/me/family-book').set(await portalLogin(NID.B_MOTHER)).expect(200)).body).toEqual({ book: null });
   });
 });
 
@@ -898,7 +918,7 @@ describe('Login with CamDigiKey (citizen portal)', () => {
   const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
   const phone = async (nid: string) => (await request(INST).post('/camdigikey/login').send({ nid }).expect(200)).body.sessionToken as string;
 
-  it('the website opens a request, the phone approves it, the website receives a session once', async () => {
+  it('the website opens a request, the phone approves it, the website receives an identity assertion once and opens its own session', async () => {
     const created = await request(INST).post('/camdigikey/login-requests').send({ client: 'Citizen portal' }).expect(201);
     expect(created.body).toMatchObject({ status: 'PENDING', client: 'Citizen portal' });
     expect(created.body.code).toMatch(/^\d{6}$/);
@@ -906,7 +926,7 @@ describe('Login with CamDigiKey (citizen portal)', () => {
     const id = created.body.requestId as string;
 
     const waiting = await request(INST).get(`/camdigikey/login-requests/${id}`).expect(200);
-    expect(waiting.body).toMatchObject({ status: 'PENDING', sessionToken: null, user: null });
+    expect(waiting.body).toMatchObject({ status: 'PENDING', identityAssertion: null, user: null });
 
     // The phone needs its own CamDigiKey session to find or approve a request.
     await request(INST).get('/camdigikey/me/login-requests').expect(401);
@@ -924,23 +944,40 @@ describe('Login with CamDigiKey (citizen portal)', () => {
     const done = await request(INST).get(`/camdigikey/login-requests/${id}`).expect(200);
     expect(done.body.status).toBe('APPROVED');
     expect(done.body.user.nid).toBe(NID.C_MOTHER);
-    expect(typeof done.body.sessionToken).toBe('string');
-    expect(done.body.sessionToken).not.toBe(token); // the website gets its own session
-    const me = await request(INST).get('/camdigikey/me').set(bearer(done.body.sessionToken)).expect(200);
-    expect(me.body.nid).toBe(NID.C_MOTHER);
+    expect(done.body).not.toHaveProperty('sessionToken'); // no CamDigiKey session leaves the phone
+    const assertion = done.body.identityAssertion as string;
+    expect(assertion.split('.')).toHaveLength(3);
+    // Identity only: who the holder is, for the portal, short-lived; nothing about data or decisions.
+    const claims = JSON.parse(Buffer.from(assertion.split('.')[1]!, 'base64url').toString('utf8'));
+    expect(claims).toMatchObject({ iss: 'CAMDIGIKEY', aud: 'PORTAL', sub: `U-${NID.C_MOTHER}`, nid: NID.C_MOTHER });
+    expect(claims.exp - claims.iat).toBeLessThanOrEqual(120);
+    expect(Object.keys(claims).sort()).toEqual(['aud', 'dateOfBirth', 'exp', 'iat', 'iss', 'jti', 'nameKh', 'nameLatin', 'nid', 'rootRecordId', 'sub']);
+    // The portal opens its own session from it (not a CamDigiKey one), once.
+    const session = await request(INST).post('/portal/sessions').send({ assertion }).expect(201);
+    expect(session.body.user).toMatchObject({ id: `U-${NID.C_MOTHER}`, nid: NID.C_MOTHER });
+    expect((await request(INST).get('/portal/me').set(bearer(session.body.sessionToken)).expect(200)).body.nid).toBe(NID.C_MOTHER);
+    await request(INST).get('/camdigikey/me').set(bearer(session.body.sessionToken)).expect(401);
+    const reused = await request(INST).post('/portal/sessions').send({ assertion });
+    expect([reused.status, reused.body.error]).toEqual([401, 'UNAUTHENTICATED']);
 
     // Handed over once; the request cannot be approved again.
     const again = await request(INST).get(`/camdigikey/login-requests/${id}`).expect(200);
-    expect(again.body.sessionToken).toBeNull();
+    expect(again.body.identityAssertion).toBeNull();
     await request(INST).post(`/camdigikey/login-requests/${id}/approve`).set(bearer(token)).expect(409);
   });
 
-  it('a refused login gives the website no session; an unknown request is 404', async () => {
+  it('the portal accepts only an assertion CamDigiKey signed for it', async () => {
+    const forged = await request(INST).post('/portal/sessions').send({ assertion: 'eyJhbGciOiJFZERTQSJ9.eyJpc3MiOiJDQU1ESUdJS0VZIn0.AAAA' });
+    expect([forged.status, forged.body.error]).toEqual([401, 'UNAUTHENTICATED']);
+    expect((await request(INST).get('/portal/me')).status).toBe(401);
+  });
+
+  it('a refused login gives the website nothing; an unknown request is 404', async () => {
     const created = await request(INST).post('/camdigikey/login-requests').send({}).expect(201);
     const token = await phone(NID.C_MOTHER);
     await request(INST).post(`/camdigikey/login-requests/${created.body.requestId}/reject`).set(bearer(token)).expect(200);
     const polled = await request(INST).get(`/camdigikey/login-requests/${created.body.requestId}`).expect(200);
-    expect(polled.body).toMatchObject({ status: 'REJECTED', sessionToken: null, user: null });
+    expect(polled.body).toMatchObject({ status: 'REJECTED', identityAssertion: null, user: null });
     await request(INST).get('/camdigikey/login-requests/00000000-0000-0000-0000-000000000000').expect(404);
   });
 });
@@ -969,12 +1006,12 @@ describe('Request a birth certificate online (the commune pulls the notice from 
 
   it('only a parent named on the notice gets a draft; asking again (or the other parent asking) returns the same one', async () => {
     const n = await save();
-    const stranger = await request(INST).post('/camdigikey/me/birth-requests').set(await cdkLogin(NID.STRANGER));
+    const stranger = await request(INST).post('/portal/me/birth-requests').set(await portalLogin(NID.STRANGER));
     expect(stranger.status).toBe(404);
     expect(stranger.body.error).toBe('NO_BIRTH_NOTICE');
 
-    const mother = await cdkLogin(NID.A_MOTHER);
-    const first = await request(INST).post('/camdigikey/me/birth-requests').set(mother).expect(200);
+    const mother = await portalLogin(NID.A_MOTHER);
+    const first = await request(INST).post('/portal/me/birth-requests').set(mother).expect(200);
     const mine = first.body.requests.find((r: { notificationRef: string }) => r.notificationRef === n.notification.id);
     expect(mine).toMatchObject({ status: 'DRAFT', requestedByYou: true, canEditNames: true, lastNameEn: 'KEO', firstNameEn: 'DARA' });
     // What the parent sees carries no weight, no hospital and no parents' details.
@@ -982,9 +1019,9 @@ describe('Request a birth certificate online (the commune pulls the notice from 
     const moh = await request(INST).get(`/moh/notifications/${n.notification.id}`).expect(200);
     expect(moh.body.status).toBe('PULLED_BY_MOI');
 
-    const again = await request(INST).post('/camdigikey/me/birth-requests').set(mother).expect(200);
+    const again = await request(INST).post('/portal/me/birth-requests').set(mother).expect(200);
     expect(again.body.requests.filter((r: { notificationRef: string }) => r.notificationRef === n.notification.id)).toEqual([expect.objectContaining({ registrationId: mine.registrationId })]);
-    const father = await request(INST).post('/camdigikey/me/birth-requests').set(await cdkLogin(NID.A_FATHER)).expect(200);
+    const father = await request(INST).post('/portal/me/birth-requests').set(await portalLogin(NID.A_FATHER)).expect(200);
     expect(father.body.requests.find((r: { notificationRef: string }) => r.notificationRef === n.notification.id)).toMatchObject({
       registrationId: mine.registrationId,
       requestedByYou: false,
@@ -998,12 +1035,12 @@ describe('Request a birth certificate online (the commune pulls the notice from 
 
   it('the parent who asked fixes the names while it is a draft, under the clerk’s rules', async () => {
     const { regId, auth } = await noticeAndRequest(BIRTH_2, NID.A_MOTHER);
-    const names = (body: object, who = auth) => request(INST).patch(`/camdigikey/me/birth-requests/${regId}`).set(who).send(body);
+    const names = (body: object, who = auth) => request(INST).patch(`/portal/me/birth-requests/${regId}`).set(who).send(body);
 
-    const byFather = await names({ firstNameEn: 'SOPHEA' }, await cdkLogin(NID.A_FATHER));
+    const byFather = await names({ firstNameEn: 'SOPHEA' }, await portalLogin(NID.A_FATHER));
     expect(byFather.status).toBe(403);
     expect(byFather.body.error).toBe('NOT_THE_REQUESTER');
-    expect((await names({ firstNameEn: 'SOPHEA' }, await cdkLogin(NID.STRANGER))).status).toBe(404);
+    expect((await names({ firstNameEn: 'SOPHEA' }, await portalLogin(NID.STRANGER))).status).toBe(404);
 
     const bad = await names({ lastNameEn: 'MEAS' }); // does not romanise កែវ
     expect(bad.status).toBe(422);
@@ -1022,19 +1059,22 @@ describe('Request a birth certificate online (the commune pulls the notice from 
     expect(late.body.error).toBe('NOT_A_DRAFT');
   });
 
-  it('requests reach MOI only through CamDigiKey, with the ID number from the session', async () => {
+  it('requests reach MOI only through the citizen portal, with the ID number from the session', async () => {
     const direct = await request(INST).post('/moi/registrations/requests').send({ requesterNid: NID.A_MOTHER });
     expect(direct.status).toBe(403);
     expect(direct.body.error).toBe('GATEWAY_SIGNATURE_REQUIRED');
     const byMoh = await request(GW).post(route('MOI', 'CIVIL_REGISTRY', 'requestBirthRegistration')).set(as('MOH', 'BIRTH_NOTIFY')).send({ requesterNid: NID.A_MOTHER });
     expect(byMoh.status).toBe(403);
-    const pullByCdk = await request(GW).get(route('MOH', 'BIRTH_NOTIFY', 'findBirthNotices', NID.A_MOTHER)).set(as('CAMDIGIKEY', 'CONSENT'));
-    expect(pullByCdk.status).toBe(403); // only MOI may pull notices from MoH
-    const named = await request(INST).post('/camdigikey/me/birth-requests').set(await cdkLogin(NID.STRANGER)).send({ requesterNid: NID.A_MOTHER });
+    const pullByPortal = await request(GW).get(route('MOH', 'BIRTH_NOTIFY', 'findBirthNotices', NID.A_MOTHER)).set(as('PORTAL', 'CITIZEN_SERVICES'));
+    expect(pullByPortal.status).toBe(403); // only MOI may pull notices from MoH
+    // CamDigiKey is identity only: it can no longer ask on anyone's behalf.
+    const byCdk = await request(GW).post(route('MOI', 'CIVIL_REGISTRY', 'requestBirthRegistration')).set(as('CAMDIGIKEY', 'IDENTITY')).send({ requesterNid: NID.A_MOTHER });
+    expect([byCdk.status, byCdk.body.error]).toEqual([403, 'ACCESS_DENIED']);
+    const named = await request(INST).post('/portal/me/birth-requests').set(await portalLogin(NID.STRANGER)).send({ requesterNid: NID.A_MOTHER });
     // The browser cannot say who is asking: a requesterNid it sends is ignored, and the stranger asks as themself.
     expect(named.status).toBe(404);
     expect(named.body.error).toBe('NO_BIRTH_NOTICE');
-    expect((await request(INST).post('/camdigikey/me/birth-requests')).status).toBe(401);
+    expect((await request(INST).post('/portal/me/birth-requests')).status).toBe(401);
   });
 });
 
@@ -1042,7 +1082,7 @@ describe('first national ID card', () => {
   const GDI = as('GDI', 'ID_REGISTRY');
   const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
 
-  it('GDI issues it (a parent approved); the teen then opens CamDigiKey with the card, and from then on only the teen decides', async () => {
+  it('GDI issues it (a parent approved); the teen then opens CamDigiKey with the card, signs in to the portal, and from then on only the teen decides', async () => {
     const fields = ['kidc', 'lastNameKh', 'firstNameKh', 'lastNameEn', 'firstNameEn', 'gender', 'dob', 'placeOfBirth', 'residenceAtBirth'];
     const t = (await consent('GDI', 'NATIONAL_ID_APPLICATION', fields, S.D.kidc, { nid: NID.D_FATHER })).body.consentToken;
     const app = (await request(INST).post('/gdi/id-applications').send({ rootRecordId: S.D.kidc, consentToken: t }).expect(201)).body.application;
@@ -1101,25 +1141,40 @@ describe('first national ID card', () => {
     const mine = await request(INST).get('/camdigikey/me/id-card').set(bearer(reg.sessionToken)).expect(200);
     expect(mine.body.card).toEqual(card);
 
-    // From now on only he decides: his father is refused, he approves himself.
+    // Registered with CamDigiKey but not yet in the portal: his father still decides there.
+    const before = await request(GW)
+      .post(route('PORTAL', 'CITIZEN_SERVICES', 'createConsentRequest'))
+      .set(GDI)
+      .send({ purpose: 'NATIONAL_ID_APPLICATION', fields: ['lastNameKh'], subjectRootRecordId: S.D.kidc })
+      .expect(201);
+    expect(before.body.approverRule).toBe('GUARDIAN');
+    // He signs in to the portal with CamDigiKey; his portal account is linked to his birth record.
+    const teenPortal = await portalLogin(card.nid);
+    expect((await request(INST).get('/portal/me').set(teenPortal).expect(200)).body).toMatchObject({ nid: card.nid, rootRecordId: S.D.kidc });
+    // From now on only he decides: his father is refused, he approves himself (also the request made just before).
     const father = await consent('GDI', 'NATIONAL_ID_APPLICATION', ['lastNameKh'], S.D.kidc, { nid: NID.D_FATHER });
     expect(father.status).toBe(403);
     expect(father.body.error).toBe('SUBJECT_MUST_APPROVE');
     const teen = await consent('GDI', 'NATIONAL_ID_APPLICATION', ['lastNameKh'], S.D.kidc, { nid: card.nid });
     expect(teen.status).toBe(200);
     expect(teen.body.approverRole).toBe('SUBJECT');
+    const fatherOld = await request(INST).post(`/portal/consent-requests/${before.body.id}/approve`).set(await portalLogin(NID.D_FATHER));
+    expect(fatherOld.body.error).toBe('SUBJECT_MUST_APPROVE');
+    await request(INST).post(`/portal/consent-requests/${before.body.id}/approve`).set(teenPortal).expect(200);
     // And he is in the register the hospital checks (he can be named as a parent one day).
     const found = await request(INST).get(`/moh/parents/${card.nid}`).expect(200);
     expect(found.body.firstNameEn).toBe(S.D.firstNameEn);
   });
 
-  it('a card in the register carries height, marks, validity and machine-readable lines (CamDigiKey shows it to its holder)', async () => {
+  it('a card in the register carries height, marks, validity and machine-readable lines (CamDigiKey and the portal show it to its holder)', async () => {
     const c = CITIZENS.find((x) => x.nid === NID.C_MOTHER)!;
     const login = (await request(INST).post('/camdigikey/login').send({ nid: c.nid }).expect(200)).body;
     const { card } = (await request(INST).get('/camdigikey/me/id-card').set(bearer(login.sessionToken)).expect(200)).body;
     expect(card).toMatchObject({ nid: c.nid, heightCm: c.heightCm, distinguishingMarks: c.distinguishingMarks, issuedDate: c.issuedDate, expiredDate: c.expiredDate });
     expect(card.mrz.map((l: string) => l.length)).toEqual([30, 30, 30]);
     expect(card.mrz[0]).toMatch(new RegExp(`^IDKHM${c.nid}\\d<{15}$`));
+    const inPortal = (await request(INST).get('/portal/me/id-card').set(await portalLogin(c.nid)).expect(200)).body.card;
+    expect(inPortal).toEqual(card);
   });
 
   it('CamDigiKey opens an account only with a known ID card that has none yet', async () => {
@@ -1133,7 +1188,7 @@ describe('first national ID card', () => {
     expect(unknown.body).toMatchObject({ error: 'IDENTITY_NOT_VERIFIED', details: { incorrectFields: ['idNumber'] } });
   });
 
-  it('only GDI may register a card, and only for a 15+ subject; only CamDigiKey may read one', async () => {
+  it('only GDI may register a card, and only for a 15+ subject; only CamDigiKey or the portal may read one', async () => {
     const register = (kidc: string) => route('MOI', 'CIVIL_REGISTRY', 'registerNationalId', kidc);
     const school = await request(GW).post(register(S.E.kidc)).set(MOEYS).send({ heightCm: 160 });
     expect(school.status).toBe(403);
@@ -1171,7 +1226,7 @@ describe('audit', () => {
     const d = detail.body[0];
     expect(d.requestHeaders['X-Road-Client']).toMatch(/^CAMBODIA\/GOV\/[A-Z]+\//);
     expect(d.requestHeaders['X-Road-Service']).toBe('CAMBODIA/GOV/MOI/CIVIL_REGISTRY/getRecord');
-    expect(d.requestHeaders['X-Consent-Token']).toMatch(/^jti=[0-9a-f-]{8}… \(CamDigiKey\)$/);
+    expect(d.requestHeaders['X-Consent-Token']).toMatch(/^jti=[0-9a-f-]{8}… \(citizen portal\)$/);
     expect(d.chain).toMatchObject({ verified: true });
     expect(d.chain.hash).toMatch(/^[0-9a-f]{64}$/);
     // Values never leave the private log: the detail carries field names only.

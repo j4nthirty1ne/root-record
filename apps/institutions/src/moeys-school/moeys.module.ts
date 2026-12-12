@@ -139,13 +139,13 @@ export class MoeysService {
     return this.db.school.findMany({ orderBy: { id: 'asc' } });
   }
 
-  // ── access requests (consent via CamDigiKey, decision arrives as a live event) ──
+  // ── access requests (consent in the citizen portal, decision arrives as a live event) ──
   async requestAccess(dto: MoeysAccessRequestDtoIn) {
     const school = await this.db.school.findUnique({ where: { id: dto.schoolId } });
     if (!school) throw apiError(404, ErrorCode.NOT_FOUND, `Unknown school ${dto.schoolId}`);
     const res = await this.gateway.call<{ id: string }>({
       method: 'POST',
-      member: MemberCode.CAMDIGIKEY,
+      member: MemberCode.PORTAL,
       service: ServiceCode.createConsentRequest,
       body: { purpose: 'SCHOOL_ENROLLMENT', fields: SCHOOL_FIELDS, subjectRootRecordId: dto.rootRecordId },
     });
@@ -172,7 +172,7 @@ export class MoeysService {
 
   /** consent.decided → collect the token (once) → read the record through CamDX. */
   /**
-   * The family withdrew its consent in CamDigiKey. Not enrolled yet: the pre-filled form is dropped and enrolment is
+   * The family withdrew its consent in the citizen portal. Not enrolled yet: the pre-filled form is dropped and enrolment is
    * no longer possible. Already enrolled: the student record stays (it was made under a valid consent); the gateway
    * refuses the token from now on either way.
    */
@@ -181,7 +181,7 @@ export class MoeysService {
     if (!ar || !['REQUESTED', 'READY'].includes(ar.status)) return { ignored: true };
     await this.db.accessRequest.update({
       where: { id: ar.id },
-      data: { status: 'REVOKED', preview: Prisma.DbNull, errorCode: 'CONSENT_REVOKED', errorMessage: 'The family withdrew its consent in CamDigiKey' },
+      data: { status: 'REVOKED', preview: Prisma.DbNull, errorCode: 'CONSENT_REVOKED', errorMessage: 'The family withdrew its consent in the citizen portal' },
     });
     return { updated: true };
   }
@@ -194,7 +194,7 @@ export class MoeysService {
       return { updated: true };
     }
     try {
-      const tok = await this.gateway.call<{ consentToken: string }>({ method: 'GET', member: MemberCode.CAMDIGIKEY, service: ServiceCode.getConsentToken, path: d.consentRequestId });
+      const tok = await this.gateway.call<{ consentToken: string }>({ method: 'GET', member: MemberCode.PORTAL, service: ServiceCode.getConsentToken, path: d.consentRequestId });
       const rec = await this.gateway.call<Partial<RootRecordView>>({
         method: 'GET',
         member: MemberCode.MOI,
@@ -382,7 +382,7 @@ export class MoeysController {
   }
 
   @Post('access-requests')
-  @ApiOperation({ summary: 'Ask the family (CamDigiKey, via CamDX) for the fields a school needs' })
+  @ApiOperation({ summary: 'Ask the family (citizen portal, via CamDX) for the fields a school needs' })
   @ApiCreatedResponse({ type: AccessRequestDto })
   requestAccess(@Body() dto: MoeysAccessRequestDtoIn) {
     return this.svc.requestAccess(dto);

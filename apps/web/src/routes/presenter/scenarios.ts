@@ -1,6 +1,7 @@
 import { ApiError, call, gw, inst, type I } from '../../api/client';
 import type { Features } from '../../lib/features';
 import { localDateTimeInput } from '../../lib/format';
+import { portalSession, signInWithCamDigiKey } from '../../lib/portal';
 import { sendRemote } from '../../lib/remote';
 import { PRESETS, type PresetKey } from '../Hospital';
 
@@ -18,7 +19,7 @@ export interface DemoCtx {
   crD?: string;
   arDc?: string;
   ids?: { C: string; D: string; E: string };
-  /** PICH MAKARA's CamDigiKey account, opened with his new ID card in D5. */
+  /** PICH MAKARA's CamDigiKey account, opened with his new ID card in D5 (he then signs in to the portal with it). */
   teenD?: string;
   /** G: the MoH notice, the draft the commune pulled on the mother's request, then the record and its QR. */
   noticeG?: string;
@@ -69,28 +70,30 @@ const U = { motherA: 'U-100000001', motherB: 'U-100000003', motherC: 'U-10000000
 const FIRST_CARD_D = { heightCm: 168, distinguishingMarks: 'ប្រជ្រុយ ០,២ស.ម ក្រោមត្រចៀកស្តាំ' };
 
 // ── helpers ────────────────────────────────────────────────────────────────
+/** A portal session for the demo user: signed in with CamDigiKey (identity only), then the portal's own session. */
 const sessions = new Map<string, string>();
 async function login(userId: string): Promise<string> {
   const cached = sessions.get(userId);
   if (cached) {
     try {
-      await call(inst.GET('/camdigikey/me', { params: { header: { authorization: `Bearer ${cached}` } } }));
+      await call(inst.GET('/portal/me', { params: { header: { authorization: `Bearer ${cached}` } } }));
       return cached;
     } catch {
       sessions.delete(userId);
     }
   }
-  const r = await call(inst.POST('/camdigikey/login', { body: { userId } }));
-  sessions.set(userId, r.sessionToken);
-  return r.sessionToken;
+  const s = await portalSession(userId);
+  sessions.set(userId, s.token);
+  return s.token;
 }
 export const forgetSessions = () => sessions.clear();
 
+/** Decisions are taken in the citizen portal, which signs the consent; CamDigiKey takes no part. */
 const approveAs = async (userId: string, consentRequestId: string) =>
-  call(inst.POST('/camdigikey/consent-requests/{id}/approve', { params: { path: { id: consentRequestId }, header: { authorization: `Bearer ${await login(userId)}` } } }));
+  call(inst.POST('/portal/consent-requests/{id}/approve', { params: { path: { id: consentRequestId }, header: { authorization: `Bearer ${await login(userId)}` } } }));
 
 const revokeAs = async (userId: string, consentRequestId: string) =>
-  call(inst.POST('/camdigikey/consent-requests/{id}/revoke', { params: { path: { id: consentRequestId }, header: { authorization: `Bearer ${await login(userId)}` } } }));
+  call(inst.POST('/portal/consent-requests/{id}/revoke', { params: { path: { id: consentRequestId }, header: { authorization: `Bearer ${await login(userId)}` } } }));
 
 /** F2: what the court ordered (Khmer and Latin together) and its decision number. */
 const COURT_NAME = { lastNameKh: 'សៅ', firstNameKh: 'វិច្ឆិកា', lastNameEn: 'SAO', firstNameEn: 'VICHEKA' };
@@ -106,7 +109,7 @@ async function waitFor<T>(fn: () => Promise<T | null | undefined | false>, timeo
   }
 }
 
-/** Seeded record ids (computed by the seed relative to today). The teens have no CamDigiKey account: no ID card yet. */
+/** Seeded record ids (computed by the seed relative to today). The teens cannot sign in yet: no ID card, so no CamDigiKey. */
 export async function resolveIds(): Promise<NonNullable<DemoCtx['ids']>> {
   const recs = await call(inst.GET('/moi/clerk/records'));
   const find = (name: string) => recs.find((r) => `${r.lastNameEn} ${r.firstNameEn}`.startsWith(name))?.kidc ?? '';
@@ -152,7 +155,7 @@ async function sendPreset(preset: PresetKey): Promise<string> {
 }
 
 /**
- * The parent asks for the birth certificate in the citizen portal (right pane, or straight through CamDigiKey):
+ * The parent asks for the birth certificate in the citizen portal (right pane, or straight through the portal API):
  * MoI pulls the notice from MoH and creates the commune's draft. Returns the draft made from `notificationId`.
  */
 async function requestInPortal(userId: string, notificationId: string | undefined, pane: 'L' | 'R' = 'R'): Promise<string> {
@@ -163,7 +166,7 @@ async function requestInPortal(userId: string, notificationId: string | undefine
   return mine.registrationId;
 }
 
-/** Press "Request a birth certificate" in the portal pane (or ask straight through CamDigiKey); returns the requests. */
+/** Press "Request a birth certificate" in the portal pane (or ask straight through the portal API); returns the requests. */
 async function askInPortal(userId: string, pane: 'L' | 'R'): Promise<I['BirthRequestDto'][]> {
   const r = await sendRemote('portal.request', { userId }, pane);
   let requests: I['BirthRequestDto'][];
@@ -172,12 +175,12 @@ async function askInPortal(userId: string, pane: 'L' | 'R'): Promise<I['BirthReq
     requests = (r.data as I['BirthRequestsDto']).requests;
   } else {
     const token = await login(userId);
-    requests = (await call(inst.POST('/camdigikey/me/birth-requests', { params: { header: { authorization: `Bearer ${token}` } } }))).requests;
+    requests = (await call(inst.POST('/portal/me/birth-requests', { params: { header: { authorization: `Bearer ${token}` } } }))).requests;
   }
   return requests;
 }
 
-/** The parent who asked fixes the child's names in the portal pane (or straight through CamDigiKey). */
+/** The parent who asked fixes the child's names in the portal pane (or straight through the portal API). */
 async function fixNamesInPortal(userId: string, registrationId: string, names: Record<string, string>): Promise<I['BirthRequestDto']> {
   const r = await sendRemote('portal.fixNames', { userId, registrationId, names }, 'R');
   if (r.handled) {
@@ -185,7 +188,7 @@ async function fixNamesInPortal(userId: string, registrationId: string, names: R
     return r.data as I['BirthRequestDto'];
   }
   const token = await login(userId);
-  return call(inst.PATCH('/camdigikey/me/birth-requests/{id}', { params: { path: { id: registrationId }, header: { authorization: `Bearer ${token}` } }, body: names }));
+  return call(inst.PATCH('/portal/me/birth-requests/{id}', { params: { path: { id: registrationId }, header: { authorization: `Bearer ${token}` } }, body: names }));
 }
 
 const portal = (userId: string) => `/portal?as=${encodeURIComponent(userId)}`;
@@ -193,10 +196,10 @@ const portal = (userId: string) => `/portal?as=${encodeURIComponent(userId)}`;
 async function confirmAs(userId: string, registrationId: string): Promise<I['ConfirmedDto']> {
   const token = await login(userId);
   await waitFor(async () => {
-    const inbox = await call(inst.GET('/camdigikey/me/inbox', { params: { header: { authorization: `Bearer ${token}` } } }));
+    const inbox = await call(inst.GET('/portal/me/inbox', { params: { header: { authorization: `Bearer ${token}` } } }));
     return inbox.registrations.some((r) => r.registrationId === registrationId);
   });
-  return call(inst.POST('/camdigikey/me/registrations/{id}/confirm', { params: { path: { id: registrationId }, header: { authorization: `Bearer ${token}` } } }));
+  return call(inst.POST('/portal/me/registrations/{id}/confirm', { params: { path: { id: registrationId }, header: { authorization: `Bearer ${token}` } } }));
 }
 
 /** Run a correction in the commune pane (so the audience sees the diff) or straight through the API. */
@@ -265,12 +268,12 @@ export const SCENARIOS: Scenario[] = [
 
         secs: 12,
         label: { en: 'Registrar sends to parents', km: 'មន្ត្រីផ្ញើទៅឪពុកម្តាយ' },
-        say: { en: 'Everything was pre-filled and all checks pass. One click asks the parents in CamDigiKey.', km: 'ទិន្នន័យបំពេញរួច និងត្រឹមត្រូវ។ ចុចម្តង ស្នើឪពុកម្តាយក្នុង CamDigiKey។' },
-        panes: (ctx) => [`/commune?reg=${ctx.regA ?? ''}`, cit(U.motherA)],
+        say: { en: 'Everything was pre-filled and all checks pass. One click asks the parents in the citizen portal.', km: 'ទិន្នន័យបំពេញរួច និងត្រឹមត្រូវ។ ចុចម្តង ស្នើឪពុកម្តាយក្នុងវិបផតថលពលរដ្ឋ។' },
+        panes: (ctx) => [`/commune?reg=${ctx.regA ?? ''}`, portal(U.motherA)],
         run: async (ctx) => {
           if (!ctx.regA) throw new ApiError(0, 'ORDER', 'Run A1 first');
           await call(inst.POST('/moi/registrations/{id}/send-to-parents', { params: { path: { id: ctx.regA } } }));
-          return { message: 'AWAITING_PARENT → CamDigiKey inbox' };
+          return { message: 'AWAITING_PARENT → portal: waiting for your decision' };
         },
       },
       {
@@ -279,10 +282,10 @@ export const SCENARIOS: Scenario[] = [
         secs: 15,
         label: { en: 'Mother confirms', km: 'ម្តាយបញ្ជាក់' },
         say: {
-          en: 'The mother confirms on her phone. The birth record gets its KIDC, a register-book entry and a signed QR.',
-          km: 'ម្តាយបញ្ជាក់នៅលើទូរស័ព្ទ។ សំបុត្រកំណើតទទួលបាន KIDC លេខសៀវភៅចុះបញ្ជី និង QR ដែលមានហត្ថលេខា។',
+          en: 'The mother confirms in the citizen portal. The birth record gets its KIDC, a register-book entry and a signed QR.',
+          km: 'ម្តាយបញ្ជាក់នៅវិបផតថលពលរដ្ឋ។ សំបុត្រកំណើតទទួលបាន KIDC លេខសៀវភៅចុះបញ្ជី និង QR ដែលមានហត្ថលេខា។',
         },
-        panes: (ctx) => [`/commune?reg=${ctx.regA ?? ''}`, cit(U.motherA)],
+        panes: (ctx) => [`/commune?reg=${ctx.regA ?? ''}`, portal(U.motherA)],
         run: async (ctx) => {
           if (!ctx.regA) throw new ApiError(0, 'ORDER', 'Run A1 first');
           const r = await confirmAs(U.motherA, ctx.regA);
@@ -395,7 +398,7 @@ export const SCENARIOS: Scenario[] = [
         withoutFeature: 'familyBook',
         label: { en: 'Send to parents → mother confirms', km: 'ផ្ញើទៅឪពុកម្តាយ → ម្តាយបញ្ជាក់' },
         say: { en: 'Only now are the parents asked, and the record is issued.', km: 'ទើបតែពេលនេះ ទើបស្នើឪពុកម្តាយ ហើយកំណត់ត្រាត្រូវបានចេញ។' },
-        panes: (ctx) => [`/commune?reg=${ctx.regB ?? ''}`, cit(U.motherB)],
+        panes: (ctx) => [`/commune?reg=${ctx.regB ?? ''}`, portal(U.motherB)],
         run: async (ctx) => {
           if (!ctx.regB) throw new ApiError(0, 'ORDER', 'Run B1 first');
           await call(inst.POST('/moi/registrations/{id}/send-to-parents', { params: { path: { id: ctx.regB } } }));
@@ -415,13 +418,13 @@ export const SCENARIOS: Scenario[] = [
           en: 'Only now are the parents asked, and the record is issued. The mother has no family book yet, so the police post gets a task instead.',
           km: 'ទើបតែពេលនេះ ទើបស្នើឪពុកម្តាយ ហើយកំណត់ត្រាត្រូវបានចេញ។ ម្តាយមិនទាន់មានសៀវភៅគ្រួសារ ដូច្នេះប៉ុស្តិ៍នគរបាលទទួលបានការងារ “ត្រូវបង្កើតសៀវភៅគ្រួសារ”។',
         },
-        panes: (ctx) => [`/commune?reg=${ctx.regB ?? ''}`, cit(U.motherB)],
+        panes: (ctx) => [`/commune?reg=${ctx.regB ?? ''}`, portal(U.motherB)],
         run: async (ctx) => {
           if (!ctx.regB) throw new ApiError(0, 'ORDER', 'Run B1 first');
           await call(inst.POST('/moi/registrations/{id}/send-to-parents', { params: { path: { id: ctx.regB } } }));
           await new Promise((r) => setTimeout(r, 1800)); // let the audience see the request arrive
           const r = await confirmAs(U.motherB, ctx.regB);
-          return { message: `${r.kidc} · ${r.familyBook?.task?.titleKh ?? r.familyBook?.status ?? ''}`, panes: ['/police', cit(U.motherB)] };
+          return { message: `${r.kidc} · ${r.familyBook?.task?.titleKh ?? r.familyBook?.status ?? ''}`, panes: ['/police', portal(U.motherB)] };
         },
       },
     ],
@@ -450,10 +453,10 @@ export const SCENARIOS: Scenario[] = [
         secs: 16,
         label: { en: 'School requests access', km: 'សាលាស្នើសុំការអនុញ្ញាត' },
         say: {
-          en: 'The school asks for the child’s names, date of birth, gender and the parents’ names — not their ID numbers. The request goes to the parents’ CamDigiKey.',
-          km: 'សាលាស្នើតែឈ្មោះ ថ្ងៃកំណើត ភេទរបស់កុមារ និងឈ្មោះឪពុកម្តាយ — មិនមែនលេខអត្តសញ្ញាណ។ សំណើទៅ CamDigiKey របស់ឪពុកម្តាយ។',
+          en: 'The school asks for the child’s names, date of birth, gender and the parents’ names — not their ID numbers. The request waits for the parents in the citizen portal.',
+          km: 'សាលាស្នើតែឈ្មោះ ថ្ងៃកំណើត ភេទរបស់កុមារ និងឈ្មោះឪពុកម្តាយ — មិនមែនលេខអត្តសញ្ញាណ។ សំណើរង់ចាំឪពុកម្តាយនៅវិបផតថលពលរដ្ឋ។',
         },
-        panes: () => ['/school', cit(U.motherC)],
+        panes: () => ['/school', portal(U.motherC)],
         run: async (ctx) => {
           const ar = await call(inst.POST('/moeys/access-requests', { body: { schoolId: 'S-PP-001', rootRecordId: ctx.ids!.C } }));
           ctx.arC = ar.id;
@@ -468,7 +471,7 @@ export const SCENARIOS: Scenario[] = [
         optional: true,
         label: { en: 'A stranger tries to approve', km: 'អ្នកដទៃព្យាយាមយល់ព្រម' },
         say: { en: 'The birth record proves who the parents are — anyone else is refused.', km: 'សំបុត្រកំណើតបញ្ជាក់ថាអ្នកណាជាឪពុកម្តាយ — អ្នកដទៃត្រូវបដិសេធ។' },
-        panes: () => ['/school', cit(U.motherC)],
+        panes: () => ['/school', portal(U.motherC)],
         expectsRejection: true,
         run: async (ctx) => {
           if (!ctx.crC) throw new ApiError(0, 'ORDER', 'Run C2 first');
@@ -480,9 +483,9 @@ export const SCENARIOS: Scenario[] = [
         id: 'C4',
 
         secs: 16,
-        label: { en: 'Mother approves', km: 'ម្តាយយល់ព្រម' },
-        say: { en: 'One tap. The school form fills itself — read-only, straight from the root record.', km: 'ចុចម្តង។ ទម្រង់សាលាបំពេញដោយខ្លួនឯង — ពីកំណត់ត្រាដើម។' },
-        panes: () => ['/school', cit(U.motherC)],
+        label: { en: 'Mother approves in the portal', km: 'ម្តាយយល់ព្រមនៅវិបផតថល' },
+        say: { en: 'One click in the portal, which signs the consent. The school form fills itself — read-only, straight from the root record.', km: 'ចុចម្តងនៅវិបផតថល ដែលចុះហត្ថលេខាលើការយល់ព្រម។ ទម្រង់សាលាបំពេញដោយខ្លួនឯង — ពីកំណត់ត្រាដើម។' },
+        panes: () => ['/school', portal(U.motherC)],
         run: async (ctx) => {
           if (!ctx.crC) throw new ApiError(0, 'ORDER', 'Run C2 first');
           await approveAs(U.motherC, ctx.crC);
@@ -513,10 +516,10 @@ export const SCENARIOS: Scenario[] = [
         optional: true,
         label: { en: 'Mother withdraws her consent', km: 'ម្តាយដកការយល់ព្រមវិញ' },
         say: {
-          en: 'She can change her mind: one tap withdraws the consent. From that moment CamDX refuses the school’s token, even before it expires, and the school is told.',
-          km: 'គាត់អាចប្តូរចិត្តបាន៖ ចុចម្តង ដកការយល់ព្រមវិញ។ ចាប់ពីពេលនោះ CamDX បដិសេធសោរបស់សាលា ទោះមិនទាន់ផុតកំណត់ ហើយសាលាទទួលដំណឹង។',
+          en: 'She can change her mind: one click in the portal withdraws the consent. From that moment CamDX refuses the school’s token, even before it expires, and the school is told.',
+          km: 'គាត់អាចប្តូរចិត្តបាន៖ ចុចម្តងនៅវិបផតថល ដកការយល់ព្រមវិញ។ ចាប់ពីពេលនោះ CamDX បដិសេធសោរបស់សាលា ទោះមិនទាន់ផុតកំណត់ ហើយសាលាទទួលដំណឹង។',
         },
-        panes: () => ['/school', cit(U.motherC)],
+        panes: () => ['/school', portal(U.motherC)],
         run: async (ctx) => {
           if (!ctx.crC) throw new ApiError(0, 'ORDER', 'Run C2 and C4 first');
           const r = await revokeAs(U.motherC, ctx.crC);
@@ -536,36 +539,36 @@ export const SCENARIOS: Scenario[] = [
         secs: 8,
         label: { en: 'Fast-forward to age 15', km: 'រំលងទៅអាយុ ១៥' },
         say: {
-          en: 'PICH MAKARA turns 15 today and applies for his first ID card. No ID card yet means no CamDigiKey account.',
-          km: 'ពេជ្រ មករា មានអាយុ ១៥ ឆ្នាំថ្ងៃនេះ ហើយស្នើអត្តសញ្ញាណប័ណ្ណដំបូង។ គ្មានអត្តសញ្ញាណប័ណ្ណ ក៏គ្មានគណនី CamDigiKey ដែរ។',
+          en: 'PICH MAKARA turns 15 today and applies for his first ID card. No ID card yet means no CamDigiKey, so he cannot sign in to the portal.',
+          km: 'ពេជ្រ មករា មានអាយុ ១៥ ឆ្នាំថ្ងៃនេះ ហើយស្នើអត្តសញ្ញាណប័ណ្ណដំបូង។ គ្មានអត្តសញ្ញាណប័ណ្ណ ក៏គ្មាន CamDigiKey ដូច្នេះគាត់មិនអាចចូលវិបផតថលបានទេ។',
         },
         overlay: { en: '15 years later…', km: '១៥ ឆ្នាំក្រោយមក…' },
-        panes: () => ['/id-office', cit(U.fatherD)],
+        panes: () => ['/id-office', portal(U.fatherD)],
       },
       {
         id: 'D2',
 
         secs: 15,
         label: { en: 'ID office requests consent', km: 'ការិយាល័យស្នើការយល់ព្រម' },
-        say: { en: 'Makara can’t approve without CamDigiKey, so the request goes to his parents.', km: 'មករាមិនអាចយល់ព្រមបានទេ ព្រោះគ្មាន CamDigiKey ដូច្នេះសំណើទៅឪពុកម្តាយ។' },
-        panes: () => ['/id-office', cit(U.fatherD)],
+        say: { en: 'Makara can’t sign in to the portal yet, so the request goes to his parents there.', km: 'មករាមិនទាន់អាចចូលវិបផតថលបានទេ ដូច្នេះសំណើទៅឪពុកម្តាយនៅទីនោះ។' },
+        panes: () => ['/id-office', portal(U.fatherD)],
         run: async (ctx) => {
           const ar = await call(inst.POST('/gdi/access-requests', { body: { rootRecordId: ctx.ids!.D } }));
           ctx.arD = ar.id;
           ctx.crD = ar.consentRequestId ?? undefined;
-          return { message: 'Request sent — rule: GUARDIAN (no CamDigiKey account yet)' };
+          return { message: 'Request sent — rule: GUARDIAN (no portal account yet)' };
         },
       },
       {
         id: 'D3',
 
         secs: 15,
-        label: { en: 'Father approves', km: 'ឪពុកយល់ព្រម' },
+        label: { en: 'Father approves in the portal', km: 'ឪពុកយល់ព្រមនៅវិបផតថល' },
         say: {
-          en: 'His father approves. The application fills itself from the birth record; Makara comes in person for photo and fingerprints.',
+          en: 'His father approves in the portal. The application fills itself from the birth record; Makara comes in person for photo and fingerprints.',
           km: 'ឪពុករបស់គាត់យល់ព្រម។ ពាក្យស្នើបំពេញដោយខ្លួនឯងពីសំបុត្រកំណើត មករាមកផ្ទាល់ដើម្បីថតរូប និងផ្តិតម្រាមដៃ។',
         },
-        panes: () => ['/id-office', cit(U.fatherD)],
+        panes: () => ['/id-office', portal(U.fatherD)],
         run: async (ctx) => {
           if (!ctx.crD) throw new ApiError(0, 'ORDER', 'Run D2 first');
           await new Promise((r) => setTimeout(r, 1200));
@@ -605,10 +608,10 @@ export const SCENARIOS: Scenario[] = [
         id: 'D5',
 
         secs: 18,
-        label: { en: 'Makara opens CamDigiKey with his card', km: 'មករាបើក CamDigiKey ដោយប័ណ្ណរបស់គាត់' },
+        label: { en: 'Makara signs in with his card', km: 'មករាចូលដោយប័ណ្ណរបស់គាត់' },
         say: {
-          en: 'With his new card Makara opens his own CamDigiKey account. From now on, he decides.',
-          km: 'ជាមួយប័ណ្ណថ្មី មករាបើកគណនី CamDigiKey ផ្ទាល់ខ្លួន។ ចាប់ពីពេលនេះ គាត់ជាអ្នកសម្រេច។',
+          en: 'With his new card Makara opens CamDigiKey, which checks the card (eKYC), and signs in to the citizen portal with it. From now on, he decides.',
+          km: 'ជាមួយប័ណ្ណថ្មី មករាបើក CamDigiKey ដែលពិនិត្យប័ណ្ណ (eKYC) ហើយចូលវិបផតថលពលរដ្ឋដោយប្រើវា។ ចាប់ពីពេលនេះ គាត់ជាអ្នកសម្រេច។',
         },
         panes: () => ['/id-office', '/citizen?register=1'],
         run: async (ctx) => {
@@ -622,7 +625,9 @@ export const SCENARIOS: Scenario[] = [
             userId = (await call(inst.POST('/camdigikey/register', { body: card }))).user.id;
           }
           ctx.teenD = userId;
-          return { message: `CamDigiKey account for ID ${card.idNumber}`, panes: ['/id-office', `${cit(userId)}&tab=card`] };
+          // CamDigiKey vouches for who he is; the portal opens his account from that and, from 15, he decides there.
+          await signInWithCamDigiKey(userId);
+          return { message: `CamDigiKey account for ID ${card.idNumber} → signed in to the portal`, panes: [cit(userId), portal(userId)] };
         },
       },
       {
@@ -632,10 +637,10 @@ export const SCENARIOS: Scenario[] = [
         optional: true,
         label: { en: 'Now only Makara decides', km: 'ឥឡូវមានតែមករាសម្រេច' },
         say: {
-          en: 'A high school asks about Makara. His father sees the request, but only Makara can approve it now.',
+          en: 'A high school asks about Makara. His father sees the request in the portal, but only Makara can approve it now.',
           km: 'វិទ្យាល័យសួរអំពីមករា។ ឪពុកឃើញសំណើ ប៉ុន្តែឥឡូវមានតែមករាទេដែលអាចយល់ព្រម។',
         },
-        panes: () => ['/school?school=S-PP-002', cit(U.fatherD)],
+        panes: () => ['/school?school=S-PP-002', portal(U.fatherD)],
         expectsRejection: true,
         run: async (ctx) => {
           if (!ctx.teenD) throw new ApiError(0, 'ORDER', 'Run D5 first');
@@ -678,8 +683,8 @@ export const SCENARIOS: Scenario[] = [
         secs: 12,
         label: { en: 'Setup: school + ID office hold the record', km: 'រៀបចំ៖ សាលា និងការិយាល័យអត្តសញ្ញាណមានកំណត់ត្រា' },
         say: {
-          en: 'TEP CHANMONEY (16) is enrolled and has applied for an ID; her mother approved both (no ID card yet, so no CamDigiKey). The Latin name was misspelled at birth.',
-          km: 'ទេព ច័ន្ទមុនី (១៦) បានចុះឈ្មោះចូលរៀន និងស្នើអត្តសញ្ញាណប័ណ្ណ ម្តាយយល់ព្រមទាំងពីរ (មិនទាន់មានអត្តសញ្ញាណប័ណ្ណ ដូច្នេះគ្មាន CamDigiKey)។ ឈ្មោះឡាតាំងសរសេរខុសតាំងពីកំណើត។',
+          en: 'TEP CHANMONEY (16) is enrolled and has applied for an ID; her mother approved both in the portal (no ID card yet, so she cannot sign in). The Latin name was misspelled at birth.',
+          km: 'ទេព ច័ន្ទមុនី (១៦) បានចុះឈ្មោះចូលរៀន និងស្នើអត្តសញ្ញាណប័ណ្ណ ម្តាយយល់ព្រមទាំងពីរនៅវិបផតថល (មិនទាន់មានអត្តសញ្ញាណប័ណ្ណ ដូច្នេះមិនអាចចូលបាន)។ ឈ្មោះឡាតាំងសរសេរខុសតាំងពីកំណើត។',
         },
         panes: () => ['/school?school=S-PP-002', '/id-office'],
         run: async (ctx) => {
@@ -784,8 +789,8 @@ export const SCENARIOS: Scenario[] = [
         expectsRejection: true,
         label: { en: 'A stranger asks: nothing found', km: 'អ្នកដទៃស្នើសុំ៖ រកមិនឃើញ' },
         say: {
-          en: 'Someone else signs in and asks. CamDigiKey sends their own ID number, and no notice names them: nothing is released.',
-          km: 'អ្នកផ្សេងចូល ហើយស្នើសុំ។ CamDigiKey ផ្ញើលេខអត្តសញ្ញាណប័ណ្ណរបស់គាត់ផ្ទាល់ ហើយគ្មានសេចក្តីជូនដំណឹងណាមានឈ្មោះគាត់ទេ៖ គ្មានអ្វីត្រូវបានបញ្ចេញ។',
+          en: 'Someone else signs in and asks. The portal sends their own ID number, and no notice names them: nothing is released.',
+          km: 'អ្នកផ្សេងចូល ហើយស្នើសុំ។ វិបផតថលផ្ញើលេខអត្តសញ្ញាណប័ណ្ណរបស់គាត់ផ្ទាល់ ហើយគ្មានសេចក្តីជូនដំណឹងណាមានឈ្មោះគាត់ទេ៖ គ្មានអ្វីត្រូវបានបញ្ចេញ។',
         },
         panes: () => [portal(U.stranger), '/exchange'],
         run: async () => {
@@ -799,8 +804,8 @@ export const SCENARIOS: Scenario[] = [
         secs: 18,
         label: { en: 'Mother asks in the portal', km: 'ម្តាយស្នើសុំនៅវិបផតថល' },
         say: {
-          en: 'The mother signs in with CamDigiKey and presses one button. CamDigiKey vouches it is her; Tonle Basak pulls the notice from MoH over CamDX and the draft is pre-filled. Weight and hospital name stay at MoH.',
-          km: 'ម្តាយចូលដោយប្រើ CamDigiKey ហើយចុចប៊ូតុងតែមួយ។ CamDigiKey បញ្ជាក់ថាជាគាត់ សង្កាត់ទន្លេបាសាក់ទាញយកសេចក្តីជូនដំណឹងពីក្រសួងសុខាភិបាលតាម CamDX ហើយសេចក្តីព្រាងត្រូវបានបំពេញរួច។ ទម្ងន់ និងឈ្មោះមន្ទីរពេទ្យនៅតែក្រសួងសុខាភិបាល។',
+          en: 'The mother signs in with CamDigiKey and presses one button. The portal sends her ID number; Tonle Basak pulls the notice from MoH over CamDX and the draft is pre-filled. Weight and hospital name stay at MoH.',
+          km: 'ម្តាយចូលដោយប្រើ CamDigiKey ហើយចុចប៊ូតុងតែមួយ។ វិបផតថលផ្ញើលេខអត្តសញ្ញាណប័ណ្ណរបស់គាត់ សង្កាត់ទន្លេបាសាក់ទាញយកសេចក្តីជូនដំណឹងពីក្រសួងសុខាភិបាលតាម CamDX ហើយសេចក្តីព្រាងត្រូវបានបំពេញរួច។ ទម្ងន់ និងឈ្មោះមន្ទីរពេទ្យនៅតែក្រសួងសុខាភិបាល។',
         },
         panes: () => ['/commune', portal(U.motherC)],
         run: async (ctx) => {
@@ -830,26 +835,26 @@ export const SCENARIOS: Scenario[] = [
         secs: 12,
         label: { en: 'Clerk checks and sends', km: 'មន្ត្រីពិនិត្យ និងផ្ញើ' },
         say: {
-          en: 'The commune follows its usual process: all checks pass, one click asks the parents in CamDigiKey. The portal now shows “Your confirmation”.',
-          km: 'ឃុំ/សង្កាត់ធ្វើតាមនីតិវិធីធម្មតា៖ ការពិនិត្យទាំងអស់ត្រឹមត្រូវ ចុចម្តងស្នើឪពុកម្តាយក្នុង CamDigiKey។ វិបផតថលបង្ហាញ “ការបញ្ជាក់របស់អ្នក”។',
+          en: 'The commune follows its usual process: all checks pass, one click asks the parents in the portal, which now shows “Your confirmation”.',
+          km: 'ឃុំ/សង្កាត់ធ្វើតាមនីតិវិធីធម្មតា៖ ការពិនិត្យទាំងអស់ត្រឹមត្រូវ ចុចម្តងស្នើឪពុកម្តាយក្នុងវិបផតថល ដែលឥឡូវបង្ហាញ “ការបញ្ជាក់របស់អ្នក”។',
         },
         panes: (ctx) => [`/commune?reg=${ctx.regG ?? ''}`, portal(U.motherC)],
         run: async (ctx) => {
           if (!ctx.regG) throw new ApiError(0, 'ORDER', 'Run G3 first');
           await call(inst.POST('/moi/registrations/{id}/send-to-parents', { params: { path: { id: ctx.regG } } }));
-          return { message: 'AWAITING_PARENT → CamDigiKey inbox' };
+          return { message: 'AWAITING_PARENT → portal: waiting for your decision' };
         },
       },
       {
         id: 'G6',
 
         secs: 15,
-        label: { en: 'Mother confirms in CamDigiKey', km: 'ម្តាយបញ្ជាក់ក្នុង CamDigiKey' },
+        label: { en: 'Mother confirms in the portal', km: 'ម្តាយបញ្ជាក់នៅវិបផតថល' },
         say: {
-          en: 'She confirms on her phone. The record gets its KIDC, register entry and signed QR, and the portal shows Registered with the certificate.',
-          km: 'គាត់បញ្ជាក់នៅលើទូរស័ព្ទ។ កំណត់ត្រាទទួលបាន KIDC លេខចុះបញ្ជី និង QR ដែលមានហត្ថលេខា ហើយវិបផតថលបង្ហាញថាបានចុះបញ្ជី រួមជាមួយសំបុត្រកំណើត។',
+          en: 'She confirms right there in the portal. The record gets its KIDC, register entry and signed QR, and the portal shows Registered with the certificate.',
+          km: 'គាត់បញ្ជាក់នៅវិបផតថលនោះផ្ទាល់។ កំណត់ត្រាទទួលបាន KIDC លេខចុះបញ្ជី និង QR ដែលមានហត្ថលេខា ហើយវិបផតថលបង្ហាញថាបានចុះបញ្ជី រួមជាមួយសំបុត្រកំណើត។',
         },
-        panes: () => [cit(U.motherC), portal(U.motherC)],
+        panes: (ctx) => [`/commune?reg=${ctx.regG ?? ''}`, portal(U.motherC)],
         run: async (ctx) => {
           if (!ctx.regG) throw new ApiError(0, 'ORDER', 'Run G3 first');
           const r = await confirmAs(U.motherC, ctx.regG);

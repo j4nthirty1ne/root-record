@@ -28,11 +28,12 @@ const INST = optionalEnv('INSTITUTIONS_URL', 'http://localhost:4100');
 const MEMBERS: Record<MemberCode, string> = {
   [MemberCode.MOH]: 'Ministry of Health',
   [MemberCode.MOI]: 'Ministry of Interior — General Department of Identification / Civil Registration',
-  [MemberCode.CAMDIGIKEY]: 'CamDigiKey (digital identity & consent)',
+  [MemberCode.CAMDIGIKEY]: 'CamDigiKey (digital identity, eKYC)',
   [MemberCode.MOEYS]: 'Ministry of Education, Youth and Sport',
   [MemberCode.GDI]: 'General Department of Identification — National ID cards',
   [MemberCode.PASSPORT]: 'Passport Office',
   [MemberCode.COMMUNE_POLICE]: 'Commune Administrative Police (ប៉ុស្តិ៍នគរបាលរដ្ឋបាល) — family books and residence books',
+  [MemberCode.PORTAL]: 'Citizen portal (online services, consent)',
 };
 
 const NAMES = [F.lastNameKh, F.firstNameKh, F.lastNameEn, F.firstNameEn];
@@ -50,7 +51,7 @@ export const RECORD_ACL: Partial<Record<MemberCode, string[]>> = {
 
 /** CamDigiKey KYC (mirrors the published API): provider only, so it has no API key of its own. */
 const KYC_CLIENTS = [MemberCode.MOH, MemberCode.MOI, MemberCode.GDI];
-const EXT = '[Root Record extension, not part of the real CamDigiKey API] ';
+const EXT = '[Root Record extension] ';
 
 /** Service-level age policy on getRecord: GDI issues first IDs from 15, Passport (adult) from 18. */
 const MIN_SUBJECT_AGE: Partial<Record<MemberCode, number>> = {
@@ -122,7 +123,7 @@ async function main(): Promise<void> {
       code: ServiceCode.getGuardians,
       method: 'GET',
       upstreamPath: '/moi/records/{path}/guardians',
-      description: 'Guardian ID numbers + date of birth, used by CamDigiKey to decide who may approve consent',
+      description: 'Guardian ID numbers + date of birth, used by the citizen portal to decide who may approve consent',
       returnsPersonalData: false,
       filterResponse: true,
       subjectInPath: true,
@@ -142,10 +143,10 @@ async function main(): Promise<void> {
         subjectInPath: flags.subject ?? false,
       },
     });
-  const cdk = subsystemId[MemberCode.CAMDIGIKEY]!;
+  const portal = subsystemId[MemberCode.PORTAL]!;
   const lookupParent = await svc(moi, ServiceCode.lookupParent, 'GET', '/moi/citizens/{path}/summary', 'Hospital looks up a parent by NID (names + registered residence, to address the birth notice)', { filter: true });
-  const getChildren = await svc(moi, ServiceCode.getChildren, 'GET', '/moi/parents/{path}/children', "A parent's own children (CamDigiKey 'My family')");
-  const confirmRegistration = await svc(moi, ServiceCode.confirmRegistration, 'POST', '/moi/registrations/{path}/parent-confirm', 'Parent confirms a draft registration in CamDigiKey');
+  const getChildren = await svc(moi, ServiceCode.getChildren, 'GET', '/moi/parents/{path}/children', "A parent's own children (citizen portal 'My family')");
+  const confirmRegistration = await svc(moi, ServiceCode.confirmRegistration, 'POST', '/moi/registrations/{path}/parent-confirm', 'Parent confirms a draft registration in the citizen portal');
   // No consent token: the applicant is at the counter (photo and fingerprints just taken) for this very card.
   const registerNationalId = await svc(
     moi,
@@ -155,28 +156,28 @@ async function main(): Promise<void> {
     'ID office enters a first national ID card in the register (15+); the register assigns the number and fills the card from the root record',
     { filter: true, subject: true },
   );
-  // Birth certificate on request. CamDigiKey forwards the signed-in parent's request; MoI then pulls from MoH.
+  // Birth certificate on request. The portal forwards the signed-in parent's request; MoI then pulls from MoH.
   const requestBirthRegistration = await svc(
     moi,
     ServiceCode.requestBirthRegistration,
     'POST',
     '/moi/registrations/requests',
-    "A parent asks for a birth certificate (citizen portal, forwarded by CamDigiKey with the holder's ID number): MoI pulls the parent's birth notices from MoH and creates the drafts",
+    "A parent asks for a birth certificate (forwarded by the citizen portal with the signed-in person's ID number): MoI pulls the parent's birth notices from MoH and creates the drafts",
   );
-  const listBirthRegistrationRequests = await svc(moi, ServiceCode.listBirthRegistrationRequests, 'GET', '/moi/registrations/requests', "The requester's birth registrations and their status (citizen portal, via CamDigiKey)");
+  const listBirthRegistrationRequests = await svc(moi, ServiceCode.listBirthRegistrationRequests, 'GET', '/moi/registrations/requests', "The requester's birth registrations and their status (citizen portal)");
   const updateBirthRegistrationRequest = await svc(
     moi,
     ServiceCode.updateBirthRegistrationRequest,
     'PATCH',
     '/moi/registrations/requests/{path}',
-    "The requester corrects the child's names while the registration is a draft (citizen portal, via CamDigiKey)",
+    "The requester corrects the child's names while the registration is a draft (citizen portal)",
   );
   const moh = subsystemId[MemberCode.MOH]!;
   // Only what the draft needs: the notice body MoI already took from the hospital (no weight, no hospital name).
   const findBirthNotices = await svc(moh, ServiceCode.findBirthNotices, 'GET', '/moh/notices/by-parent/{path}', "MoI pulls a parent's unregistered birth notices when the parent asks for the certificate");
-  const getIdCard = await svc(moi, ServiceCode.getIdCard, 'GET', '/moi/citizens/{path}/id-card', "The holder's own national ID card, for the digital card in CamDigiKey", { filter: true });
-  const createConsentRequest = await svc(cdk, ServiceCode.createConsentRequest, 'POST', '/camdigikey/consent-requests', `${EXT}An institution asks for consent (requester = calling member)`);
-  const getConsentToken = await svc(cdk, ServiceCode.getConsentToken, 'GET', '/camdigikey/consent-requests/{path}/token', `${EXT}The requester collects its approved consent token (once)`);
+  const getIdCard = await svc(moi, ServiceCode.getIdCard, 'GET', '/moi/citizens/{path}/id-card', "The holder's own national ID card (digital card in CamDigiKey and the citizen portal)", { filter: true });
+  const createConsentRequest = await svc(portal, ServiceCode.createConsentRequest, 'POST', '/portal/consent-requests', `${EXT}An institution asks for consent; the family decides in the citizen portal (requester = calling member)`);
+  const getConsentToken = await svc(portal, ServiceCode.getConsentToken, 'GET', '/portal/consent-requests/{path}/token', `${EXT}The requester collects its approved consent token, signed by the portal (once)`);
   const police = subsystemId[MemberCode.COMMUNE_POLICE]!;
   // Body = the record reference and version, KIDC, the child's name, sex and date of birth, the parents' IDs; nothing else.
   const familyBookMemberAdd = await svc(
@@ -186,7 +187,7 @@ async function main(): Promise<void> {
     '/commune-police/family-books/members',
     "MOI adds a newly registered child to the parents' family book (birth record as evidence); no book → a pending task at the police post",
   );
-  const familyBookGet = await svc(police, ServiceCode.familyBookGet, 'GET', '/commune-police/family-books/holder/{path}', 'The family book the signed-in holder keeps (CamDigiKey)');
+  const familyBookGet = await svc(police, ServiceCode.familyBookGet, 'GET', '/commune-police/family-books/holder/{path}', 'The family book the signed-in holder keeps (citizen portal)');
   const kyc = await Promise.all(
     KYC_ENDPOINTS.map((endpoint) =>
       svc(kycSub.id, endpoint, 'POST', `/camdigikey/kyc/${endpoint}`, `CamDigiKey KYC ${endpoint}: check identity data against the ID card register (mirrors the published API)`),
@@ -195,18 +196,20 @@ async function main(): Promise<void> {
 
   const requesters = [MemberCode.MOEYS, MemberCode.GDI, MemberCode.PASSPORT];
   const acl = [
-    { member: MemberCode.CAMDIGIKEY, serviceId: requestBirthRegistration.id, fields: [] as string[] },
-    { member: MemberCode.CAMDIGIKEY, serviceId: listBirthRegistrationRequests.id, fields: [] as string[] },
-    { member: MemberCode.CAMDIGIKEY, serviceId: updateBirthRegistrationRequest.id, fields: [] as string[] },
+    { member: MemberCode.PORTAL, serviceId: requestBirthRegistration.id, fields: [] as string[] },
+    { member: MemberCode.PORTAL, serviceId: listBirthRegistrationRequests.id, fields: [] as string[] },
+    { member: MemberCode.PORTAL, serviceId: updateBirthRegistrationRequest.id, fields: [] as string[] },
     { member: MemberCode.MOI, serviceId: findBirthNotices.id, fields: [] as string[] },
     { member: MemberCode.MOH, serviceId: lookupParent.id, fields: ['nid', ...NAMES, 'residence'] as string[] },
-    { member: MemberCode.CAMDIGIKEY, serviceId: getGuardians.id, fields: [F.kidc, ...NAMES, F.dob, 'guardians'] as string[] },
-    { member: MemberCode.CAMDIGIKEY, serviceId: getChildren.id, fields: [] as string[] },
-    { member: MemberCode.CAMDIGIKEY, serviceId: confirmRegistration.id, fields: [] as string[] },
+    { member: MemberCode.PORTAL, serviceId: getGuardians.id, fields: [F.kidc, ...NAMES, F.dob, 'guardians'] as string[] },
+    { member: MemberCode.PORTAL, serviceId: getChildren.id, fields: [] as string[] },
+    { member: MemberCode.PORTAL, serviceId: confirmRegistration.id, fields: [] as string[] },
     { member: MemberCode.GDI, serviceId: registerNationalId.id, fields: [...NATIONAL_ID_CARD_FIELDS] as string[] },
+    // CamDigiKey keeps the digital ID card in its app (identity only); the portal shows it too.
     { member: MemberCode.CAMDIGIKEY, serviceId: getIdCard.id, fields: [...NATIONAL_ID_CARD_FIELDS] as string[] },
+    { member: MemberCode.PORTAL, serviceId: getIdCard.id, fields: [...NATIONAL_ID_CARD_FIELDS] as string[] },
     { member: MemberCode.MOI, serviceId: familyBookMemberAdd.id, fields: [] as string[] },
-    { member: MemberCode.CAMDIGIKEY, serviceId: familyBookGet.id, fields: [] as string[] },
+    { member: MemberCode.PORTAL, serviceId: familyBookGet.id, fields: [] as string[] },
     ...requesters.map((member) => ({ member, serviceId: createConsentRequest.id, fields: [] as string[] })),
     ...requesters.map((member) => ({ member, serviceId: getConsentToken.id, fields: [] as string[] })),
     ...(Object.entries(RECORD_ACL) as [MemberCode, string[]][]).map(([member, fields]) => ({ member, serviceId: getRecord.id, fields, purposes: [CONSENT_PURPOSE[member]!] })),
@@ -232,7 +235,8 @@ async function main(): Promise<void> {
     [EventType.RecordCorrected, MemberCode.MOEYS, '/moeys/events'],
     [EventType.RecordCorrected, MemberCode.GDI, '/gdi/events'],
     [EventType.RecordCorrected, MemberCode.PASSPORT, '/passport/events'],
-    [EventType.RegistrationAwaitingParent, MemberCode.CAMDIGIKEY, '/camdigikey/events'],
+    [EventType.RegistrationAwaitingParent, MemberCode.PORTAL, '/portal/events'],
+    // CamDigiKey's eKYC learns of new cards (it checks identity against the card register).
     [EventType.NationalIdIssued, MemberCode.CAMDIGIKEY, '/camdigikey/events'],
     [EventType.ConsentDecided, MemberCode.MOEYS, '/moeys/events'],
     [EventType.ConsentDecided, MemberCode.GDI, '/gdi/events'],

@@ -147,10 +147,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** [gateway only, CamDigiKey] The portal requests for children of this parent, with their status */
+        /** [gateway only, citizen portal] The portal requests for children of this parent, with their status */
         get: operations["Registrations_listBirthRegistrationRequests"];
         put?: never;
-        /** [gateway only, CamDigiKey] A parent asks for the birth certificate in the citizen portal. MoI pulls the hospital notices naming them from MoH (findBirthNotices) and creates the draft for the commune of the parents’ residence. No notice → 404 NO_BIRTH_NOTICE; asking again returns the same drafts */
+        /** [gateway only, citizen portal] A parent asks for the birth certificate in the citizen portal. MoI pulls the hospital notices naming them from MoH (findBirthNotices) and creates the draft for the commune of the parents’ residence. No notice → 404 NO_BIRTH_NOTICE; asking again returns the same drafts */
         post: operations["Registrations_requestBirthRegistration"];
         delete?: never;
         options?: never;
@@ -171,7 +171,7 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** [gateway only, CamDigiKey] The parent who asked fixes the child’s names while it is a draft. Same rules as the clerk: any ERROR → 422, nothing saved. Another person → 403 NOT_THE_REQUESTER; already sent → 409 NOT_A_DRAFT */
+        /** [gateway only, citizen portal] The parent who asked fixes the child’s names while it is a draft. Same rules as the clerk: any ERROR → 422, nothing saved. Another person → 403 NOT_THE_REQUESTER; already sent → 409 NOT_A_DRAFT */
         patch: operations["Registrations_updateBirthRegistrationRequest"];
         trace?: never;
     };
@@ -270,7 +270,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** [clerk] Validate, set AWAITING_PARENT and ask for confirmation via CamDigiKey (event): a parent, or the person themself from 15 with an ID card. NEEDS_VERIFICATION → 409 */
+        /** [clerk] Validate, set AWAITING_PARENT and ask for confirmation in the citizen portal (event): a parent, or the person themself from 15 with an ID card. NEEDS_VERIFICATION → 409 */
         post: operations["Registrations_sendToParents"];
         delete?: never;
         options?: never;
@@ -287,7 +287,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** [gateway only, CamDigiKey] Parent confirms → CONFIRMED, KIDC + register entry assigned, signed QR issued */
+        /** [gateway only, citizen portal] Parent confirms → CONFIRMED, KIDC + register entry assigned, signed QR issued */
         post: operations["Registrations_confirm"];
         delete?: never;
         options?: never;
@@ -339,7 +339,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** [gateway only] Guardian ID numbers, name + date of birth (used by CamDigiKey approval rules) */
+        /** [gateway only] Guardian ID numbers, name + date of birth (used by the citizen portal approval rules) */
         get: operations["Records_guardians"];
         put?: never;
         post?: never;
@@ -360,7 +360,7 @@ export interface paths {
         put?: never;
         /**
          * [gateway only, GDI] Enter a first national ID card in the register; the register assigns the 9-digit number
-         * @description Names, sex, date and place of birth come from this root record and the address from the registered residence; GDI sends only height and visible marks. 15+ only (SUBJECT_TOO_YOUNG), one card per KIDC (ALREADY_EXISTS). Publishes national_id.issued to CamDigiKey.
+         * @description Names, sex, date and place of birth come from this root record and the address from the registered residence; GDI sends only height and visible marks. 15+ only (SUBJECT_TOO_YOUNG), one card per KIDC (ALREADY_EXISTS). Publishes national_id.issued (CamDigiKey eKYC learns the card).
          */
         post: operations["Records_registerNationalId"];
         delete?: never;
@@ -478,7 +478,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** [gateway only, CamDigiKey] The holder’s own national ID card (printed fields + machine-readable lines) */
+        /** [gateway only, CamDigiKey or citizen portal] The holder’s own national ID card (printed fields + machine-readable lines) */
         get: operations["MoiPeople_idCard"];
         put?: never;
         post?: never;
@@ -495,7 +495,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** [gateway only] Children of a parent (CamDigiKey family view) */
+        /** [gateway only] Children of a parent (citizen portal family view) */
         get: operations["MoiPeople_children"];
         put?: never;
         post?: never;
@@ -553,6 +553,57 @@ export interface paths {
         get: operations["MoiPublic_area"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/moi/sandbox/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** [clerk] Is the CamDX sandbox import on? */
+        get: operations["Sandbox_status"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/moi/sandbox/birth-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** [clerk] Birth registration requests submitted in the CamDX sandbox (MoI service-applications for a BIRTH service, status SUBMITTED), with the parent who asked, the child and the MoH birth notice */
+        get: operations["Sandbox_requests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/moi/sandbox/birth-requests/{applicationId}/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** [clerk] Import a submitted sandbox birth request as a draft: its birth notice → child, parents, household, ID cards → residence commune (matched to our admin areas) → the usual draft checks; the parent who asked is recorded as the requester (channel CAMDX_SANDBOX). Imported again → the same draft. Not SUBMITTED → 409 SANDBOX_REQUEST_NOT_SUBMITTED; no birth notice → 422 SANDBOX_NO_BIRTH_NOTICE; notice already registered in the sandbox → 409 SANDBOX_ALREADY_REGISTERED; residence not in our area list → 422 SANDBOX_AREA_UNMAPPED; sandbox down or token refused → 502 SANDBOX_UNAVAILABLE */
+        post: operations["Sandbox_import"];
         delete?: never;
         options?: never;
         head?: never;
@@ -626,34 +677,17 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/camdigikey/me/inbox": {
+    "/camdigikey/me/identity-assertion": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** [Root Record extension, not part of the real CamDigiKey API] Pending consent requests (with who may approve) and birth registrations to confirm */
-        get: operations["Camdigikey_inbox"];
+        get?: never;
         put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/camdigikey/me/family": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** [Root Record extension, not part of the real CamDigiKey API] My children (from MOI via CamDX) or, for a young person, my own record id */
-        get: operations["Camdigikey_family"];
-        put?: never;
-        post?: never;
+        /** [Root Record extension, not part of the real CamDigiKey API] A signed identity assertion for the citizen portal (who the signed-in holder is: ID number, root record id, names, date of birth). The portal opens its own session from it; CamDigiKey takes no part in consent */
+        post: operations["Camdigikey_identityAssertion"];
         delete?: never;
         options?: never;
         head?: never;
@@ -677,192 +711,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/camdigikey/me/family-book": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** [Root Record extension, not part of the real CamDigiKey API] The family book I hold (head of family or spouse), from the commune police (family-book-get via CamDX); null if none */
-        get: operations["Camdigikey_familyBook"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/camdigikey/me/birth-requests": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** [Root Record extension, not part of the real CamDigiKey API] Citizen portal: my birth certificate requests and where they are (MOI listBirthRegistrationRequests via CamDX) */
-        get: operations["Camdigikey_birthCertificateRequests"];
-        put?: never;
-        /** [Root Record extension, not part of the real CamDigiKey API] Citizen portal: ask for the birth certificate of my newborn. CamDigiKey sends my ID number (from my session) to MOI (requestBirthRegistration via CamDX); MOI pulls the hospital notice from MoH and creates the commune’s draft. No notice → 404 NO_BIRTH_NOTICE */
-        post: operations["Camdigikey_requestBirthCertificate"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/camdigikey/me/birth-requests/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        /** [Root Record extension, not part of the real CamDigiKey API] Citizen portal: fix the child’s names while the commune has not sent it yet (MOI updateBirthRegistrationRequest via CamDX). Any ERROR → 422, nothing saved */
-        patch: operations["Camdigikey_updateBirthCertificateRequest"];
-        trace?: never;
-    };
-    "/camdigikey/me/registrations/{id}/confirm": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** [Root Record extension, not part of the real CamDigiKey API] Parent confirms a birth registration → MOI issues the root record (via CamDX) */
-        post: operations["Camdigikey_confirm"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/camdigikey/consent-requests": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** [Root Record extension, not part of the real CamDigiKey API] [gateway only] An institution asks for consent; the requester is the calling CamDX member */
-        post: operations["Camdigikey_create"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/camdigikey/consent-requests/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["Camdigikey_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/camdigikey/consent-requests/{id}/token": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** [Root Record extension, not part of the real CamDigiKey API] [gateway only] Requester collects the approved consent token (once) */
-        get: operations["Camdigikey_token"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/camdigikey/consent-requests/{id}/approve": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** [Root Record extension, not part of the real CamDigiKey API] Approve. Under 15: a guardian on the birth record; 15+: only the subject. Token goes to the requester, not the phone */
-        post: operations["Camdigikey_approve"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/camdigikey/consent-requests/{id}/reject": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["Camdigikey_reject"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/camdigikey/consent-requests/{id}/revoke": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** [Root Record extension, not part of the real CamDigiKey API] Withdraw an approved consent. CamDX refuses its token from then on (consent.revoked), even before it expires; the requester is told */
-        post: operations["Camdigikey_revoke"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/camdigikey/consents": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** [Root Record extension, not part of the real CamDigiKey API] Family view: consent requests and decisions for a subject (no tokens) */
-        get: operations["Camdigikey_list"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/camdigikey/events": {
         parameters: {
             query?: never;
@@ -872,7 +720,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** [Root Record extension, not part of the real CamDigiKey API] [gateway only] Event delivery (registration.awaiting_parent, national_id.issued) */
+        /** [Root Record extension, not part of the real CamDigiKey API] [gateway only] Event delivery (national_id.issued: the new card joins the eKYC identity table) */
         post: operations["Camdigikey_onEvent"];
         delete?: never;
         options?: never;
@@ -924,7 +772,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** [Root Record extension, not part of the real CamDigiKey API] The website polls its login request; after approval it receives the CamDigiKey session once */
+        /** [Root Record extension, not part of the real CamDigiKey API] The website polls its login request; after approval it receives the signed identity assertion once */
         get: operations["LoginRequest_poll"];
         put?: never;
         post?: never;
@@ -985,6 +833,309 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/portal/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** [Root Record assumption] Sign in with CamDigiKey: exchange the identity assertion (from the login request poll, or POST /camdigikey/me/identity-assertion) for a portal session. Bad, expired or reused assertion → 401 */
+        post: operations["Portal_openSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/portal/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["Portal_me"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/portal/me/sign-out": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["Portal_signOut"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/portal/me/inbox": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** [Root Record assumption] Consent requests waiting for my decision (with who may approve), my decisions, and birth registrations to confirm */
+        get: operations["Portal_inbox"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/portal/me/family": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** [Root Record assumption] My children (from MOI via CamDX) or, for a young person, my own record id */
+        get: operations["Portal_family"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/portal/me/id-card": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** [Root Record assumption] My national ID card, from the national ID register (MOI getIdCard via CamDX); null before a first card */
+        get: operations["Portal_idCard"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/portal/me/family-book": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** [Root Record assumption] The family book I hold (head of family or spouse), from the commune police (family-book-get via CamDX); null if none */
+        get: operations["Portal_familyBook"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/portal/me/birth-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** [Root Record assumption] My birth certificate requests and where they are (MOI listBirthRegistrationRequests via CamDX) */
+        get: operations["Portal_birthCertificateRequests"];
+        put?: never;
+        /** [Root Record assumption] Ask for the birth certificate of my newborn. The portal sends my ID number (from my session) to MOI (requestBirthRegistration via CamDX); MOI pulls the hospital notice from MoH and creates the commune’s draft. No notice → 404 NO_BIRTH_NOTICE */
+        post: operations["Portal_requestBirthCertificate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/portal/me/birth-requests/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** [Root Record assumption] Fix the child’s names while the commune has not sent it yet (MOI updateBirthRegistrationRequest via CamDX). Any ERROR → 422, nothing saved */
+        patch: operations["Portal_updateBirthCertificateRequest"];
+        trace?: never;
+    };
+    "/portal/me/registrations/{id}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** [Root Record assumption] A parent (or the person themself, 15+) confirms a birth registration → MOI issues the root record (confirmRegistration via CamDX) */
+        post: operations["Portal_confirm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/portal/consent-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** [Root Record assumption] [gateway only] An institution asks for consent; the requester is the calling CamDX member. The family decides in the portal */
+        post: operations["Portal_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/portal/consent-requests/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["Portal_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/portal/consent-requests/{id}/token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** [Root Record assumption] [gateway only] Requester collects the approved consent token, signed by the portal (once) */
+        get: operations["Portal_token"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/portal/consent-requests/{id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** [Root Record assumption] Approve. Under 15 (or 15+ not yet signed in to the portal): a guardian on the birth record; 15+ with a portal account: only the subject. The token goes to the requester, not the browser */
+        post: operations["Portal_approve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/portal/consent-requests/{id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["Portal_reject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/portal/consent-requests/{id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** [Root Record assumption] Withdraw an approved consent. CamDX refuses its token from then on (consent.revoked), even before it expires; the requester is told */
+        post: operations["Portal_revoke"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/portal/consents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** [Root Record assumption] Family view: consent requests and decisions for a subject (no tokens) */
+        get: operations["Portal_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/portal/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** [Root Record assumption] [gateway only] Event delivery (registration.awaiting_parent) */
+        post: operations["Portal_onEvent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/moeys/schools": {
         parameters: {
             query?: never;
@@ -1010,7 +1161,7 @@ export interface paths {
         };
         get: operations["Moeys_accessRequests"];
         put?: never;
-        /** Ask the family (CamDigiKey, via CamDX) for the fields a school needs */
+        /** Ask the family (citizen portal, via CamDX) for the fields a school needs */
         post: operations["Moeys_requestAccess"];
         delete?: never;
         options?: never;
@@ -1296,7 +1447,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** [gateway only, CamDigiKey] family-book-get: the family book the signed-in holder keeps (head of family or spouse) */
+        /** [gateway only, citizen portal] family-book-get: the family book the signed-in holder keeps (head of family or spouse) */
         get: operations["FamilyBookGateway_holderBook"];
         put?: never;
         post?: never;
@@ -1639,14 +1790,17 @@ export interface components {
         };
         PortalRequestViewDto: {
             /**
-             * @description Which parent asked (CamDigiKey vouched for the ID number)
+             * @description Which parent asked (in the portal, signed in with CamDigiKey; or in the CamDX sandbox)
              * @enum {string}
              */
             requestedBy: "MOTHER" | "FATHER";
             requestedByNid: string;
             requestedAt: string;
-            /** @enum {string} */
-            channel: "PORTAL";
+            /**
+             * @description Our citizen portal, or a request imported from the CamDX Hackathon sandbox
+             * @enum {string}
+             */
+            channel: "PORTAL" | "CAMDX_SANDBOX";
             /** @description The parent last changed the child’s names in the portal */
             parentEditedAt: string | null;
         };
@@ -1684,7 +1838,7 @@ export interface components {
             /** @description The person’s own ID card number (clerk-started drafts) */
             subjectIdNumber: string | null;
             /**
-             * @description Who confirms in CamDigiKey: a parent, or the person themself (15+, with an ID card)
+             * @description Who confirms in the citizen portal: a parent, or the person themself (15+, with an ID card)
              * @enum {string}
              */
             confirmerRole: "PARENT" | "SUBJECT";
@@ -1706,7 +1860,7 @@ export interface components {
         };
         BirthRequestBodyDto: {
             /**
-             * @description The parent’s ID number, as CamDigiKey vouches for it (never from the browser)
+             * @description The parent’s ID number, from their portal session (proved by CamDigiKey at sign-in, never from the browser)
              * @example 100000004
              */
             requesterNid: string;
@@ -1716,7 +1870,7 @@ export interface components {
             /** @description The MoH birth notice it came from */
             notificationRef: string | null;
             /**
-             * @description DRAFT: the commune checks it; AWAITING_PARENT: confirm in CamDigiKey
+             * @description DRAFT: the commune checks it; AWAITING_PARENT: confirm in the citizen portal
              * @enum {string}
              */
             status: "DRAFT" | "AWAITING_PARENT" | "CONFIRMED";
@@ -1746,7 +1900,7 @@ export interface components {
         };
         BirthRequestNamesDto: {
             /**
-             * @description The parent’s ID number, as CamDigiKey vouches for it (never from the browser)
+             * @description The parent’s ID number, from their portal session (proved by CamDigiKey at sign-in, never from the browser)
              * @example 100000004
              */
             requesterNid: string;
@@ -1834,7 +1988,7 @@ export interface components {
             mother: components["schemas"]["ParentPatchDto"];
             father?: components["schemas"]["ParentPatchDto"];
             /**
-             * @description The person’s own national ID card number. From 15, with it, only they confirm in CamDigiKey
+             * @description The person’s own national ID card number. From 15, with it, only they confirm in the citizen portal
              * @example 100000010
              */
             subjectIdNumber?: string;
@@ -1914,7 +2068,7 @@ export interface components {
             mother: components["schemas"]["ParentPatchDto"];
             father?: components["schemas"]["ParentPatchDto"];
             /**
-             * @description The person’s own national ID card number. From 15, with it, only they confirm in CamDigiKey
+             * @description The person’s own national ID card number. From 15, with it, only they confirm in the citizen portal
              * @example 100000010
              */
             subjectIdNumber?: string;
@@ -2336,6 +2490,102 @@ export interface components {
             /** @description The area and its parents, province first */
             path: components["schemas"]["AdminAreaDto"][];
         };
+        SandboxStatusDto: {
+            /** @description SANDBOX_ENABLED=true and a team token in the root .env */
+            enabled: boolean;
+        };
+        SandboxPersonSummaryDto: {
+            /** @example អ៊ុក កុសល */
+            nameKh: string;
+            /** @example OUK Kosal */
+            nameEn: string;
+            /** @example M */
+            gender: string;
+        };
+        SandboxRequestDto: {
+            /** @example SERVICE-APPLICATION-0001 */
+            applicationId: string;
+            /** @example Birth registration */
+            serviceName: string;
+            /** @example 2026-12-02T09:00:00+07:00 */
+            submittedAt: string | null;
+            /** @example SUBMITTED */
+            status: string;
+            /** @description The parent who asked */
+            applicant: components["schemas"]["SandboxPersonSummaryDto"];
+            child: components["schemas"]["SandboxPersonSummaryDto"] | null;
+            /**
+             * @description The MoH birth notice the request is about (needed to import)
+             * @example BIRTH-NOTICE-0007
+             */
+            noticeId: string | null;
+            /** @example 2026-11-20 */
+            birthDate: string | null;
+            /** @example សង្កាត់ទន្លេបាសាក់ */
+            areaKh: string | null;
+            /** @example Tonle Basak */
+            areaEn: string | null;
+            /** @example Tonle Basak community clinic */
+            facilityName: string | null;
+            /** @description Our draft, once imported */
+            registrationId: string | null;
+            registrationStatus: string | null;
+        };
+        SandboxCallDto: {
+            /** @enum {string} */
+            source: "MOH" | "MOI" | "MOP";
+            /** @example /moi/open-api/v1/service-applications/SERVICE-APPLICATION-0001 */
+            path: string;
+            /** @example 200 */
+            status: number;
+            /** @example 84 */
+            ms: number;
+        };
+        SandboxRequestsDto: {
+            /** @description Birth registration requests in the sandbox */
+            total: number;
+            /** @description Of which SUBMITTED (waiting for the commune) */
+            submitted: number;
+            /**
+             * @example {
+             *       "COMPLETED": 24,
+             *       "SUBMITTED": 1,
+             *       "REJECTED": 1,
+             *       "DRAFT": 1
+             *     }
+             */
+            byStatus: {
+                [key: string]: number;
+            };
+            requests: components["schemas"]["SandboxRequestDto"][];
+            calls: components["schemas"]["SandboxCallDto"][];
+        };
+        ImportNoteDto: {
+            /** @example REQUESTED_BY */
+            code: string;
+            message: string;
+        };
+        SandboxApplicationDto: {
+            /** @example SERVICE-APPLICATION-0001 */
+            id: string;
+            /** @example SUBMITTED */
+            status: string;
+            /** @example PERSON-0007 */
+            applicantId: string;
+            submittedAt: string | null;
+        };
+        SandboxImportDto: {
+            /** @description Our draft at the commune of the family’s residence */
+            registrationId: string;
+            /** @description Imported before: the same draft is returned */
+            alreadyImported: boolean;
+            /** @description Who asked, and what the import assumed or could not do */
+            notes: components["schemas"]["ImportNoteDto"][];
+            /** @description Every sandbox call, in order */
+            calls: components["schemas"]["SandboxCallDto"][];
+            /** @description The sandbox request imported */
+            application: components["schemas"]["SandboxApplicationDto"];
+        };
         LoginDto: {
             /**
              * @description National ID number (every CamDigiKey account is opened with an ID card)
@@ -2382,6 +2632,130 @@ export interface components {
             issuedDate: string;
             /** @example 2032-04-18 */
             expiredDate: string;
+        };
+        IdentityAssertionDto: {
+            /** @description JWT signed by CamDigiKey (iss CAMDIGIKEY, aud PORTAL): who the holder is, nothing more. Two minutes, single use */
+            identityAssertion: string;
+            expiresAt: string;
+        };
+        MyIdCardDto: {
+            card: components["schemas"]["NationalIdCardDto"] | null;
+        };
+        KycRequestDto: {
+            /** @example 100000001 */
+            idNumber: string;
+            /** @example ចន្ទនារី */
+            firstNameKh: string;
+            /** @example សុខ */
+            lastNameKh: string;
+            /** @example CHANNARY */
+            firstNameEn: string;
+            /** @example SOK */
+            lastNameEn: string;
+            /** @enum {string} */
+            gender: "M" | "F";
+            /** @example 1995-03-12 */
+            dob: string;
+            /** @example 2022-04-18 */
+            issuedDate: string;
+            /** @example 2032-04-18 */
+            expiredDate: string;
+        };
+        KycDataDto: {
+            idNumber: string;
+            /**
+             * @description Share of the submitted fields that match (0–100)
+             * @example 100
+             */
+            score: number;
+            /** @example [] */
+            incorrectFields: string[];
+        };
+        KycResponseDto: {
+            /**
+             * @description 0 = success
+             * @example 0
+             */
+            error: number;
+            /** @example Success */
+            message: string;
+            data: components["schemas"]["KycDataDto"] | null;
+        };
+        CreateLoginRequestDto: {
+            /**
+             * @description Name of the website asking, shown on the phone
+             * @example Citizen portal
+             */
+            client?: string;
+        };
+        LoginRequestDto: {
+            requestId: string;
+            /** @example 482913 */
+            code: string;
+            /** @example Citizen portal */
+            client: string;
+            /** @enum {string} */
+            status: "PENDING" | "APPROVED" | "REJECTED" | "EXPIRED";
+            expiresAt: string;
+            /**
+             * @description Payload of the QR code the website shows
+             * @example camdigikey://login?request=…
+             */
+            qrPayload: string;
+        };
+        ApproverDto: {
+            id: string;
+            nid: string | null;
+            rootRecordId: string | null;
+            nameKh: string;
+            nameLatin: string;
+            dateOfBirth: string;
+            age: number;
+            /** @enum {string} */
+            kind: "ADULT" | "YOUNG_PERSON";
+        };
+        LoginRequestPollDto: {
+            requestId: string;
+            /** @example 482913 */
+            code: string;
+            /** @example Citizen portal */
+            client: string;
+            /** @enum {string} */
+            status: "PENDING" | "APPROVED" | "REJECTED" | "EXPIRED";
+            expiresAt: string;
+            /**
+             * @description Payload of the QR code the website shows
+             * @example camdigikey://login?request=…
+             */
+            qrPayload: string;
+            /** @description The holder who approved */
+            user: components["schemas"]["ApproverDto"] | null;
+            /** @description Identity assertion for the website (JWT signed by CamDigiKey, two minutes, single use): returned once, on the first poll after approval */
+            identityAssertion: string | null;
+        };
+        OpenSessionDto: {
+            /** @description Identity assertion from Login with CamDigiKey (JWT signed by CamDigiKey, aud PORTAL, two minutes, single use) */
+            assertion: string;
+        };
+        PortalUserDto: {
+            /** @description The CamDigiKey user id */
+            id: string;
+            nid: string | null;
+            rootRecordId: string | null;
+            nameKh: string;
+            nameLatin: string;
+            dateOfBirth: string;
+            age: number;
+            /** @enum {string} */
+            kind: "ADULT" | "YOUNG_PERSON";
+        };
+        PortalSessionDto: {
+            /** @description Portal session (Bearer) — the portal’s own, not a CamDigiKey session */
+            sessionToken: string;
+            user: components["schemas"]["PortalUserDto"];
+        };
+        SignedOutDto: {
+            signedOut: boolean;
         };
         SubjectDto: {
             rootRecordId: string;
@@ -2440,6 +2814,7 @@ export interface components {
         };
         InboxDto: {
             consents: components["schemas"]["InboxConsentDto"][];
+            /** @description Decided requests (newest first): approved ones can be withdrawn */
             recentDecisions: components["schemas"]["InboxConsentDto"][];
             registrations: components["schemas"]["InboxRegistrationDto"][];
         };
@@ -2465,9 +2840,6 @@ export interface components {
         FamilyDto: {
             self: components["schemas"]["SelfDto"] | null;
             children: components["schemas"]["FamilyChildDto"][];
-        };
-        MyIdCardDto: {
-            card: components["schemas"]["NationalIdCardDto"] | null;
         };
         HouseholdDto: {
             /** @example HH-120101-0035 */
@@ -2610,6 +2982,7 @@ export interface components {
         };
         TokenDto: {
             consentId: string;
+            /** @description Consent JWT signed by the citizen portal (iss PORTAL) */
             consentToken: string;
             expiresAt: string;
         };
@@ -2639,98 +3012,6 @@ export interface components {
             decidedAt: string | null;
             createdAt: string;
             approverName: string | null;
-        };
-        KycRequestDto: {
-            /** @example 100000001 */
-            idNumber: string;
-            /** @example ចន្ទនារី */
-            firstNameKh: string;
-            /** @example សុខ */
-            lastNameKh: string;
-            /** @example CHANNARY */
-            firstNameEn: string;
-            /** @example SOK */
-            lastNameEn: string;
-            /** @enum {string} */
-            gender: "M" | "F";
-            /** @example 1995-03-12 */
-            dob: string;
-            /** @example 2022-04-18 */
-            issuedDate: string;
-            /** @example 2032-04-18 */
-            expiredDate: string;
-        };
-        KycDataDto: {
-            idNumber: string;
-            /**
-             * @description Share of the submitted fields that match (0–100)
-             * @example 100
-             */
-            score: number;
-            /** @example [] */
-            incorrectFields: string[];
-        };
-        KycResponseDto: {
-            /**
-             * @description 0 = success
-             * @example 0
-             */
-            error: number;
-            /** @example Success */
-            message: string;
-            data: components["schemas"]["KycDataDto"] | null;
-        };
-        CreateLoginRequestDto: {
-            /**
-             * @description Name of the website asking, shown on the phone
-             * @example Citizen portal
-             */
-            client?: string;
-        };
-        LoginRequestDto: {
-            requestId: string;
-            /** @example 482913 */
-            code: string;
-            /** @example Citizen portal */
-            client: string;
-            /** @enum {string} */
-            status: "PENDING" | "APPROVED" | "REJECTED" | "EXPIRED";
-            expiresAt: string;
-            /**
-             * @description Payload of the QR code the website shows
-             * @example camdigikey://login?request=…
-             */
-            qrPayload: string;
-        };
-        ApproverDto: {
-            id: string;
-            nid: string | null;
-            rootRecordId: string | null;
-            nameKh: string;
-            nameLatin: string;
-            dateOfBirth: string;
-            age: number;
-            /** @enum {string} */
-            kind: "ADULT" | "YOUNG_PERSON";
-        };
-        LoginRequestPollDto: {
-            requestId: string;
-            /** @example 482913 */
-            code: string;
-            /** @example Citizen portal */
-            client: string;
-            /** @enum {string} */
-            status: "PENDING" | "APPROVED" | "REJECTED" | "EXPIRED";
-            expiresAt: string;
-            /**
-             * @description Payload of the QR code the website shows
-             * @example camdigikey://login?request=…
-             */
-            qrPayload: string;
-            /** @description The holder who approved */
-            user: components["schemas"]["ApproverDto"] | null;
-            /** @description CamDigiKey session for the website: returned once, on the first poll after approval */
-            sessionToken: string | null;
         };
         SchoolDto: {
             id: string;
@@ -3831,6 +4112,65 @@ export interface operations {
             };
         };
     };
+    Sandbox_status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SandboxStatusDto"];
+                };
+            };
+        };
+    };
+    Sandbox_requests: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SandboxRequestsDto"];
+                };
+            };
+        };
+    };
+    Sandbox_import: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                applicationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SandboxImportDto"];
+                };
+            };
+        };
+    };
     Camdigikey_login: {
         parameters: {
             query?: never;
@@ -3917,7 +4257,7 @@ export interface operations {
             };
         };
     };
-    Camdigikey_inbox: {
+    Camdigikey_identityAssertion: {
         parameters: {
             query?: never;
             header: {
@@ -3933,28 +4273,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["InboxDto"];
-                };
-            };
-        };
-    };
-    Camdigikey_family: {
-        parameters: {
-            query?: never;
-            header: {
-                authorization: string;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["FamilyDto"];
+                    "application/json": components["schemas"]["IdentityAssertionDto"];
                 };
             };
         };
@@ -3976,274 +4295,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MyIdCardDto"];
-                };
-            };
-        };
-    };
-    Camdigikey_familyBook: {
-        parameters: {
-            query?: never;
-            header: {
-                authorization: string;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MyFamilyBookDto"];
-                };
-            };
-        };
-    };
-    Camdigikey_birthCertificateRequests: {
-        parameters: {
-            query?: never;
-            header: {
-                authorization: string;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["BirthRequestsDto"];
-                };
-            };
-        };
-    };
-    Camdigikey_requestBirthCertificate: {
-        parameters: {
-            query?: never;
-            header: {
-                authorization: string;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["BirthRequestsDto"];
-                };
-            };
-        };
-    };
-    Camdigikey_updateBirthCertificateRequest: {
-        parameters: {
-            query?: never;
-            header: {
-                authorization: string;
-            };
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["BirthRequestNamesInDto"];
-            };
-        };
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["BirthRequestDto"];
-                };
-            };
-        };
-    };
-    Camdigikey_confirm: {
-        parameters: {
-            query?: never;
-            header: {
-                authorization: string;
-            };
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ConfirmedDto"];
-                };
-            };
-        };
-    };
-    Camdigikey_create: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CreateConsentRequestDto"];
-            };
-        };
-        responses: {
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ConsentRequestDto"];
-                };
-            };
-        };
-    };
-    Camdigikey_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ConsentRequestDto"];
-                };
-            };
-        };
-    };
-    Camdigikey_token: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TokenDto"];
-                };
-            };
-        };
-    };
-    Camdigikey_approve: {
-        parameters: {
-            query?: never;
-            header: {
-                authorization: string;
-            };
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApproveResultDto"];
-                };
-            };
-        };
-    };
-    Camdigikey_reject: {
-        parameters: {
-            query?: never;
-            header: {
-                authorization: string;
-            };
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ConsentRequestDto"];
-                };
-            };
-        };
-    };
-    Camdigikey_revoke: {
-        parameters: {
-            query?: never;
-            header: {
-                authorization: string;
-            };
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ConsentRequestDto"];
-                };
-            };
-        };
-    };
-    Camdigikey_list: {
-        parameters: {
-            query: {
-                subject: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ConsentHistoryDto"][];
                 };
             };
         };
@@ -4407,6 +4458,423 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["LoginRequestDto"];
                 };
+            };
+        };
+    };
+    Portal_openSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OpenSessionDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortalSessionDto"];
+                };
+            };
+        };
+    };
+    Portal_me: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortalUserDto"];
+                };
+            };
+        };
+    };
+    Portal_signOut: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignedOutDto"];
+                };
+            };
+        };
+    };
+    Portal_inbox: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InboxDto"];
+                };
+            };
+        };
+    };
+    Portal_family: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FamilyDto"];
+                };
+            };
+        };
+    };
+    Portal_idCard: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyIdCardDto"];
+                };
+            };
+        };
+    };
+    Portal_familyBook: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyFamilyBookDto"];
+                };
+            };
+        };
+    };
+    Portal_birthCertificateRequests: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BirthRequestsDto"];
+                };
+            };
+        };
+    };
+    Portal_requestBirthCertificate: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BirthRequestsDto"];
+                };
+            };
+        };
+    };
+    Portal_updateBirthCertificateRequest: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BirthRequestNamesInDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BirthRequestDto"];
+                };
+            };
+        };
+    };
+    Portal_confirm: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfirmedDto"];
+                };
+            };
+        };
+    };
+    Portal_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateConsentRequestDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsentRequestDto"];
+                };
+            };
+        };
+    };
+    Portal_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsentRequestDto"];
+                };
+            };
+        };
+    };
+    Portal_token: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TokenDto"];
+                };
+            };
+        };
+    };
+    Portal_approve: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApproveResultDto"];
+                };
+            };
+        };
+    };
+    Portal_reject: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsentRequestDto"];
+                };
+            };
+        };
+    };
+    Portal_revoke: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsentRequestDto"];
+                };
+            };
+        };
+    };
+    Portal_list: {
+        parameters: {
+            query: {
+                subject: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsentHistoryDto"][];
+                };
+            };
+        };
+    };
+    Portal_onEvent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GatewayEventDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

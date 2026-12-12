@@ -211,7 +211,7 @@ export class ValidationIssueDto {
 export class BirthRequestDto {
   @ApiProperty() registrationId!: string;
   @ApiProperty({ type: String, nullable: true, description: 'The MoH birth notice it came from' }) notificationRef!: string | null;
-  @ApiProperty({ enum: ['DRAFT', 'AWAITING_PARENT', 'CONFIRMED'], description: 'DRAFT: the commune checks it; AWAITING_PARENT: confirm in CamDigiKey' }) status!: string;
+  @ApiProperty({ enum: ['DRAFT', 'AWAITING_PARENT', 'CONFIRMED'], description: 'DRAFT: the commune checks it; AWAITING_PARENT: confirm in the citizen portal' }) status!: string;
   @ApiProperty() requestedAt!: string;
   @ApiProperty({ description: 'This person asked (only they may change the names)' }) requestedByYou!: boolean;
   @ApiProperty({ description: 'The names can still be changed: a draft, and this person asked' }) canEditNames!: boolean;
@@ -230,4 +230,9 @@ export class BirthRequestDto {
 
 export class BirthRequestsDto {
   @ApiProperty({ type: [BirthRequestDto] }) requests!: BirthRequestDto[];
+}
+
+/** The signed-in person's own card (CamDigiKey app and citizen portal); null before a first card. */
+export class MyIdCardDto {
+  @ApiProperty({ type: NationalIdCardDto, nullable: true }) card!: NationalIdCardDto | null;
 }

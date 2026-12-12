@@ -115,6 +115,9 @@ export type FamilyBookOutcome =
   | (FamilyBookMemberAddResult & { gatewayRequestId: string })
   | (Omit<FamilyBookMemberAddResult, 'status'> & { status: 'FAILED'; gatewayRequestId: null });
 
+/** A parent's names and date of birth, without an ID card (see createDraft). */
+export type ParentNames = Pick<ParentRecord, 'lastNameKh' | 'firstNameKh' | 'lastNameEn' | 'firstNameEn' | 'dob'>;
+
 @Injectable()
 export class MoiService {
   private readonly log = new Logger('MOI');
@@ -389,7 +392,7 @@ export class MoiService {
     return { nid: r.subjectIdNumber, ref: this.citizenRef(c) };
   }
 
-  /** Who confirms in CamDigiKey: a parent, or from 15 the person themself (with an ID card). */
+  /** Who confirms in the citizen portal: a parent, or from 15 the person themself (with an ID card). */
   private confirmersOf(r: Registration) {
     return confirmersFor({
       dob: dateOnly(r.dob),
@@ -503,7 +506,7 @@ export class MoiService {
     return Promise.all(rows.map((r) => this.present(r)));
   }
 
-  /** Clerk is done: ask the parents (through CamDigiKey) to confirm. */
+  /** Clerk is done: ask the parents (in the citizen portal) to confirm. */
   async sendToParents(id: string) {
     const reg = await this.db.registration.findUnique({ where: { id } });
     if (!reg) throw apiError(404, ErrorCode.NOT_FOUND, `Registration ${id} not found`);
@@ -562,7 +565,7 @@ export class MoiService {
     };
   }
 
-  /** The children of a parent, for the CamDigiKey family view. */
+  /** The children of a parent, for the citizen portal family view. */
   async children(parentNid: string) {
     const recs = await this.db.rootRecord.findMany({
       where: { status: 'ACTIVE', OR: [{ motherIdNumber: parentNid }, { fatherIdNumber: parentNid }] },
@@ -615,7 +618,7 @@ export class MoiService {
     return { ...printed, mrz: nationalIdMrz(printed) };
   }
 
-  /** The holder's own card, for the digital ID card in CamDigiKey. */
+  /** The holder's own card, for the digital ID card (CamDigiKey app and citizen portal). */
   async idCard(nid: string): Promise<NationalIdCard> {
     const c = await this.db.nationalIdCitizen.findUnique({ where: { nid } });
     if (!c) throw apiError(404, ErrorCode.NOT_FOUND, `NID ${nid} not found in the national ID register`);
@@ -626,7 +629,7 @@ export class MoiService {
    * GDI has taken the photo and fingerprints of a first-card applicant: enter the card in the register, which assigns
    * the number. Names, sex, date and place of birth come from the root record itself, not from the caller; the
    * address is the registered residence. GDI only adds what it measured at the counter. CamDigiKey is then told
-   * (national_id.issued), so the young person's account gets the number and the KYC check knows the card.
+   * (national_id.issued), so its KYC check knows the card and the young person can open an account with it.
    */
   async registerNationalId(kidc: string, dto: RegisterNationalIdDto): Promise<NationalIdCard> {
     const rec = await this.activeRecord(kidc);
@@ -766,13 +769,17 @@ export class MoiService {
   }
 
   // ── drafts ──────────────────────────────────────────────────────────────
-  async createDraft(dto: CreateDraftDto) {
+  /**
+   * `withoutId`: a parent known by name only (no card in the register), e.g. from the CamDX sandbox import. Used only
+   * when that parent has no ID number in the notice; the clerk sees the usual issues for what is missing.
+   */
+  async createDraft(dto: CreateDraftDto, withoutId: { mother?: ParentNames; father?: ParentNames } = {}) {
     const existing = await this.db.registration.findUnique({ where: { notificationRef: dto.notificationId } });
     if (existing) return this.present(existing);
 
     const [motherRow, father] = await Promise.all([
       this.db.nationalIdCitizen.findUnique({ where: { nid: dto.motherIdNumber } }),
-      dto.fatherIdNumber ? this.parentById(dto.fatherIdNumber) : Promise.resolve(null),
+      dto.fatherIdNumber ? this.parentById(dto.fatherIdNumber) : Promise.resolve(withoutId.father ? { ...this.unknownParent(null), ...withoutId.father } : null),
     ]);
     const dob = toIctDateString(dto.birthAt);
     const fields: DraftFields = {
@@ -787,7 +794,9 @@ export class MoiService {
       // MoI handbook: place of birth = residence at birth = the parents' permanent residence, and the draft is
       // addressed to (and the record issued by) its commune/sangkat. The place of delivery is never copied in.
       ...placesFromNotification(dto.parentsResidence),
-      mother: motherRow ? await this.parentFromRegister(motherRow) : this.unknownParent(dto.motherIdNumber),
+      mother: motherRow
+        ? await this.parentFromRegister(motherRow)
+        : { ...this.unknownParent(dto.motherIdNumber || null), ...(dto.motherIdNumber ? {} : (withoutId.mother ?? {})) },
       father,
     };
     const issues = await this.validate(fields, { notification: { gender: dto.gender, birthDate: dob } });
@@ -807,9 +816,9 @@ export class MoiService {
     return this.present(reg);
   }
 
-  // ── citizen portal: request a birth certificate (through CamDigiKey) ─────
+  // ── citizen portal: request a birth certificate ─────────────────────────
   /**
-   * A parent asked in the citizen portal; CamDigiKey vouches for the ID number. Only now does MoI pull the hospital
+   * A parent asked in the citizen portal (signed in with CamDigiKey), which sends their ID number. Only now does MoI pull the hospital
    * notices naming them as mother or father from MoH (findBirthNotices over CamDX) and create the commune's draft for
    * each, addressed as before to the commune of the parents' residence. Asking again returns the same drafts.
    */
@@ -970,7 +979,7 @@ export class MoiService {
 
   /**
    * [clerk] Digitise an existing paper birth certificate (a child born before the system). It becomes a draft like a
-   * hospital one: validated, editable, sent to the parents, confirmed by a parent in CamDigiKey. On confirmation the
+   * hospital one: validated, editable, sent to the parents, confirmed by a parent in the citizen portal. On confirmation the
    * record keeps the certificate's own register entry. Like a clerk edit, any ERROR → 422 and nothing is saved.
    */
   async createPaperDraft(dto: CreatePaperDraftDto) {

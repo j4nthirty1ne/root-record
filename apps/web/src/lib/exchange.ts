@@ -1,12 +1,13 @@
 import type { FeedRow } from '../realtime/ExchangeProvider';
 
 /** CamDX members on the live screens, with the colours of their institution screens. */
-export type Member = 'MOH' | 'MOI' | 'CAMDIGIKEY' | 'MOEYS' | 'GDI' | 'PASSPORT' | 'COMMUNE_POLICE' | 'GATEWAY';
-export const MEMBERS: Member[] = ['MOH', 'MOI', 'CAMDIGIKEY', 'MOEYS', 'GDI', 'PASSPORT', 'COMMUNE_POLICE', 'GATEWAY'];
+export type Member = 'MOH' | 'MOI' | 'CAMDIGIKEY' | 'PORTAL' | 'MOEYS' | 'GDI' | 'PASSPORT' | 'COMMUNE_POLICE' | 'GATEWAY';
+export const MEMBERS: Member[] = ['MOH', 'MOI', 'CAMDIGIKEY', 'PORTAL', 'MOEYS', 'GDI', 'PASSPORT', 'COMMUNE_POLICE', 'GATEWAY'];
 export const MEMBER_COLOR: Record<Member, string> = {
   MOH: '#0d9488',
   MOI: '#4f46e5',
   CAMDIGIKEY: '#1d4ed8',
+  PORTAL: '#be123c',
   MOEYS: '#15803d',
   GDI: '#b45309',
   PASSPORT: '#be185d',
@@ -14,7 +15,7 @@ export const MEMBER_COLOR: Record<Member, string> = {
   GATEWAY: '#0284c7',
 };
 /** Member codes as printed on packets and badges (keywords stay untranslated). */
-export const MEMBER_CODE: Record<Member, string> = { MOH: 'MOH', MOI: 'MOI', CAMDIGIKEY: 'CamDigiKey', MOEYS: 'MoEYS', GDI: 'GDI', PASSPORT: 'Passport', COMMUNE_POLICE: 'Police', GATEWAY: 'CamDX' };
+export const MEMBER_CODE: Record<Member, string> = { MOH: 'MOH', MOI: 'MOI', CAMDIGIKEY: 'CamDigiKey', PORTAL: 'Portal', MOEYS: 'MoEYS', GDI: 'GDI', PASSPORT: 'Passport', COMMUNE_POLICE: 'Police', GATEWAY: 'CamDX' };
 export const asMember = (m: string): Member => ((MEMBERS as string[]).includes(m) ? (m as Member) : 'GATEWAY');
 
 const OK_STATUS = ['OK', 'DELIVERED', 'ACCEPTED'];
@@ -81,6 +82,7 @@ export function memberOfPane(url: string): Member | null {
   if (p.startsWith('/hospital')) return 'MOH';
   if (p.startsWith('/commune')) return 'MOI';
   if (p.startsWith('/citizen')) return 'CAMDIGIKEY';
+  if (p.startsWith('/portal')) return 'PORTAL';
   if (p.startsWith('/school')) return 'MOEYS';
   if (p.startsWith('/id-office')) return 'GDI';
   if (p.startsWith('/police')) return 'COMMUNE_POLICE';

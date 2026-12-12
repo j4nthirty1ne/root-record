@@ -63,14 +63,14 @@ export class ParentPatchDto {
 }
 
 /** Clerk edits to a draft. Every edit is validated; errors block the save. */
-/** Citizen portal, through CamDigiKey: the parent asks for the birth certificate. */
+/** Citizen portal: the parent asks for the birth certificate. */
 export class BirthRequestBodyDto {
-  @ApiProperty({ example: '100000004', description: 'The parent’s ID number, as CamDigiKey vouches for it (never from the browser)' })
+  @ApiProperty({ example: '100000004', description: 'The parent’s ID number, from their portal session (proved by CamDigiKey at sign-in, never from the browser)' })
   @Matches(NID)
   requesterNid!: string;
 }
 
-/** Citizen portal, through CamDigiKey: the parent fixes the child's names while the commune has not sent it yet. */
+/** Citizen portal: the parent fixes the child's names while the commune has not sent it yet. */
 export class BirthRequestNamesDto extends BirthRequestBodyDto {
   @ApiPropertyOptional() @IsOptional() @IsString() @IsNotEmpty() lastNameKh?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() @IsNotEmpty() firstNameKh?: string;
@@ -149,7 +149,7 @@ export class ClerkDraftDto {
   @Type(() => ParentPatchDto)
   mother!: ParentPatchDto;
   @ApiPropertyOptional({ type: ParentPatchDto }) @IsOptional() @ValidateNested() @Type(() => ParentPatchDto) father?: ParentPatchDto;
-  @ApiPropertyOptional({ example: '100000010', description: 'The person’s own national ID card number. From 15, with it, only they confirm in CamDigiKey' })
+  @ApiPropertyOptional({ example: '100000010', description: 'The person’s own national ID card number. From 15, with it, only they confirm in the citizen portal' })
   @IsOptional()
   @Matches(NID)
   subjectIdNumber?: string;

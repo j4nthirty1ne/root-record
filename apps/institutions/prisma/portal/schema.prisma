@@ -1,0 +1,109 @@
+// Owns ONLY the "portal" Postgres schema: the citizen portal (a CamDX member of its own).
+generator client {
+  provider     = "prisma-client"
+  output       = "../../src/portal/generated/prisma"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "postgresql"
+  schemas  = ["portal"]
+}
+
+/// A person who signed in to the portal with CamDigiKey. Created (and refreshed) from CamDigiKey's identity
+/// assertion: the portal never checks an ID card itself. id = the CamDigiKey user id.
+model User {
+  id           String           @id
+  nid          String?          @unique
+  rootRecordId String?          @unique @map("root_record_id")
+  nameKh       String           @map("name_kh")
+  nameLatin    String           @map("name_latin")
+  dateOfBirth  DateTime         @map("date_of_birth") @db.Date
+  createdAt    DateTime         @default(now()) @map("created_at")
+  lastSignInAt DateTime         @default(now()) @map("last_sign_in_at")
+  sessions     Session[]
+  decisions    ConsentRequest[]
+
+  @@map("user")
+  @@schema("portal")
+}
+
+model Session {
+  token        String   @id
+  userId       String   @map("user_id")
+  /// The CamDigiKey identity assertion this session was opened from: each assertion opens one session only.
+  assertionJti String   @unique @map("assertion_jti")
+  expiresAt    DateTime @map("expires_at")
+  createdAt    DateTime @default(now()) @map("created_at")
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("session")
+  @@schema("portal")
+}
+
+model ConsentRequest {
+  id                  String    @id @default(uuid())
+  requesterMember     String    @map("requester_member")
+  purpose             String
+  fields              String[]
+  subjectRootRecordId String    @map("subject_root_record_id")
+  /// Filled at creation from MOI getGuardians (via the gateway): decides who may approve.
+  subjectNameKh       String?   @map("subject_name_kh")
+  subjectNameLatin    String?   @map("subject_name_latin")
+  subjectDateOfBirth  String?   @map("subject_date_of_birth")
+  /// GUARDIAN (under 15, or no portal account yet) | SUBJECT (15+ with their own portal account)
+  approverRule        String?   @map("approver_rule")
+  guardianNids        String[]  @map("guardian_nids")
+  /// PENDING | APPROVED | REJECTED | REVOKED
+  status              String    @default("PENDING")
+  approverUserId      String?   @map("approver_user_id")
+  approverRole        String?   @map("approver_role")
+  decidedAt           DateTime? @map("decided_at")
+  createdAt           DateTime  @default(now()) @map("created_at")
+  approver            User?     @relation(fields: [approverUserId], references: [id])
+  consent             Consent?
+
+  @@index([subjectRootRecordId])
+  @@map("consent_request")
+  @@schema("portal")
+}
+
+/// An issued consent. The portal signs the token; it is kept only until the requester collects it once.
+model Consent {
+  id          String         @id
+  requestId   String         @unique @map("request_id")
+  tokenHash   String         @map("token_hash")
+  token       String?        @map("token")
+  collectedAt DateTime?      @map("collected_at")
+  issuedAt    DateTime       @map("issued_at")
+  expiresAt   DateTime       @map("expires_at")
+  revokedAt   DateTime?      @map("revoked_at")
+  request     ConsentRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+
+  @@map("consent")
+  @@schema("portal")
+}
+
+/// MOI asked (registration.awaiting_parent) for a parent, or the person themself, to confirm a birth registration.
+model PendingConfirmation {
+  registrationId String   @id @map("registration_id")
+  /// Who may confirm: the parents, or the person themself (confirmerRole SUBJECT).
+  parentNids     String[] @map("parent_nids")
+  /// PARENT | SUBJECT
+  confirmerRole  String   @default("PARENT") @map("confirmer_role")
+  childNameKh    String   @map("child_name_kh")
+  childNameLatin String   @map("child_name_latin")
+  childSex       String   @map("child_sex")
+  childDob       String   @map("child_dob")
+  /// Place of birth as on the certificate (the hospital name stays with MoH).
+  placeOfBirth   String?  @map("place_of_birth")
+  /// PENDING | CONFIRMED
+  status         String   @default("PENDING")
+  rootRecordId   String?  @map("root_record_id")
+  confirmedBy    String?  @map("confirmed_by")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  @@map("pending_confirmation")
+  @@schema("portal")
+}
