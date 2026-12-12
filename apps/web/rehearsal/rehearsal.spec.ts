@@ -62,10 +62,10 @@ const PLAN_ALL: Plan[] = [
   { scenario: 'C', step: 'C6', expect: [{ exchange: /CONSENT_REQUIRED/ }] },
   // The mother withdraws one school-enrolment consent: CamDX keeps the withdrawal (consent.revoked) and refuses the token from then on.
   { scenario: 'C', step: 'C7', expect: [{ pane: 'R', text: 'withdrawn' }, { exchange: /consent\.revoked/ }] },
-  { scenario: 'D', step: 'D1', expect: [] },
-  // No ID card yet → no CamDigiKey, so he cannot sign in: the father approves in the portal, which says why.
-  { scenario: 'D', step: 'D2', expect: [{ pane: 'R', text: /PICH MAKARA is 15 but has not signed in to the portal/ }, { exchange: /createConsentRequest/ }] },
-  { scenario: 'D', step: 'D3', expect: [{ pane: 'L', text: 'Awaiting photo & fingerprints' }, { pane: 'L', text: 'PICH MAKARA' }] },
+  // Flow 3: no ID card yet → no CamDigiKey, so his father applies in the portal; GDI pulls the record from MoI.
+  { scenario: 'D', step: 'D1', expect: [{ pane: 'R', text: /can get their first national ID card/ }] },
+  { scenario: 'D', step: 'D2', expect: [{ pane: 'R', text: 'Sent to the ID office' }, { exchange: /submitIdApplication/ }] },
+  { scenario: 'D', step: 'D3', expect: [{ pane: 'L', text: 'Awaiting photo & fingerprints' }, { pane: 'L', text: 'PICH MAKARA' }, { exchange: /getRecord/ }] },
   { scenario: 'D', step: 'D4', expect: [{ pane: 'L', text: /Issued: \d{9}/ }, { exchange: /registerNationalId/ }, { exchange: /national_id\.issued · delivery/ }] },
   // He opens CamDigiKey with the card (eKYC) and signs in to the portal; both show the card, read from the register.
   { scenario: 'D', step: 'D5', expect: [{ pane: 'L', text: 'PICH<<MAKARA' }, { pane: 'R', text: 'PICH<<MAKARA' }, { exchange: /getIdCard/ }] },

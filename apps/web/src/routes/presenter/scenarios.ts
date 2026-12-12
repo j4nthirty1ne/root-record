@@ -224,6 +224,10 @@ const G_NOTICE = 'BN-OLD00025';
 const G_MOTHER = '100000008';
 const G_NAMES = { lastNameKh: 'ទេព', firstNameKh: 'វិច្ឆិកា', lastNameEn: 'TEP', firstNameEn: 'VICHHEKA' };
 
+// ── Flow 3 (scenario D): PICH MAKARA's first national ID card; the family lives in Siem Reap ──
+const D_OFFICE = 'GDI-SR';
+const D_HOME = '17100201';
+
 // ── Flow 2 (scenario C): enrolling at school from the school's QR form ──
 const C_SCHOOL = 'S-PP-003';
 const C_FORM = 'EF-S-PP-003';
@@ -613,54 +617,69 @@ export const SCENARIOS: Scenario[] = [
   },
   {
     key: 'D',
-    title: { en: 'D · First ID card at 15', km: 'D · អត្តសញ្ញាណប័ណ្ណដំបូងនៅអាយុ ១៥' },
+    title: { en: 'D · Flow 3: first national ID card at 15', km: 'D · លំហូរ ៣៖ អត្តសញ្ញាណប័ណ្ណដំបូងនៅអាយុ ១៥' },
     short: { en: 'Age 15', km: 'អាយុ ១៥' },
     steps: [
       {
         id: 'D1',
 
-        secs: 8,
-        label: { en: 'Fast-forward to age 15', km: 'រំលងទៅអាយុ ១៥' },
+        secs: 12,
+        label: { en: 'Makara turns 15: the portal reminds his father', km: 'មករាអាយុ ១៥៖ វិបផតថលរំលឹកឪពុក' },
         say: {
-          en: 'PICH MAKARA turns 15 today and applies for his first ID card. No ID card yet means no CamDigiKey, so he cannot sign in to the portal.',
-          km: 'ពេជ្រ មករា មានអាយុ ១៥ ឆ្នាំថ្ងៃនេះ ហើយស្នើអត្តសញ្ញាណប័ណ្ណដំបូង។ គ្មានអត្តសញ្ញាណប័ណ្ណ ក៏គ្មាន CamDigiKey ដូច្នេះគាត់មិនអាចចូលវិបផតថលបានទេ។',
+          en: 'PICH MAKARA turns 15 today. He has no ID card yet, so no CamDigiKey: his father decides for him. The father’s portal shows it under “For you”: Makara can get his first national ID card.',
+          km: 'ពេជ្រ មករា មានអាយុ ១៥ ឆ្នាំថ្ងៃនេះ។ គាត់មិនទាន់មានអត្តសញ្ញាណប័ណ្ណ ដូច្នេះគ្មាន CamDigiKey៖ ឪពុកសម្រេចជំនួសគាត់។ វិបផតថលរបស់ឪពុកបង្ហាញក្នុង «សម្រាប់អ្នក»៖ មករាអាចធ្វើអត្តសញ្ញាណប័ណ្ណលើកដំបូងបាន។',
         },
-        overlay: { en: '15 years later…', km: '១៥ ឆ្នាំក្រោយមក…' },
-        panes: () => ['/id-office', portal(U.fatherD)],
+        panes: () => ['/exchange', portal(U.fatherD)],
+        run: async (ctx) => {
+          ctx.arD = ctx.crD = ctx.teenD = undefined;
+          const r = await call(inst.GET('/portal/me/id-cards', { params: await bearer(U.fatherD) }));
+          const teen = r.children.find((c) => c.kidc === ctx.ids!.D);
+          if (!teen) throw new ApiError(404, 'NOT_FOUND', 'Makara is not on his father’s records');
+          return { message: teen.eligibility.selectable ? `${teen.firstNameEn}, ${teen.age}: can apply now` : `Not yet: ${teen.eligibility.reason}` };
+        },
       },
       {
         id: 'D2',
 
-        secs: 15,
-        label: { en: 'ID office requests consent', km: 'ការិយាល័យស្នើការយល់ព្រម' },
-        say: { en: 'Makara can’t sign in to the portal yet, so the request goes to his parents there.', km: 'មករាមិនទាន់អាចចូលវិបផតថលបានទេ ដូច្នេះសំណើទៅឪពុកម្តាយនៅទីនោះ។' },
-        panes: () => ['/id-office', portal(U.fatherD)],
+        secs: 18,
+        label: { en: 'His father applies in the portal', km: 'ឪពុកស្នើសុំនៅវិបផតថល' },
+        say: {
+          en: 'The father opens the application. Makara’s details come from the birth record at MoI, read-only. He picks the ID office in Siem Reap and types the current address, which the office checks at the counter, and confirms once: that is his consent for GDI.',
+          km: 'ឪពុកបើកពាក្យស្នើ។ ព័ត៌មានរបស់មករាមកពីកំណត់ត្រាកំណើតនៅ MoI ដោយមិនអាចកែបាន។ គាត់ជ្រើសការិយាល័យនៅសៀមរាប វាយអាសយដ្ឋានបច្ចុប្បន្ន ដែលការិយាល័យពិនិត្យនៅបញ្ជរ ហើយបញ្ជាក់តែម្តង៖ នោះជាការយល់ព្រមរបស់គាត់សម្រាប់ GDI។',
+        },
+        panes: (ctx) => ['/exchange', `${portal(U.fatherD)}&idcard=${ctx.ids?.D ?? ''}`],
         run: async (ctx) => {
-          const ar = await call(inst.POST('/gdi/access-requests', { body: { rootRecordId: ctx.ids!.D } }));
-          ctx.arD = ar.id;
-          ctx.crD = ar.consentRequestId ?? undefined;
-          return { message: 'Request sent — rule: GUARDIAN (no portal account yet)' };
+          const kidc = ctx.ids!.D;
+          const apply = { userId: U.fatherD, kidc, officeId: D_OFFICE, residenceVillageCode: D_HOME };
+          const r = await sendRemote('portal.idApply', apply, 'R');
+          let sent: { id: string; status: string };
+          if (r.handled) {
+            if (!r.ok) throw new ApiError(0, /already|card/i.test(r.error ?? '') ? 'ALREADY_APPLIED' : 'REMOTE', r.error ?? 'failed');
+            sent = r.data as { id: string; status: string };
+          } else {
+            sent = await call(inst.POST('/portal/me/id-cards', { params: await bearer(U.fatherD), body: { kidc, officeId: D_OFFICE, residenceVillageCode: D_HOME } }));
+          }
+          ctx.arD = sent.id;
+          return { message: `${sent.status} · consent for GDI (NATIONAL_ID_APPLICATION)` };
         },
       },
       {
         id: 'D3',
 
-        secs: 15,
-        label: { en: 'Father approves in the portal', km: 'ឪពុកយល់ព្រមនៅវិបផតថល' },
+        secs: 14,
+        label: { en: 'GDI receives it, filled from MoI', km: 'GDI ទទួល បំពេញពី MoI' },
         say: {
-          en: 'His father approves in the portal. The application fills itself from the birth record; Makara comes in person for photo and fingerprints.',
-          km: 'ឪពុករបស់គាត់យល់ព្រម។ ពាក្យស្នើបំពេញដោយខ្លួនឯងពីសំបុត្រកំណើត មករាមកផ្ទាល់ដើម្បីថតរូប និងផ្តិតម្រាមដៃ។',
+          en: 'GDI collects the consent and pulls Makara’s birth record from MoI over CamDX. The application fills itself; the father is told that Makara can come to the office for the photo and fingerprints.',
+          km: 'GDI ប្រមូលការយល់ព្រម ហើយទាញកំណត់ត្រាកំណើតរបស់មករាពី MoI តាម CamDX។ ពាក្យស្នើបំពេញដោយខ្លួនឯង ឪពុកទទួលដំណឹងថាមករាអាចមកការិយាល័យដើម្បីថតរូប និងផ្តិតស្នាមម្រាមដៃ។',
         },
-        panes: () => ['/id-office', portal(U.fatherD)],
+        panes: () => ['/id-office', `${portal(U.fatherD)}&idcard=status`],
         run: async (ctx) => {
-          if (!ctx.crD) throw new ApiError(0, 'ORDER', 'Run D2 first');
-          await new Promise((r) => setTimeout(r, 1200));
-          await approveAs(U.fatherD, ctx.crD);
+          if (!ctx.arD) throw new ApiError(0, 'ORDER', 'Run D2 first');
           const a = await waitFor(async () => {
             const x = await call(inst.GET('/gdi/access-requests/{id}', { params: { path: { id: ctx.arD! } } }));
             return x.status !== 'REQUESTED' ? x : null;
           });
-          return { message: a.application?.status ?? a.status };
+          return { message: a.application?.status === 'AWAITING_BIOMETRICS' ? 'Filled from MoI · come to the office' : (a.errorCode ?? a.status) };
         },
       },
       {

@@ -1436,8 +1436,26 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** [Root Record assumption] [gateway only, MOH, MOI or MOEYS] notifyCitizen: notify these people if they have a portal account (a kind and a link: never personal data) */
+        /** [Root Record assumption] [gateway only, MOH, MOI, MOEYS or GDI] notifyCitizen: notify these people if they have a portal account (a kind and a link: never personal data) */
         post: operations["Portal_notify"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/portal/me/id-cards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** [Root Record assumption] Flow 3: first national ID card: the ID offices (GDI), my children (MoI) with whether a card can be applied for now, and their applications (GDI) */
+        get: operations["Portal_idCards"];
+        put?: never;
+        /** [Root Record assumption] Flow 3: apply for a child’s first card. Confirm = the consent (requester GDI); GDI pulls the record from MoI; the teen goes to the office for the photo */
+        post: operations["Portal_applyForIdCard"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1976,6 +1994,41 @@ export interface paths {
         put?: never;
         /** Photo and fingerprints taken: issue the card. The national ID register (MOI/CIVIL_REGISTRY/registerNationalId via CamDX) assigns the number */
         post: operations["Gdi_issue"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/gdi/parent/form": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** [gateway only, citizen portal] getIdApplicationForm: the ID offices and what GDI receives */
+        get: operations["Gdi_parentForm"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/gdi/parent/applications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** [gateway only, citizen portal] listIdApplications: these children's card applications and their status */
+        get: operations["Gdi_parentApplications"];
+        put?: never;
+        /** [gateway only, citizen portal] submitIdApplication: a parent applies for a child’s first card (office, current address, consent request) */
+        post: operations["Gdi_parentApply"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3307,6 +3360,11 @@ export interface components {
              * @example ប្រជ្រុយ ០,២ស.ម ក្រោមត្រចៀកស្តាំ
              */
             distinguishingMarks?: string;
+            /**
+             * @description Assumed MoI change for Flow 3: the current address (village code) the family gave in the citizen portal and the ID office checked at the counter. Without it, the registered residence is printed
+             * @example 12010103
+             */
+            residenceVillageCode?: string;
         };
         NationalIdCardDto: {
             /**
@@ -4110,7 +4168,7 @@ export interface components {
             /** @description The children concerned (KIDC): their parents are notified, as on the birth record at MoI (MoEYS: it never learns the parents' ID numbers) */
             subjects?: string[];
             /** @enum {string} */
-            kind: "BIRTH_NOTICE_REMINDER" | "BIRTH_REQUEST_RECONFIRM" | "BIRTH_REGISTERED" | "REGISTRATION_TO_CONFIRM" | "SCHOOL_APPLICATION_RECEIVED" | "SCHOOL_APPLICATION_ACCEPTED" | "SCHOOL_APPLICATION_REFUSED";
+            kind: "BIRTH_NOTICE_REMINDER" | "BIRTH_REQUEST_RECONFIRM" | "BIRTH_REGISTERED" | "REGISTRATION_TO_CONFIRM" | "SCHOOL_APPLICATION_RECEIVED" | "SCHOOL_APPLICATION_ACCEPTED" | "SCHOOL_APPLICATION_REFUSED" | "ID_APPLICATION_READY" | "ID_CARD_ISSUED";
             /**
              * @description A portal page with at most one reference: never personal data
              * @example /portal?notice=BN-1A2B3C4D
@@ -4120,6 +4178,75 @@ export interface components {
         NotifyResultDto: {
             /** @description People with a portal account who got it */
             delivered: number;
+        };
+        PortalIdOfficeDto: {
+            id: string;
+            name: string;
+            nameKh: string;
+            provinceCode: string;
+        };
+        PortalIdFormDto: {
+            offices: components["schemas"]["PortalIdOfficeDto"][];
+            fields: string[];
+            minAge: number;
+        };
+        PortalParentNamesDto: {
+            lastNameKh: string;
+            firstNameKh: string;
+            lastNameEn: string;
+            firstNameEn: string;
+        };
+        PortalIdEligibilityDto: {
+            selectable: boolean;
+            /** @enum {string|null} */
+            reason: "TOO_YOUNG" | "ALREADY_APPLIED" | "HAS_CARD" | "SUBJECT_MUST_APPROVE" | null;
+        };
+        PortalIdChildDto: {
+            lastNameKh: string;
+            firstNameKh: string;
+            lastNameEn: string;
+            firstNameEn: string;
+            kidc: string;
+            gender: string;
+            dob: string;
+            age: number;
+            mother: components["schemas"]["PortalParentNamesDto"] | null;
+            father: components["schemas"]["PortalParentNamesDto"] | null;
+            eligibility: components["schemas"]["PortalIdEligibilityDto"];
+        };
+        PortalIdApplicationDto: {
+            id: string;
+            rootRecordId: string;
+            office: components["schemas"]["PortalIdOfficeDto"] | null;
+            /** @enum {string} */
+            origin: "OFFICE" | "PORTAL";
+            /** @enum {string} */
+            status: "SENT" | "READY_FOR_COUNTER" | "ISSUED" | "FAILED" | "WITHDRAWN";
+            nid: string | null;
+            issuedAt: string | null;
+            createdAt: string;
+            /** @description The child's names (from MoI) */
+            child: components["schemas"]["PortalParentNamesDto"] | null;
+        };
+        PortalIdCardsDto: {
+            form: components["schemas"]["PortalIdFormDto"];
+            /** @description Your children, from MoI (pulled for this view, never stored) */
+            children: components["schemas"]["PortalIdChildDto"][];
+            applications: components["schemas"]["PortalIdApplicationDto"][];
+        };
+        ApplyForIdCardInDto: {
+            /**
+             * @description KIDC (prototype, NSPI 2017–2026): 10 digits, reserved digit 1 or 9, 8 random digits, Mod 11 check digit
+             * @example 1582736499
+             */
+            kidc: string;
+            /** @example GDI-PP-CKM */
+            officeId: string;
+            /**
+             * @description The current address (village code); the ID office checks it at the counter
+             * @example 12010103
+             */
+            residenceVillageCode: string;
         };
         PortalSchoolDto: {
             id: string;
@@ -4141,12 +4268,6 @@ export interface components {
             extraFields: string[];
             /** @enum {string} */
             status: "OPEN" | "CLOSED";
-        };
-        PortalParentNamesDto: {
-            lastNameKh: string;
-            firstNameKh: string;
-            lastNameEn: string;
-            firstNameEn: string;
         };
         PortalEnrolmentEligibilityDto: {
             selectable: boolean;
@@ -4591,6 +4712,54 @@ export interface components {
         IssueResultDto: {
             application: components["schemas"]["IdApplicationDto"];
             gatewayRequestId: string;
+        };
+        IdOfficeDto: {
+            /** @example GDI-PP-CKM */
+            id: string;
+            name: string;
+            nameKh: string;
+            /** @example 12 */
+            provinceCode: string;
+        };
+        IdApplicationFormDto: {
+            offices: components["schemas"]["IdOfficeDto"][];
+            /** @description Birth-record fields GDI receives with the consent (its CamDX ACL) */
+            fields: string[];
+            /** @example 15 */
+            minAge: number;
+        };
+        SubmitIdApplicationInDto: {
+            /**
+             * @description KIDC (prototype, NSPI 2017–2026): 10 digits, reserved digit 1 or 9, 8 random digits, Mod 11 check digit
+             * @example 1582736499
+             */
+            rootRecordId: string;
+            /** @example GDI-PP-CKM */
+            officeId: string;
+            /**
+             * @description The current address the parent typed (village code); the office checks it at the counter
+             * @example 12010103
+             */
+            residenceVillageCode: string;
+            /** @description The consent request the portal created (requester GDI, purpose NATIONAL_ID_APPLICATION) */
+            consentRequestId: string;
+        };
+        IdApplicationStatusDto: {
+            /** @description The GDI request id */
+            id: string;
+            rootRecordId: string;
+            office: components["schemas"]["IdOfficeDto"] | null;
+            /** @enum {string} */
+            origin: "OFFICE" | "PORTAL";
+            /** @enum {string} */
+            status: "SENT" | "READY_FOR_COUNTER" | "ISSUED" | "FAILED" | "WITHDRAWN";
+            /** @description The national ID number, once issued */
+            nid: string | null;
+            issuedAt: string | null;
+            createdAt: string;
+        };
+        IdApplicationsStatusDto: {
+            applications: components["schemas"]["IdApplicationStatusDto"][];
         };
         PassportApplicationDto: {
             /**
@@ -6829,6 +6998,52 @@ export interface operations {
             };
         };
     };
+    Portal_idCards: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortalIdCardsDto"];
+                };
+            };
+        };
+    };
+    Portal_applyForIdCard: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApplyForIdCardInDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortalIdApplicationDto"];
+                };
+            };
+        };
+    };
     Portal_schoolEnrolment: {
         parameters: {
             query?: never;
@@ -7616,6 +7831,70 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["IssueResultDto"];
+                };
+            };
+        };
+    };
+    Gdi_parentForm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IdApplicationFormDto"];
+                };
+            };
+        };
+    };
+    Gdi_parentApplications: {
+        parameters: {
+            query: {
+                /** @description KIDCs of the signed-in parent’s own children (the portal got them from MoI) */
+                kidcs: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IdApplicationsStatusDto"];
+                };
+            };
+        };
+    };
+    Gdi_parentApply: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SubmitIdApplicationInDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IdApplicationStatusDto"];
                 };
             };
         };

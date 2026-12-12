@@ -3576,7 +3576,89 @@
             "gateway-signature": []
           }
         ],
-        "summary": "[Root Record assumption] [gateway only, MOH, MOI or MOEYS] notifyCitizen: notify these people if they have a portal account (a kind and a link: never personal data)",
+        "summary": "[Root Record assumption] [gateway only, MOH, MOI, MOEYS or GDI] notifyCitizen: notify these people if they have a portal account (a kind and a link: never personal data)",
+        "tags": [
+          "Portal",
+          "portal"
+        ]
+      }
+    },
+    "/portal/me/id-cards": {
+      "get": {
+        "operationId": "Portal_idCards",
+        "parameters": [
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortalIdCardsDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "[Root Record assumption] Flow 3: first national ID card: the ID offices (GDI), my children (MoI) with whether a card can be applied for now, and their applications (GDI)",
+        "tags": [
+          "Portal",
+          "portal"
+        ]
+      },
+      "post": {
+        "operationId": "Portal_applyForIdCard",
+        "parameters": [
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyForIdCardInDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortalIdApplicationDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "[Root Record assumption] Flow 3: apply for a child’s first card. Confirm = the consent (requester GDI); GDI pulls the record from MoI; the teen goes to the office for the photo",
         "tags": [
           "Portal",
           "portal"
@@ -4832,6 +4914,106 @@
           }
         },
         "summary": "Photo and fingerprints taken: issue the card. The national ID register (MOI/CIVIL_REGISTRY/registerNationalId via CamDX) assigns the number",
+        "tags": [
+          "gdi-id"
+        ]
+      }
+    },
+    "/gdi/parent/form": {
+      "get": {
+        "operationId": "Gdi_parentForm",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdApplicationFormDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
+        "summary": "[gateway only, citizen portal] getIdApplicationForm: the ID offices and what GDI receives",
+        "tags": [
+          "gdi-id"
+        ]
+      }
+    },
+    "/gdi/parent/applications": {
+      "post": {
+        "operationId": "Gdi_parentApply",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubmitIdApplicationInDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdApplicationStatusDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
+        "summary": "[gateway only, citizen portal] submitIdApplication: a parent applies for a child’s first card (office, current address, consent request)",
+        "tags": [
+          "gdi-id"
+        ]
+      },
+      "get": {
+        "operationId": "Gdi_parentApplications",
+        "parameters": [
+          {
+            "name": "kidcs",
+            "required": true,
+            "in": "query",
+            "description": "KIDCs of the signed-in parent’s own children (the portal got them from MoI)",
+            "schema": {
+              "example": "1582736499",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdApplicationsStatusDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
+        "summary": "[gateway only, citizen portal] listIdApplications: these children's card applications and their status",
         "tags": [
           "gdi-id"
         ]
@@ -8777,6 +8959,11 @@
             "example": "ប្រជ្រុយ ០,២ស.ម ក្រោមត្រចៀកស្តាំ",
             "maxLength": 120,
             "description": "ភិនភាគ: visible marks (mole, scar…), if any"
+          },
+          "residenceVillageCode": {
+            "type": "string",
+            "example": "12010103",
+            "description": "Assumed MoI change for Flow 3: the current address (village code) the family gave in the citizen portal and the ID office checked at the counter. Without it, the registered residence is printed"
           }
         },
         "required": [
@@ -11267,7 +11454,9 @@
               "REGISTRATION_TO_CONFIRM",
               "SCHOOL_APPLICATION_RECEIVED",
               "SCHOOL_APPLICATION_ACCEPTED",
-              "SCHOOL_APPLICATION_REFUSED"
+              "SCHOOL_APPLICATION_REFUSED",
+              "ID_APPLICATION_READY",
+              "ID_CARD_ISSUED"
             ]
           },
           "link": {
@@ -11291,6 +11480,281 @@
         },
         "required": [
           "delivered"
+        ]
+      },
+      "PortalIdOfficeDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "nameKh": {
+            "type": "string"
+          },
+          "provinceCode": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "nameKh",
+          "provinceCode"
+        ]
+      },
+      "PortalIdFormDto": {
+        "type": "object",
+        "properties": {
+          "offices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PortalIdOfficeDto"
+            }
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "minAge": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "offices",
+          "fields",
+          "minAge"
+        ]
+      },
+      "PortalParentNamesDto": {
+        "type": "object",
+        "properties": {
+          "lastNameKh": {
+            "type": "string"
+          },
+          "firstNameKh": {
+            "type": "string"
+          },
+          "lastNameEn": {
+            "type": "string"
+          },
+          "firstNameEn": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "lastNameKh",
+          "firstNameKh",
+          "lastNameEn",
+          "firstNameEn"
+        ]
+      },
+      "PortalIdEligibilityDto": {
+        "type": "object",
+        "properties": {
+          "selectable": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "TOO_YOUNG",
+              "ALREADY_APPLIED",
+              "HAS_CARD",
+              "SUBJECT_MUST_APPROVE"
+            ]
+          }
+        },
+        "required": [
+          "selectable",
+          "reason"
+        ]
+      },
+      "PortalIdChildDto": {
+        "type": "object",
+        "properties": {
+          "lastNameKh": {
+            "type": "string"
+          },
+          "firstNameKh": {
+            "type": "string"
+          },
+          "lastNameEn": {
+            "type": "string"
+          },
+          "firstNameEn": {
+            "type": "string"
+          },
+          "kidc": {
+            "type": "string"
+          },
+          "gender": {
+            "type": "string"
+          },
+          "dob": {
+            "type": "string"
+          },
+          "age": {
+            "type": "number"
+          },
+          "mother": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PortalParentNamesDto"
+              }
+            ]
+          },
+          "father": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PortalParentNamesDto"
+              }
+            ]
+          },
+          "eligibility": {
+            "$ref": "#/components/schemas/PortalIdEligibilityDto"
+          }
+        },
+        "required": [
+          "lastNameKh",
+          "firstNameKh",
+          "lastNameEn",
+          "firstNameEn",
+          "kidc",
+          "gender",
+          "dob",
+          "age",
+          "mother",
+          "father",
+          "eligibility"
+        ]
+      },
+      "PortalIdApplicationDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "rootRecordId": {
+            "type": "string"
+          },
+          "office": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PortalIdOfficeDto"
+              }
+            ]
+          },
+          "origin": {
+            "type": "string",
+            "enum": [
+              "OFFICE",
+              "PORTAL"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "SENT",
+              "READY_FOR_COUNTER",
+              "ISSUED",
+              "FAILED",
+              "WITHDRAWN"
+            ]
+          },
+          "nid": {
+            "type": "string",
+            "nullable": true
+          },
+          "issuedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "child": {
+            "nullable": true,
+            "description": "The child's names (from MoI)",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PortalParentNamesDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "rootRecordId",
+          "office",
+          "origin",
+          "status",
+          "nid",
+          "issuedAt",
+          "createdAt",
+          "child"
+        ]
+      },
+      "PortalIdCardsDto": {
+        "type": "object",
+        "properties": {
+          "form": {
+            "$ref": "#/components/schemas/PortalIdFormDto"
+          },
+          "children": {
+            "description": "Your children, from MoI (pulled for this view, never stored)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PortalIdChildDto"
+            }
+          },
+          "applications": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PortalIdApplicationDto"
+            }
+          }
+        },
+        "required": [
+          "form",
+          "children",
+          "applications"
+        ]
+      },
+      "ApplyForIdCardInDto": {
+        "type": "object",
+        "properties": {
+          "kidc": {
+            "type": "string",
+            "example": "1582736499",
+            "description": "KIDC (prototype, NSPI 2017–2026): 10 digits, reserved digit 1 or 9, 8 random digits, Mod 11 check digit"
+          },
+          "officeId": {
+            "type": "string",
+            "example": "GDI-PP-CKM"
+          },
+          "residenceVillageCode": {
+            "type": "string",
+            "example": "12010103",
+            "description": "The current address (village code); the ID office checks it at the counter"
+          }
+        },
+        "required": [
+          "kidc",
+          "officeId",
+          "residenceVillageCode"
         ]
       },
       "PortalSchoolDto": {
@@ -11370,29 +11834,6 @@
           "fields",
           "extraFields",
           "status"
-        ]
-      },
-      "PortalParentNamesDto": {
-        "type": "object",
-        "properties": {
-          "lastNameKh": {
-            "type": "string"
-          },
-          "firstNameKh": {
-            "type": "string"
-          },
-          "lastNameEn": {
-            "type": "string"
-          },
-          "firstNameEn": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "lastNameKh",
-          "firstNameKh",
-          "lastNameEn",
-          "firstNameEn"
         ]
       },
       "PortalEnrolmentEligibilityDto": {
@@ -12967,6 +13408,161 @@
         "required": [
           "application",
           "gatewayRequestId"
+        ]
+      },
+      "IdOfficeDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "GDI-PP-CKM"
+          },
+          "name": {
+            "type": "string"
+          },
+          "nameKh": {
+            "type": "string"
+          },
+          "provinceCode": {
+            "type": "string",
+            "example": "12"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "nameKh",
+          "provinceCode"
+        ]
+      },
+      "IdApplicationFormDto": {
+        "type": "object",
+        "properties": {
+          "offices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IdOfficeDto"
+            }
+          },
+          "fields": {
+            "description": "Birth-record fields GDI receives with the consent (its CamDX ACL)",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "minAge": {
+            "type": "number",
+            "example": 15
+          }
+        },
+        "required": [
+          "offices",
+          "fields",
+          "minAge"
+        ]
+      },
+      "SubmitIdApplicationInDto": {
+        "type": "object",
+        "properties": {
+          "rootRecordId": {
+            "type": "string",
+            "example": "1582736499",
+            "description": "KIDC (prototype, NSPI 2017–2026): 10 digits, reserved digit 1 or 9, 8 random digits, Mod 11 check digit"
+          },
+          "officeId": {
+            "type": "string",
+            "example": "GDI-PP-CKM"
+          },
+          "residenceVillageCode": {
+            "type": "string",
+            "example": "12010103",
+            "description": "The current address the parent typed (village code); the office checks it at the counter"
+          },
+          "consentRequestId": {
+            "type": "string",
+            "description": "The consent request the portal created (requester GDI, purpose NATIONAL_ID_APPLICATION)"
+          }
+        },
+        "required": [
+          "rootRecordId",
+          "officeId",
+          "residenceVillageCode",
+          "consentRequestId"
+        ]
+      },
+      "IdApplicationStatusDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The GDI request id"
+          },
+          "rootRecordId": {
+            "type": "string"
+          },
+          "office": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/IdOfficeDto"
+              }
+            ]
+          },
+          "origin": {
+            "type": "string",
+            "enum": [
+              "OFFICE",
+              "PORTAL"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "SENT",
+              "READY_FOR_COUNTER",
+              "ISSUED",
+              "FAILED",
+              "WITHDRAWN"
+            ]
+          },
+          "nid": {
+            "type": "string",
+            "nullable": true,
+            "description": "The national ID number, once issued"
+          },
+          "issuedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "rootRecordId",
+          "office",
+          "origin",
+          "status",
+          "nid",
+          "issuedAt",
+          "createdAt"
+        ]
+      },
+      "IdApplicationsStatusDto": {
+        "type": "object",
+        "properties": {
+          "applications": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IdApplicationStatusDto"
+            }
+          }
+        },
+        "required": [
+          "applications"
         ]
       },
       "PassportApplicationDto": {

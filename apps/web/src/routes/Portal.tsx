@@ -42,6 +42,7 @@ import { spotlight, spotlightWhenReady } from '../lib/spotlight';
 import { useExchange, useLiveInterval } from '../realtime/ExchangeProvider';
 import { NationalIdCard } from '../ui/IdCard';
 import { BirthRequestPreview } from '../ui/BirthRequestPreview';
+import { IdCardReminder, IdCards } from '../ui/PortalIdCard';
 import { SchoolApplications, SchoolEnrolmentForm } from '../ui/PortalSchool';
 import { Shell } from '../ui/Shell';
 import { KhDate, Kidc } from '../ui/widgets';
@@ -894,7 +895,7 @@ function Notifications({ token, userId }: { token: string; userId: string }) {
               const url = new URL(n.link, window.location.origin);
               setParams((p) => {
                 const next = new URLSearchParams(p);
-                for (const k of ['notice', 'request', 'confirm', 'school', 'enrol']) next.delete(k);
+                for (const k of ['notice', 'request', 'confirm', 'school', 'enrol', 'idcard']) next.delete(k);
                 url.searchParams.forEach((v, k) => next.set(k, v));
                 return next;
               });
@@ -1134,6 +1135,7 @@ const SHORTCUTS = [
   { id: 'request', icon: Send, key: 'portal.requestOnline' },
   { id: 'records', icon: FileText, key: 'portal.records' },
   { id: 'school', icon: GraduationCap, key: 'school.myApplications' },
+  { id: 'idcards', icon: IdCard, key: 'idApply.title' },
   { id: 'consents', icon: ShieldCheck, key: 'portal.consentsTitle' },
   { id: 'data-use', icon: History, key: 'portal.dataUseTitle' },
   { id: 'id-card', icon: IdCard, key: 'portal.idCard' },
@@ -1228,13 +1230,22 @@ export default function Portal() {
   const enrolForm = params.get('enrol');
   const schoolParam = params.get('school');
   const requestParam = params.get('request');
+  // Flow 3: ?idcard=<KIDC> opens the application for that child; ?idcard=status (a notification) shows the applications.
+  const idcardParam = params.get('idcard');
+  const openIdCard = (kidc: string | null) => {
+    const next = new URLSearchParams(params);
+    if (kidc) next.set('idcard', kidc);
+    else next.delete('idcard');
+    setParams(next, { replace: true });
+  };
   // Opened from a school's QR, or from a school's answer: bring that part of the page into view once it is there.
   useEffect(() => {
     if (!token) return;
     if (enrolForm) spotlightWhenReady('[data-testid="school-enrol-form"]', 6000, { block: 'start' });
     else if (schoolParam) spotlightWhenReady('[data-testid="school-applications"]', 6000, { block: 'start' });
     else if (requestParam) spotlightWhenReady(`[data-request="${requestParam}"]`, 8000, { block: 'start' });
-  }, [token, enrolForm, schoolParam, requestParam]);
+    else if (idcardParam) spotlightWhenReady(idcardParam === 'status' ? '[data-testid="id-cards"]' : '[data-testid="id-apply-form"]', 8000, { block: 'start' });
+  }, [token, enrolForm, schoolParam, requestParam, idcardParam]);
   const closeParam = (k: string) => {
     const next = new URLSearchParams(params);
     next.delete(k);
@@ -1287,6 +1298,7 @@ export default function Portal() {
               <div id="for-you" className="scroll-mt-4">
                 <Card title={title(Inbox, t('portal.forYou'), waiting)}>
                   {inbox.isLoading ? <Spinner /> : inbox.isError ? <Notice tone="error" title={explain(inbox.error)} /> : <Waiting inbox={inbox.data!} token={token} onDone={refresh} />}
+                  <IdCardReminder token={token} userId={userId} onApply={openIdCard} />
                   <Notifications token={token} userId={userId} />
                 </Card>
               </div>
@@ -1312,6 +1324,12 @@ export default function Portal() {
               <div id="school" className="scroll-mt-4">
                 <Card title={title(GraduationCap, t('school.myApplications'))}>
                   <SchoolApplications token={token} userId={userId} highlight={schoolParam} />
+                </Card>
+              </div>
+
+              <div id="idcards" className="scroll-mt-4">
+                <Card title={title(IdCard, t('idApply.title'))}>
+                  <IdCards token={token} userId={userId} openFor={idcardParam && idcardParam !== 'status' ? idcardParam : null} onOpen={openIdCard} />
                 </Card>
               </div>
             </div>
