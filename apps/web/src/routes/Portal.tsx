@@ -38,7 +38,7 @@ import { camDigiKeyAssertion, forgetPortalSession, openPortalSession, portalHead
 import { usePrefs } from '../lib/prefs';
 import { useDemoUsers } from '../lib/queries';
 import { useRemoteCommand } from '../lib/remote';
-import { spotlight } from '../lib/spotlight';
+import { spotlight, spotlightWhenReady } from '../lib/spotlight';
 import { useExchange, useLiveInterval } from '../realtime/ExchangeProvider';
 import { NationalIdCard } from '../ui/IdCard';
 import { BirthRequestPreview } from '../ui/BirthRequestPreview';
@@ -1201,6 +1201,13 @@ export default function Portal() {
 
   // Flow 2: the school's QR opens the portal on its form (?enrol=EF-…); a school's answer links to ?school=<application>.
   const enrolForm = params.get('enrol');
+  const schoolParam = params.get('school');
+  // Opened from a school's QR, or from a school's answer: bring that part of the page into view once it is there.
+  useEffect(() => {
+    if (!token) return;
+    if (enrolForm) spotlightWhenReady('[data-testid="school-enrol-form"]', 6000, { block: 'start' });
+    else if (schoolParam) spotlightWhenReady('[data-testid="school-applications"]', 6000, { block: 'start' });
+  }, [token, enrolForm, schoolParam]);
   const closeParam = (k: string) => {
     const next = new URLSearchParams(params);
     next.delete(k);
@@ -1277,7 +1284,7 @@ export default function Portal() {
 
               <div id="school" className="scroll-mt-4">
                 <Card title={title(GraduationCap, t('school.myApplications'))}>
-                  <SchoolApplications token={token} userId={userId} highlight={params.get('school')} />
+                  <SchoolApplications token={token} userId={userId} highlight={schoolParam} />
                 </Card>
               </div>
             </div>

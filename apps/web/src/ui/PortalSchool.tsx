@@ -8,7 +8,7 @@ import { fullNameEn, fullNameKh } from '../lib/fields';
 import { portalHeader } from '../lib/portal';
 import { usePrefs } from '../lib/prefs';
 import { useRemoteCommand } from '../lib/remote';
-import { spotlight } from '../lib/spotlight';
+import { spotlight, spotlightWhenReady } from '../lib/spotlight';
 import { useLiveInterval } from '../realtime/ExchangeProvider';
 import { Badge, Button, Field, Input, Notice, Select, SourceBadge, Spinner, cx } from './ui';
 import { KhDate } from './widgets';
@@ -147,6 +147,7 @@ export function SchoolEnrolmentForm({ formId, token, userId, onClose }: { formId
       call(inst.POST('/portal/me/school-forms/{formId}/apply', { params: { ...H(token), path: { formId } }, body: { children, ...(phone ? { contactPhone: phone } : {}) } })),
     onSuccess: () => {
       setPicked({});
+      spotlightWhenReady('[data-testid="enrol-sent"]', 4000, { block: 'center' });
       void q.refetch();
       void qc.invalidateQueries({ queryKey: ['live', 'portal-school-applications', userId] });
     },
@@ -213,9 +214,11 @@ export function SchoolEnrolmentForm({ formId, token, userId, onClose }: { formId
       </div>
 
       {sent.length > 0 && (
-        <Notice tone="success" title={t('school.sentTitle', { n: sent.length })}>
-          {t('school.sentHint')}
-        </Notice>
+        <div data-testid="enrol-sent">
+          <Notice tone="success" title={t('school.sentTitle', { n: sent.length })}>
+            {t('school.sentHint')}
+          </Notice>
+        </div>
       )}
 
       {!children.length ? (

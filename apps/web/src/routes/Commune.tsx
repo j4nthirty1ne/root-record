@@ -670,7 +670,19 @@ const OFFICE_NAME_KEYS = ['lastNameKh', 'firstNameKh', 'lastNameEn', 'firstNameE
  * the informant's ID number; without the slip, the mother's ID number + birth date + hospital). Same locked MOH and GDI
  * data; the family gives the name; the informant confirms with a thumbprint on the printed form.
  */
-function OfficeRequestForm({ onDone, onCancel }: { onDone: (regId: string) => void; onCancel: () => void }) {
+/** Presenter remote: the clerk fills the office form at the counter, the audience watches (see Commune: commune.office). */
+interface PendingOffice {
+  informantNid: string;
+  noticeRef?: string;
+  match?: { motherNid: string; birthDate: string; hospitalId: string };
+  names: { lastNameKh: string; firstNameKh: string; lastNameEn: string; firstNameEn: string };
+  resolve: (v: unknown) => void;
+  reject: (e: unknown) => void;
+}
+type OfficeStart = { nid: string; noSlip: boolean; ref: string; match: { motherNid: string; birthDate: string; hospitalId: string } };
+type OfficeNames = PendingOffice['names'];
+
+function OfficeRequestForm({ onDone, onCancel, pending, onPendingDone }: { onDone: (regId: string) => void; onCancel: () => void; pending?: PendingOffice | null; onPendingDone?: () => void }) {
   const { t } = useTranslation();
   const label = useFieldLabel();
   const { prefs } = usePrefs();
@@ -684,11 +696,11 @@ function OfficeRequestForm({ onDone, onCancel }: { onDone: (regId: string) => vo
   const [names, setNames] = useState({ lastNameKh: '', firstNameKh: '', lastNameEn: '', firstNameEn: '' });
   const [issues, setIssues] = useState<Issue[]>([]);
   const start = useMutation({
-    mutationFn: () =>
+    mutationFn: (v: OfficeStart) =>
       call(
         inst.POST('/moi/registrations/office-requests', {
           // The mother's ID number defaults to the informant's: usually the mother is the one at the counter.
-          body: noSlip ? { informantNid: nid, match: { ...match, motherNid: match.motherNid || nid } } : { informantNid: nid, noticeRef: ref.trim().toUpperCase() },
+          body: v.noSlip ? { informantNid: v.nid, match: { ...v.match, motherNid: v.match.motherNid || v.nid } } : { informantNid: v.nid, noticeRef: v.ref.trim().toUpperCase() },
         }),
       ),
     onSuccess: (r) => {
@@ -705,7 +717,7 @@ function OfficeRequestForm({ onDone, onCancel }: { onDone: (regId: string) => vo
   });
   const ready = nid.length === 9 && (noSlip ? (match.motherNid === '' || match.motherNid.length === 9) && !!match.birthDate && !!match.hospitalId : !!ref.trim());
   const save = useMutation({
-    mutationFn: () => call(inst.PATCH('/moi/registrations/office-requests/{id}', { params: { path: { id: req!.registrationId } }, body: names })),
+    mutationFn: (v: { id: string; names: OfficeNames }) => call(inst.PATCH('/moi/registrations/office-requests/{id}', { params: { path: { id: v.id } }, body: v.names })),
     onSuccess: (r) => {
       setIssues([]);
       setReq(r);
@@ -717,10 +729,43 @@ function OfficeRequestForm({ onDone, onCancel }: { onDone: (regId: string) => vo
     },
   });
   const submit = useMutation({
-    mutationFn: () => call(inst.POST('/moi/registrations/office-requests/{id}/submit', { params: { path: { id: req!.registrationId } }, body: { thumbprint: true } })),
+    mutationFn: (id: string) => call(inst.POST('/moi/registrations/office-requests/{id}/submit', { params: { path: { id } }, body: { thumbprint: true } })),
     onSuccess: (r) => onDone(r.registrationId),
     onError: (e) => toastError(e),
   });
+
+  // Presenter remote: type what the family says at the counter, find the notice, enter the name, thumbprint.
+  useEffect(() => {
+    if (!pending) return;
+    const p = pending;
+    onPendingDone?.();
+    const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    void (async () => {
+      try {
+        const v: OfficeStart = { nid: p.informantNid, noSlip: !!p.match, ref: p.noticeRef ?? '', match: p.match ?? { motherNid: '', birthDate: '', hospitalId: 'H-PP-001' } };
+        setNid(v.nid);
+        setNoSlip(v.noSlip);
+        setRef(v.ref);
+        setMatch(v.match);
+        window.setTimeout(() => spotlight('[data-testid="office-start"]'), 50);
+        await pause(1200);
+        const r = await start.mutateAsync(v);
+        window.setTimeout(() => spotlight('[data-testid="birth-preview"]'), 50);
+        await pause(1500);
+        setNames(p.names);
+        await pause(900);
+        await save.mutateAsync({ id: r.registrationId, names: p.names });
+        window.setTimeout(() => spotlight('[data-testid="office-submit"]'), 50);
+        await pause(1000);
+        p.resolve(await submit.mutateAsync(r.registrationId));
+      } catch (e) {
+        // The form shows what the family can do instead (not found, late registration, already claimed).
+        window.setTimeout(() => spotlight('[data-testid="office-problem"]'), 50);
+        p.reject(e);
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pending]);
   return (
     <div className="space-y-4" data-testid="office-form">
       <div className="flex items-center justify-between">
@@ -736,7 +781,7 @@ function OfficeRequestForm({ onDone, onCancel }: { onDone: (regId: string) => vo
             className="grid gap-2 sm:grid-cols-2 sm:items-start"
             onSubmit={(e) => {
               e.preventDefault();
-              if (ready) start.mutate();
+              if (ready) start.mutate({ nid, noSlip, ref, match });
             }}
           >
             <Field label={t('commune.informantNid')}>
@@ -790,9 +835,11 @@ function OfficeRequestForm({ onDone, onCancel }: { onDone: (regId: string) => vo
             {t(noSlip ? 'commune.officeHaveSlip' : 'commune.officeNoSlip')}
           </button>
           {problem && (
-            <Notice tone={problem.code === 'LATE_REGISTRATION' ? 'warning' : 'info'} title={t(`birth.problem_${problem.code}`)}>
-              {t(`commune.officeProblem_${problem.code}`, { n: problem.days ?? 0 })}
-            </Notice>
+            <div data-testid="office-problem">
+              <Notice tone={problem.code === 'LATE_REGISTRATION' ? 'warning' : 'info'} title={t(`birth.problem_${problem.code}`)}>
+                {t(`commune.officeProblem_${problem.code}`, { n: problem.days ?? 0 })}
+              </Notice>
+            </div>
           )}
         </div>
       ) : (
@@ -803,7 +850,7 @@ function OfficeRequestForm({ onDone, onCancel }: { onDone: (regId: string) => vo
               className="grid gap-3 rounded-lg bg-slate-50 p-3 sm:grid-cols-2"
               onSubmit={(e) => {
                 e.preventDefault();
-                save.mutate();
+                if (req) save.mutate({ id: req.registrationId, names });
               }}
             >
               {OFFICE_NAME_KEYS.map((k) => (
@@ -815,7 +862,7 @@ function OfficeRequestForm({ onDone, onCancel }: { onDone: (regId: string) => vo
                 <Button type="submit" variant="secondary" icon={<Save className="size-4" />} loading={save.isPending}>
                   {t('common.save')}
                 </Button>
-                <Button icon={<Fingerprint className="size-4" />} loading={submit.isPending} disabled={!req.canSubmit} onClick={() => submit.mutate()} data-testid="office-submit">
+                <Button icon={<Fingerprint className="size-4" />} loading={submit.isPending} disabled={!req.canSubmit} onClick={() => req && submit.mutate(req.registrationId)} data-testid="office-submit">
                   {t('commune.thumbSubmit')}
                 </Button>
               </div>
@@ -1716,6 +1763,7 @@ export default function Commune() {
   const recordParam = params.get('record');
   const [pendingEdit, setPendingEdit] = useState<PendingEdit | null>(null);
   const [pendingCorrection, setPendingCorrection] = useState<PendingCorrection | null>(null);
+  const [pendingOffice, setPendingOffice] = useState<PendingOffice | null>(null);
 
   const go = (p: Record<string, string | null>) => {
     const next = new URLSearchParams(params);
@@ -1737,6 +1785,10 @@ export default function Commune() {
     const r = await call(inst.POST('/moi/birth-signals/{ref}/remind', { params: { path: { ref: noticeRef } } }));
     void qcPage.invalidateQueries({ queryKey: ['live', 'moi-signals'] });
     return r;
+  });
+  useRemoteCommand<Omit<PendingOffice, 'resolve' | 'reject'>>('commune.office', (p) => {
+    go({ tab: 'inbox', reg: null, new: 'office' });
+    return new Promise((resolve, reject) => setPendingOffice({ ...p, resolve, reject }));
   });
   useRemoteCommand<{ regId: string }>('commune.open', async ({ regId: id }) => go({ tab: 'inbox', reg: id }));
   useRemoteCommand<{ rootRecordId: string; type: CorrectionType; changes: Record<string, string>; courtDecisionNo?: string }>('commune.correct', (p) => {
@@ -1828,7 +1880,7 @@ export default function Commune() {
           </Card>
           <Card>
             {officeMode ? (
-              <OfficeRequestForm onDone={(id) => go({ new: null, reg: id })} onCancel={() => go({ new: null })} />
+              <OfficeRequestForm onDone={(id) => go({ new: null, reg: id })} onCancel={() => go({ new: null })} pending={pendingOffice} onPendingDone={() => setPendingOffice(null)} />
             ) : sandboxMode ? (
               <SandboxImport onOpen={(id) => go({ new: null, reg: id })} onCancel={() => go({ new: null })} />
             ) : clerkMode ? (

@@ -81,14 +81,17 @@ const PLAN_ALL: Plan[] = [
   { scenario: 'F', step: 'F1', expect: [{ pane: 'L', text: 'Court order required' }, { exchange: /COURT_ORDER_REQUIRED/ }] },
   // With the court decision number the change applies, and the holders pull it like any correction.
   { scenario: 'F', step: 'F2', expect: [{ pane: 'L', text: /Ordered by court decision/ }, { pane: 'R', text: 'SAO VICHEKA' }, { exchange: /getRecordUpdate/ }] },
-  { scenario: 'G', step: 'G1', expect: [{ exchange: /NO_BIRTH_NOTICE|NOT_FOUND/ }] },
-  { scenario: 'G', step: 'G2', expect: [{ pane: 'L', text: 'BN-OLD00025' }, { exchange: /remindBirthNotice/ }] },
-  { scenario: 'G', step: 'G3', expect: [{ pane: 'L', text: 'Registered — birth record issued' }, { exchange: /getBirthNotice/ }] },
-  { scenario: 'G', step: 'G4', expect: [] },
-  { scenario: 'H', step: 'H1', expect: [{ pane: 'L', text: 'Enrolment form (QR)' }, { pane: 'R', text: 'Verified school' }] },
-  { scenario: 'H', step: 'H2', expect: [{ pane: 'R', text: 'Sent to the school' }, { exchange: /submitEnrollmentApplication/ }] },
-  { scenario: 'H', step: 'H3', expect: [{ pane: 'L', text: 'Received by the school' }, { exchange: /getRecord/ }] },
-  { scenario: 'H', step: 'H4', expect: [{ pane: 'L', text: 'Accepted' }, { pane: 'R', text: 'Accepted' }] },
+  { scenario: 'G', step: 'G1', expect: [{ exchange: /remindBirthNotice/ }] },
+  { scenario: 'G', step: 'G2', expect: [{ pane: 'L', text: 'Confirmed with a thumbprint' }, { exchange: /getBirthNotice/ }, { exchange: /getParentIdentity/ }] },
+  { scenario: 'G', step: 'G3', expect: [{ pane: 'L', text: 'Registered — birth record issued' }, { exchange: /setBirthNoticeStatus/ }] },
+  { scenario: 'G', step: 'G4', expect: [{ pane: 'L', text: 'Copy of birth certificate — prototype' }, { pane: 'R', text: 'Valid certificate' }] },
+  { scenario: 'G', step: 'G5', expect: [{ pane: 'L', text: 'More than 30 days after the birth' }] },
+  { scenario: 'G', step: 'G6', expect: [{ exchange: /NO_BIRTH_NOTICE|NOT_FOUND/ }] },
+  { scenario: 'H', step: 'H1', expect: [{ pane: 'L', text: 'Enrolment form (QR)' }] },
+  { scenario: 'H', step: 'H2', expect: [{ pane: 'R', text: 'Verified school' }, { pane: 'R', text: 'HENG DARA' }] },
+  { scenario: 'H', step: 'H3', expect: [{ pane: 'R', text: 'Sent to the school' }, { exchange: /submitEnrollmentApplication/ }] },
+  { scenario: 'H', step: 'H4', expect: [{ pane: 'L', text: 'Received by the school' }, { exchange: /getRecord/ }] },
+  { scenario: 'H', step: 'H5', expect: [{ pane: 'L', text: 'Accepted' }, { pane: 'R', text: 'Accepted' }] },
 ];
 
 const frame = (page: Page, pane: 'L' | 'R'): FrameLocator => page.frameLocator('iframe').nth(pane === 'L' ? 0 : 1);

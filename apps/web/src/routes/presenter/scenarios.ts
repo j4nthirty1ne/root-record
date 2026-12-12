@@ -220,6 +220,11 @@ async function correct(
 
 
 // ── Flow 2 (scenario H): enrolling at school from the school's QR form ──
+// ── Flow 1 at the commune office (scenario G): mother E's seeded notice, unclaimed for 25 days ──
+const G_NOTICE = 'BN-OLD00025';
+const G_MOTHER = '100000008';
+const G_NAMES = { lastNameKh: 'ទេព', firstNameKh: 'វិច្ឆិកា', lastNameEn: 'TEP', firstNameEn: 'VICHHEKA' };
+
 const H_SCHOOL = 'S-PP-003';
 const H_FORM = 'EF-S-PP-003';
 const enrolPane = () => `${portal(U.motherC)}&enrol=${H_FORM}`;
@@ -797,65 +802,76 @@ export const SCENARIOS: Scenario[] = [
   },
   {
     key: 'G',
-    title: { en: 'G · Unclaimed notices and the commune office', km: 'G · សេចក្តីជូនដំណឹងមិនទាន់ទាមទារ និងការិយាល័យឃុំ' },
-    short: { en: 'Unclaimed & office', km: 'មិនទាន់ទាមទារ' },
+    title: { en: 'G · Flow 1 at the commune office: no slip, no phone', km: 'G · លំហូរ ១ នៅការិយាល័យឃុំ៖ គ្មានប័ណ្ណ គ្មានទូរស័ព្ទ' },
+    short: { en: 'Commune office', km: 'ការិយាល័យឃុំ' },
     steps: [
       {
         id: 'G1',
 
-        secs: 12,
-        optional: true,
-        expectsRejection: true,
-        label: { en: 'A stranger tries the reference', km: 'អ្នកដទៃសាកល្បងលេខយោង' },
+        secs: 14,
+        label: { en: '25 days, nobody claimed it → រំលឹក', km: '២៥ថ្ងៃ គ្មាននរណាទាមទារ → រំលឹក' },
         say: {
-          en: 'Someone else signs in and types the seeded reference BN-OLD00025. MoI asks MOH with their own ID number; they are not a parent on that notice, so nothing is released.',
-          km: 'អ្នកផ្សេងចូល ហើយវាយលេខយោង BN-OLD00025។ MoI សួរ MOH ដោយលេខអត្តសញ្ញាណប័ណ្ណរបស់គាត់ផ្ទាល់ គាត់មិនមែនជាឪពុកម្តាយលើសេចក្តីជូនដំណឹងនោះទេ ដូច្នេះគ្មានអ្វីត្រូវបានបញ្ចេញ។',
+          en: 'The commune sees birth signals nobody has claimed: a reference, a date, nothing personal. BN-OLD00025 is 25 days old, so it is highlighted. “រំលឹក” asks MOH, which knows the mother: a portal notification if she has an account, otherwise the village chief contacts the family.',
+          km: 'ឃុំ/សង្កាត់ឃើញសញ្ញាកំណើតដែលគ្មាននរណាទាមទារ៖ លេខយោង ថ្ងៃកំណើត គ្មានព័ត៌មានផ្ទាល់ខ្លួន។ BN-OLD00025 មានអាយុ ២៥ថ្ងៃ ដូច្នេះត្រូវបានបន្លិច។ «រំលឹក» ស្នើ MOH ដែលស្គាល់ម្តាយ៖ ការជូនដំណឹងក្នុងវិបផតថល ប្រសិនបើគាត់មានគណនី បើមិនដូច្នោះទេ មេភូមិទាក់ទងគ្រួសារ។',
         },
-        panes: () => [portal(U.stranger), '/exchange'],
-        run: async () => {
-          await requestInPortal(U.stranger, 'BN-OLD00025', 'L');
-          return { message: 'Unexpectedly found a notice' };
+        panes: () => ['/commune', '/exchange'],
+        run: async (ctx) => {
+          ctx.regG = ctx.ridG = ctx.qrG = undefined;
+          const r = await sendRemote('commune.remind', { noticeRef: G_NOTICE }, 'L');
+          let channel: string;
+          if (r.handled) {
+            if (!r.ok) throw new ApiError(0, 'REMOTE', r.error ?? 'failed');
+            channel = (r.data as { channel: string }).channel;
+          } else channel = (await call(inst.POST('/moi/birth-signals/{ref}/remind', { params: { path: { ref: G_NOTICE } } }))).channel;
+          return { message: channel === 'VILLAGE_CHIEF' ? 'No portal account → contact via the village chief' : 'Reminded in the citizen portal' };
         },
       },
       {
         id: 'G2',
 
-        secs: 14,
-        label: { en: 'Unclaimed 25 days → remind', km: 'មិនទាន់ទាមទារ ២៥ថ្ងៃ → រំលឹក' },
+        secs: 24,
+        label: { en: 'At the office, without the slip', km: 'នៅការិយាល័យ គ្មានប័ណ្ណ' },
         say: {
-          en: 'The commune sees birth signals nobody has claimed. BN-OLD00025 is 25 days old, highlighted. “រំលឹក” sends a portal notification, or asks the village chief when the family has no account.',
-          km: 'ឃុំ/សង្កាត់ឃើញសញ្ញាកំណើតដែលគ្មាននរណាទាមទារ។ BN-OLD00025 មានអាយុ ២៥ថ្ងៃ ត្រូវបានបន្លិច។ “រំលឹក” ផ្ញើការជូនដំណឹងតាមវិបផតថល ឬស្នើមេភូមិ ពេលគ្រួសារគ្មានគណនី។',
+          en: 'The mother comes to the commune office. She has no phone and lost the slip. The clerk opens the same form as the portal and finds the notice with her ID number, the birth date and the hospital. Hospital and parents’ data come locked from MOH and GDI; she says the name; she confirms with her thumbprint.',
+          km: 'ម្តាយមកការិយាល័យឃុំ។ គាត់គ្មានទូរស័ព្ទ ហើយបាត់ប័ណ្ណ។ មន្ត្រីបើកទម្រង់ដូចវិបផតថល ហើយរកសេចក្តីជូនដំណឹងដោយលេខអត្តសញ្ញាណប័ណ្ណ ថ្ងៃកំណើត និងមន្ទីរពេទ្យ។ ទិន្នន័យមន្ទីរពេទ្យ និងឪពុកម្តាយមកពី MOH និង GDI ចាក់សោ គាត់ប្រាប់ឈ្មោះ ហើយបញ្ជាក់ដោយស្នាមមេដៃ។',
         },
-        panes: () => ['/commune', portal(U.motherE)],
-        run: async () => {
-          const r = await sendRemote('commune.remind', { noticeRef: 'BN-OLD00025' }, 'L');
+        panes: () => ['/commune?new=office', '/exchange'],
+        run: async (ctx) => {
+          const signal = (await call(inst.GET('/moi/birth-signals'))).find((x) => x.noticeRef === G_NOTICE);
+          if (!signal) throw new ApiError(409, 'NOTICE_ALREADY_CLAIMED', `${G_NOTICE} is already claimed: reset the demo`);
+          const office = { informantNid: G_MOTHER, match: { motherNid: G_MOTHER, birthDate: signal.birthDate, hospitalId: 'H-PP-001' }, names: G_NAMES };
+          const r = await sendRemote('commune.office', office, 'L', 6000, 40_000);
+          let regId: string;
           if (r.handled) {
             if (!r.ok) throw new ApiError(0, 'REMOTE', r.error ?? 'failed');
-            return { message: `Reminded · ${(r.data as { channel: string }).channel}` };
+            regId = (r.data as { registrationId: string }).registrationId;
+          } else {
+            regId = (await call(inst.POST('/moi/registrations/office-requests', { body: { informantNid: G_MOTHER, match: office.match } }))).registrationId;
+            await call(inst.PATCH('/moi/registrations/office-requests/{id}', { params: { path: { id: regId } }, body: G_NAMES }));
+            await call(inst.POST('/moi/registrations/office-requests/{id}/submit', { params: { path: { id: regId } }, body: { thumbprint: true } }));
           }
-          const res = await call(inst.POST('/moi/birth-signals/{ref}/remind', { params: { path: { ref: 'BN-OLD00025' } } }));
-          return { message: `Reminded · ${res.channel}` };
+          ctx.regG = regId;
+          return { message: 'Found without the slip · TEP VICHHEKA · THUMBPRINT', panes: [`/commune?reg=${regId}`, '/exchange'] };
         },
       },
       {
         id: 'G3',
 
-        secs: 18,
-        label: { en: 'At the commune office, with a thumbprint', km: 'នៅការិយាល័យឃុំ ដោយស្នាមមេដៃ' },
+        secs: 14,
+        label: { en: 'Automatic checks, the clerk approves', km: 'ការពិនិត្យស្វ័យប្រវត្តិ មន្ត្រីអនុម័ត' },
         say: {
-          en: 'The mother comes to the office instead. The clerk opens the same form with her ID number: same locked MOH and GDI data, she says the name, and confirms with her thumbprint. Then the clerk approves.',
-          km: 'ម្តាយមកការិយាល័យជំនួសវិញ។ មន្ត្រីបើកទម្រង់ដដែលដោយលេខអត្តសញ្ញាណប័ណ្ណរបស់គាត់៖ ទិន្នន័យ MOH និង GDI ចាក់សោដដែល គាត់ប្រាប់ឈ្មោះ ហើយបញ្ជាក់ដោយស្នាមមេដៃ។ បន្ទាប់មកមន្ត្រីអនុម័ត។',
+          en: 'The commune checks automatically: the notice is valid at MOH, the IDs at GDI, within 30 days, no duplicate. The clerk approves: KIDC, register entry, certificate and QR, and MOH is told “registered”. Same result as online.',
+          km: 'ឃុំ/សង្កាត់ពិនិត្យដោយស្វ័យប្រវត្តិ៖ សេចក្តីជូនដំណឹងត្រឹមត្រូវនៅ MOH អត្តសញ្ញាណប័ណ្ណនៅ GDI ក្នុង ៣០ថ្ងៃ គ្មានស្ទួន។ មន្ត្រីអនុម័ត៖ KIDC លេខចុះបញ្ជី សំបុត្រកំណើត និង QR ហើយ MOH ទទួលដំណឹងថា «បានចុះបញ្ជី»។ លទ្ធផលដូចតាមអនឡាញ។',
         },
-        panes: () => ['/commune', '/exchange'],
+        panes: (ctx) => [`/commune?reg=${ctx.regG ?? ''}`, '/exchange'],
         run: async (ctx) => {
-          const draft = await call(inst.POST('/moi/registrations/office-requests', { body: { informantNid: '100000008', noticeRef: 'BN-OLD00025' } }));
-          ctx.regG = draft.registrationId;
-          await call(inst.PATCH('/moi/registrations/office-requests/{id}', { params: { path: { id: draft.registrationId } }, body: childNames('ទេព', 'ចាន់រតនា', 'TEP', 'CHANRATANA') }));
-          await call(inst.POST('/moi/registrations/office-requests/{id}/submit', { params: { path: { id: draft.registrationId } }, body: { thumbprint: true } }));
-          const r = await approve(draft.registrationId);
+          if (!ctx.regG) throw new ApiError(0, 'ORDER', 'Run G2 first');
+          const r = await approve(ctx.regG);
           ctx.ridG = r.kidc;
           ctx.qrG = r.qrToken;
-          return { message: `THUMBPRINT · ${r.kidc}`, panes: [`/commune?reg=${draft.registrationId}`, '/exchange'] };
+          const count = (st: string) => (r.autoChecks ?? []).filter((c) => c.status === st).length;
+          const skipped = count('SKIPPED');
+          return { message: `${count('PASS')} checks passed${skipped ? `, ${skipped} skipped` : ''} · ${r.kidc}` };
         },
       },
       {
@@ -863,25 +879,74 @@ export const SCENARIOS: Scenario[] = [
 
         secs: 12,
         optional: true,
+        label: { en: 'Certificate and public QR', km: 'សំបុត្រកំណើត និង QR សាធារណៈ' },
+        say: {
+          en: 'The family takes the printed certificate home. Anyone can check its QR: valid, which certificate, the child’s name, which commune. Nothing about the parents.',
+          km: 'គ្រួសារយកសំបុត្រកំណើតដែលបានបោះពុម្ពទៅផ្ទះ។ អ្នកណាក៏អាចពិនិត្យ QR បាន៖ ត្រឹមត្រូវ លេខសំបុត្រ ឈ្មោះកុមារ ឃុំណា។ គ្មានព័ត៌មានឪពុកម្តាយ។',
+        },
+        panes: (ctx) => [`/commune/certificate/${ctx.ridG ?? ''}`, `/verify?code=${encodeURIComponent(ctx.qrG ?? '')}`],
+        run: async (ctx) => {
+          if (!ctx.ridG) throw new ApiError(0, 'ORDER', 'Run G3 first');
+          const c = await call(inst.GET('/moi/clerk/records/{rootRecordId}/certificate', { params: { path: { rootRecordId: ctx.ridG } } }));
+          ctx.qrG = c.qrToken;
+          return { message: 'QR valid', panes: [`/commune/certificate/${ctx.ridG}`, `/verify?code=${encodeURIComponent(c.qrToken)}`] };
+        },
+      },
+      {
+        id: 'G5',
+
+        secs: 12,
+        optional: true,
         expectsRejection: true,
         label: { en: 'More than 30 days: late registration', km: 'លើស ៣០ថ្ងៃ៖ ចុះបញ្ជីយឺត' },
         say: {
-          en: 'A birth more than 30 days ago cannot use the online request: the commune registers it under the late-registration rules, with the declaration form.',
-          km: 'កំណើតលើសពី ៣០ថ្ងៃ មិនអាចប្រើការស្នើសុំអនឡាញបានទេ៖ ឃុំ/សង្កាត់ចុះបញ្ជីតាមច្បាប់ចុះបញ្ជីយឺត ដោយប្រើទម្រង់ប្រកាស។',
+          en: 'A baby born 35 days ago. The office form refuses the request and says why: after 30 days the commune registers the birth under the late-registration rules, with the declaration form.',
+          km: 'ទារកកើតបាន ៣៥ថ្ងៃ។ ទម្រង់ការិយាល័យបដិសេធសំណើ ហើយប្រាប់មូលហេតុ៖ ក្រោយ ៣០ថ្ងៃ ឃុំ/សង្កាត់ចុះបញ្ជីកំណើតតាមច្បាប់ចុះបញ្ជីយឺត ដោយប្រើទម្រង់ប្រកាស។',
         },
-        panes: () => [portal(U.motherE), '/commune'],
+        panes: () => ['/commune?new=office', '/exchange'],
         run: async () => {
-          const token = await login(U.motherE);
-          const old = new Date(Date.now() - 40 * 86_400_000).toISOString().slice(0, 10);
-          await call(inst.POST('/portal/me/birth-requests', { params: { header: { authorization: `Bearer ${token}` } }, body: { match: { motherNid: '100000008', birthDate: old, hospitalId: 'H-PP-001' } } }));
+          const p = PRESETS.B;
+          const n = await call(
+            inst.POST('/moh/notifications', {
+              body: {
+                hospitalId: p.hospitalId,
+                motherNid: p.motherNid,
+                childGender: p.childGender,
+                birthDatetime: new Date(Date.now() - 35 * 86_400_000).toISOString(),
+                parentsResidence: p.parentsResidence,
+                birthWeightGrams: p.birthWeightGrams,
+              },
+            }),
+          );
+          const office = { informantNid: p.motherNid, noticeRef: n.reference, names: G_NAMES };
+          const r = await sendRemote('commune.office', office, 'L', 6000, 30_000);
+          if (r.handled) throw new ApiError(409, 'LATE_REGISTRATION', r.ok ? 'Unexpectedly accepted' : (r.error ?? 'LATE_REGISTRATION'));
+          await call(inst.POST('/moi/registrations/office-requests', { body: { informantNid: p.motherNid, noticeRef: n.reference } }));
           return { message: 'Unexpectedly accepted' };
+        },
+      },
+      {
+        id: 'G6',
+
+        secs: 12,
+        optional: true,
+        expectsRejection: true,
+        label: { en: 'A stranger tries the reference', km: 'អ្នកដទៃសាកល្បងលេខយោង' },
+        say: {
+          en: 'Someone else signs in to the portal and types a reference. MoI asks MOH with their own ID number; they are not a parent on that notice, so nothing is released.',
+          km: 'អ្នកផ្សេងចូលវិបផតថល ហើយវាយលេខយោង។ MoI សួរ MOH ដោយលេខអត្តសញ្ញាណប័ណ្ណរបស់គាត់ផ្ទាល់ គាត់មិនមែនជាឪពុកម្តាយលើសេចក្តីជូនដំណឹងនោះទេ ដូច្នេះគ្មានអ្វីត្រូវបានបញ្ចេញ។',
+        },
+        panes: () => [portal(U.stranger), '/exchange'],
+        run: async () => {
+          await requestInPortal(U.stranger, 'BN-RDY00001', 'L');
+          return { message: 'Unexpectedly found a notice' };
         },
       },
     ],
   },
   {
     key: 'H',
-    title: { en: 'H · Enrol at school from the QR', km: 'H · ចុះឈ្មោះចូលរៀនតាម QR' },
+    title: { en: 'H · Flow 2: enrol at school from the QR', km: 'H · លំហូរ ២៖ ចុះឈ្មោះចូលរៀនតាម QR' },
     short: { en: 'School QR', km: 'QR សាលា' },
     steps: [
       {
@@ -893,22 +958,37 @@ export const SCENARIOS: Scenario[] = [
           en: 'Tonle Basak Primary School puts its enrolment form on a QR. The form says what the school asks for: the child’s name, date of birth and sex, and the parents’ names. Nothing else.',
           km: 'សាលាបឋមសិក្សាទន្លេបាសាក់ដាក់ទម្រង់ចុះឈ្មោះលើ QR។ ទម្រង់បង្ហាញអ្វីដែលសាលាស្នើ៖ ឈ្មោះ ថ្ងៃកំណើត ភេទរបស់កុមារ និងឈ្មោះឪពុកម្តាយ។ គ្មានអ្វីផ្សេងទៀតទេ។',
         },
-        panes: () => [`/school?school=${H_SCHOOL}`, enrolPane()],
+        panes: () => [`/school?school=${H_SCHOOL}`, '/exchange'],
         run: async () => {
           const forms = await call(inst.GET('/moeys/enrollment-forms', { params: { query: { school: H_SCHOOL } } }));
           const f = forms.find((x) => x.id === H_FORM);
           if (!f) throw new ApiError(404, 'NOT_FOUND', `No form ${H_FORM}`);
-          return { message: `${f.id} · ${f.schoolYear} · ${f.fields.length} fields` };
+          return { message: `${f.id} · ${f.schoolYear} · grades ${f.grades[0]}–${f.grades[f.grades.length - 1]}` };
         },
       },
       {
         id: 'H2',
 
-        secs: 18,
-        label: { en: 'Mother scans, picks both children, confirms', km: 'ម្តាយស្កេន ជ្រើសកូនទាំងពីរ ហើយបញ្ជាក់' },
+        secs: 16,
+        label: { en: 'Mother scans: the school and her children', km: 'ម្តាយស្កេន៖ សាលា និងកូនៗ' },
         say: {
-          en: 'The mother scans the QR with the citizen portal. Her two children come from the birth records at MoI, already filled in. She ticks both, adds a phone number, and confirms once: that is her consent, one per child, for this school only.',
-          km: 'ម្តាយស្កេន QR ដោយវិបផតថលពលរដ្ឋ។ កូនទាំងពីរមកពីកំណត់ត្រាកំណើតនៅ MoI បំពេញរួចហើយ។ គាត់ជ្រើសទាំងពីរ បន្ថែមលេខទូរស័ព្ទ ហើយបញ្ជាក់តែម្តង៖ នោះជាការយល់ព្រមរបស់គាត់ មួយសម្រាប់កូនម្នាក់ៗ សម្រាប់តែសាលានេះ។',
+          en: 'The mother scans the QR and signs in with CamDigiKey. The portal shows the verified school, what it asks for, and her two children from the birth records at MoI, with the grade for their age. She types nothing about them. The portal keeps none of it.',
+          km: 'ម្តាយស្កេន QR ហើយចូលដោយ CamDigiKey។ វិបផតថលបង្ហាញសាលាដែលបានផ្ទៀងផ្ទាត់ អ្វីដែលសាលាស្នើ និងកូនទាំងពីររបស់គាត់ពីកំណត់ត្រាកំណើតនៅ MoI ជាមួយថ្នាក់តាមអាយុ។ គាត់មិនវាយអ្វីអំពីពួកគេទេ។ វិបផតថលមិនរក្សាទុកអ្វីទេ។',
+        },
+        panes: () => ['/exchange', enrolPane()],
+        run: async () => {
+          const f = await call(inst.GET('/portal/me/school-forms/{formId}', { params: { ...(await bearer(U.motherC)), path: { formId: H_FORM } } }));
+          return { message: f.children.map((c) => `${c.firstNameEn} ${c.age} → grade ${c.eligibility.suggestedGrade}`).join(' · ') || 'No children' };
+        },
+      },
+      {
+        id: 'H3',
+
+        secs: 16,
+        label: { en: 'She ticks both and confirms once', km: 'គាត់ជ្រើសទាំងពីរ ហើយបញ្ជាក់តែម្តង' },
+        say: {
+          en: 'She ticks both children: each one shows what the school will receive, filled from the birth record with the parents’ names. She adds a phone number and confirms once. That one tap is her consent: one per child, for this school, these fields, school enrolment only. She can withdraw it later.',
+          km: 'គាត់ជ្រើសកូនទាំងពីរ៖ ម្នាក់ៗបង្ហាញអ្វីដែលសាលានឹងទទួល បំពេញពីកំណត់ត្រាកំណើតជាមួយឈ្មោះឪពុកម្តាយ។ គាត់បន្ថែមលេខទូរស័ព្ទ ហើយបញ្ជាក់តែម្តង។ ការចុចតែម្តងនោះជាការយល់ព្រមរបស់គាត់៖ មួយសម្រាប់កូនម្នាក់ៗ សម្រាប់សាលានេះ ព័ត៌មានទាំងនេះ សម្រាប់តែការចុះឈ្មោះចូលរៀន។ គាត់អាចដកវាវិញពេលក្រោយ។',
         },
         panes: () => ['/exchange', enrolPane()],
         run: async () => {
@@ -928,7 +1008,7 @@ export const SCENARIOS: Scenario[] = [
         },
       },
       {
-        id: 'H3',
+        id: 'H4',
 
         secs: 14,
         label: { en: 'The school receives them, filled from MoI', km: 'សាលាទទួល បំពេញពី MoI' },
@@ -943,25 +1023,25 @@ export const SCENARIOS: Scenario[] = [
             const open = list.filter((a) => a.status === 'RECEIVED' || a.status === 'SENT');
             return open.length && open.every((a) => a.status === 'RECEIVED') ? open : null;
           });
-          return { message: `${rows.length} received · fields: ${rows[0]!.fieldsReceived.length}` };
+          return { message: `${rows.length} received · ${rows[0]!.fieldsReceived.length} fields each · no ID numbers` };
         },
       },
       {
-        id: 'H4',
+        id: 'H5',
 
-        secs: 14,
+        secs: 16,
         label: { en: 'The school answers; the mother sees it', km: 'សាលាឆ្លើយតប ម្តាយឃើញ' },
         say: {
-          en: 'The school accepts both children into their classes. The mother gets a portal notification and sees the answer under My school applications.',
-          km: 'សាលាទទួលយកកូនទាំងពីរចូលថ្នាក់។ ម្តាយទទួលការជូនដំណឹងក្នុងវិបផតថល ហើយឃើញចម្លើយក្នុង «ពាក្យស្នើចូលរៀនរបស់ខ្ញុំ»។',
+          en: 'The school accepts both children into their classes. The mother gets a notification and sees the answers under My school applications. Fetched from the school each time: the portal stores none of it.',
+          km: 'សាលាទទួលយកកូនទាំងពីរចូលថ្នាក់។ ម្តាយទទួលការជូនដំណឹង ហើយឃើញចម្លើយក្នុង «ពាក្យស្នើចូលរៀនរបស់ខ្ញុំ»។ ទាញពីសាលារាល់ពេល៖ វិបផតថលមិនរក្សាទុកអ្វីទេ។',
         },
-        panes: () => [`/school?school=${H_SCHOOL}`, `${portal(U.motherC)}#school`],
+        panes: () => [`/school?school=${H_SCHOOL}`, `${portal(U.motherC)}&school=all`],
         run: async () => {
           const list = await call(inst.GET('/moeys/enrollment-applications', { params: { query: { school: H_SCHOOL } } }));
           const ready = list.filter((a) => a.status === 'RECEIVED');
-          if (!ready.length) throw new ApiError(0, 'ORDER', 'Run H2 and H3 first');
+          if (!ready.length) throw new ApiError(0, 'ORDER', 'Run H3 and H4 first');
           for (const a of ready) await call(inst.POST('/moeys/enrollment-applications/{id}/accept', { params: { path: { id: a.id } }, body: { className: `${a.grade}A` } }));
-          return { message: ready.map((a) => `grade ${a.grade} → ${a.grade}A`).join(' · ') };
+          return { message: ready.map((a) => `${a.preview?.firstNameEn ?? ''} → ${a.grade}A`).join(' · '), panes: [`/school?school=${H_SCHOOL}`, `${portal(U.motherC)}&school=${ready[0]!.id}`] };
         },
       },
     ],
