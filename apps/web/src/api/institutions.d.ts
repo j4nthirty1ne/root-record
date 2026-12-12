@@ -5179,7 +5179,10 @@ export interface operations {
     };
     Registrations_get: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description false: skip the automatic checks (they call MOH and GDI over CamDX); a screen that refreshes on every CamDX message asks for them only when the registration changed */
+                checks?: "true" | "false";
+            };
             header?: never;
             path: {
                 id: string;

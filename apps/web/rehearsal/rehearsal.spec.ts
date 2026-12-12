@@ -54,13 +54,14 @@ const PLAN_ALL: Plan[] = [
   { scenario: 'B', step: 'B4', expect: [{ pane: 'L', text: 'Waiting for the parent to re-confirm your change' }, { pane: 'R', text: 'SOPHA' }] },
   { scenario: 'B', step: 'B5', expect: [{ pane: 'R', text: /\b1\d{9}\b/ }, { exchange: /reconfirmBirthRequest/ }] },
   { scenario: 'B', step: 'B6', expect: [{ pane: 'L', text: 'Correction requests' }, { exchange: /reportBirthNoticeMistake/ }] },
-  { scenario: 'C', step: 'C1', expect: [{ exchange: /CONSENT_REQUIRED/ }] },
-  { scenario: 'C', step: 'C2', expect: [{ pane: 'L', text: 'Waiting for a parent to approve' }, { pane: 'R', text: 'School system (MoEYS)' }, { exchange: /createConsentRequest/ }] },
-  { scenario: 'C', step: 'C3', expect: [] },
-  { scenario: 'C', step: 'C4', expect: [{ pane: 'L', text: 'Filled from the root record via CamDX' }, { pane: 'L', text: 'HENG DALIN' }, { exchange: /getRecord/ }] },
-  { scenario: 'C', step: 'C5', expect: [{ pane: 'L', text: /Enrolled|HENG DALIN/ }] },
-  // The mother withdraws her consent in the citizen portal: CamDX keeps the withdrawal (consent.revoked) and refuses the token from then on.
-  { scenario: 'C', step: 'C6', expect: [{ pane: 'R', text: 'withdrawn' }, { exchange: /consent\.revoked/ }] },
+  { scenario: 'C', step: 'C1', expect: [{ pane: 'L', text: 'Enrolment form (QR)' }] },
+  { scenario: 'C', step: 'C2', expect: [{ pane: 'R', text: 'Verified school' }, { pane: 'R', text: 'HENG DARA' }] },
+  { scenario: 'C', step: 'C3', expect: [{ pane: 'R', text: 'Sent to the school' }, { exchange: /submitEnrollmentApplication/ }] },
+  { scenario: 'C', step: 'C4', expect: [{ pane: 'L', text: 'Received by the school' }, { exchange: /getRecord/ }] },
+  { scenario: 'C', step: 'C5', expect: [{ pane: 'L', text: 'Accepted' }, { pane: 'R', text: 'Accepted' }] },
+  { scenario: 'C', step: 'C6', expect: [{ exchange: /CONSENT_REQUIRED/ }] },
+  // The mother withdraws one school-enrolment consent: CamDX keeps the withdrawal (consent.revoked) and refuses the token from then on.
+  { scenario: 'C', step: 'C7', expect: [{ pane: 'R', text: 'withdrawn' }, { exchange: /consent\.revoked/ }] },
   { scenario: 'D', step: 'D1', expect: [] },
   // No ID card yet → no CamDigiKey, so he cannot sign in: the father approves in the portal, which says why.
   { scenario: 'D', step: 'D2', expect: [{ pane: 'R', text: /PICH MAKARA is 15 but has not signed in to the portal/ }, { exchange: /createConsentRequest/ }] },
@@ -87,11 +88,6 @@ const PLAN_ALL: Plan[] = [
   { scenario: 'G', step: 'G4', expect: [{ pane: 'L', text: 'Copy of birth certificate — prototype' }, { pane: 'R', text: 'Valid certificate' }] },
   { scenario: 'G', step: 'G5', expect: [{ pane: 'L', text: 'More than 30 days after the birth' }] },
   { scenario: 'G', step: 'G6', expect: [{ exchange: /NO_BIRTH_NOTICE|NOT_FOUND/ }] },
-  { scenario: 'H', step: 'H1', expect: [{ pane: 'L', text: 'Enrolment form (QR)' }] },
-  { scenario: 'H', step: 'H2', expect: [{ pane: 'R', text: 'Verified school' }, { pane: 'R', text: 'HENG DARA' }] },
-  { scenario: 'H', step: 'H3', expect: [{ pane: 'R', text: 'Sent to the school' }, { exchange: /submitEnrollmentApplication/ }] },
-  { scenario: 'H', step: 'H4', expect: [{ pane: 'L', text: 'Received by the school' }, { exchange: /getRecord/ }] },
-  { scenario: 'H', step: 'H5', expect: [{ pane: 'L', text: 'Accepted' }, { pane: 'R', text: 'Accepted' }] },
 ];
 
 const frame = (page: Page, pane: 'L' | 'R'): FrameLocator => page.frameLocator('iframe').nth(pane === 'L' ? 0 : 1);
@@ -303,8 +299,8 @@ test('backup plan: realtime stream down → polling, manual refresh, paste inste
  * The family-book step A5 is on both paths only with FEATURE_FAMILY_BOOK on.
  */
 const PATH_RUNS: { key: '3' | '5'; minutes: number; steps: (fb: boolean) => string[] }[] = [
-  { key: '3', minutes: 3, steps: (fb) => ['A1', 'A1b', 'A2', 'A3', 'A4', ...(fb ? ['A5'] : []), 'C1', 'C2', 'C4', 'E1', 'E2'] },
-  { key: '5', minutes: 5, steps: (fb) => ['A1', 'A1b', 'A2', 'A3', 'A4', ...(fb ? ['A5'] : []), 'C1', 'C2', 'C4', 'D1', 'D2', 'D3', 'D4', 'D5', 'E1', 'E2', 'F1'] },
+  { key: '3', minutes: 3, steps: (fb) => ['A1', 'A1b', 'A2', 'A3', 'A4', ...(fb ? ['A5'] : []), 'C1', 'C2', 'C3', 'C4', 'C5', 'E1', 'E2'] },
+  { key: '5', minutes: 5, steps: (fb) => ['A1', 'A1b', 'A2', 'A3', 'A4', ...(fb ? ['A5'] : []), 'C1', 'C2', 'C3', 'C4', 'C5', 'D1', 'D2', 'D3', 'D4', 'D5', 'E1', 'E2', 'F1'] },
 ];
 for (const run of PATH_RUNS) {
   test(`${run.minutes}-minute path: clicker only (ArrowRight), from reset to the end of the path`, async ({ page, context, request }) => {

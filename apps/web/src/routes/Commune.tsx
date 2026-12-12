@@ -228,11 +228,21 @@ function RegistrationEditor({ id, pending, onPendingDone }: { id: string; pendin
   const { t } = useTranslation();
   const label = useFieldLabel();
   const interval = useLiveInterval();
+  // Live: every CamDX message refreshes it, so it skips the automatic checks (those call MOH and GDI over CamDX, which
+  // would refresh it again, in a loop). The checks are fetched below, once per change of the registration.
   const reg = useQuery({
     queryKey: ['live', 'moi-reg', id],
-    queryFn: () => call(inst.GET('/moi/registrations/{id}', { params: { path: { id } } })),
+    queryFn: () => call(inst.GET('/moi/registrations/{id}', { params: { path: { id }, query: { checks: 'false' } } })),
     refetchInterval: interval,
   });
+  const checkStatus = reg.data?.status;
+  const checks = useQuery({
+    queryKey: ['moi-reg-checks', id, reg.data?.updatedAt],
+    queryFn: () => call(inst.GET('/moi/registrations/{id}', { params: { path: { id } } })),
+    enabled: checkStatus === 'SUBMITTED' || checkStatus === 'AWAITING_RECONFIRMATION',
+    staleTime: Infinity,
+  });
+  const autoChecks = checks.data?.autoChecks ?? null;
   const [form, setForm] = useState<Fields | null>(null);
   const [shownIssues, setShownIssues] = useState<Issue[] | null>(null);
   const [savedState, setSavedState] = useState<'saved' | 'notSaved' | null>(null);
@@ -331,7 +341,7 @@ function RegistrationEditor({ id, pending, onPendingDone }: { id: string; pendin
   const editable = r.status === 'DRAFT' || r.status === 'NEEDS_VERIFICATION' || isRequest;
   const lk = (k: string) => !editable || r.lockedFields.includes(k);
   const unverified = r.status === 'NEEDS_VERIFICATION';
-  const checksFailed = (r.autoChecks ?? []).some((c) => c.status === 'FAIL');
+  const checksFailed = (autoChecks ?? []).some((c) => c.status === 'FAIL');
   const issues = shownIssues ?? r.issues;
   const forField = (...fs: string[]) => issues.filter((i) => fs.includes(i.field));
   const errs = issues.filter((i) => i.severity === 'ERROR').length;
@@ -351,7 +361,7 @@ function RegistrationEditor({ id, pending, onPendingDone }: { id: string; pendin
       {isRequest && (
         <div className="space-y-2 rounded-lg border border-slate-200 p-3" data-testid="request-panel" data-status={r.status}>
           {r.confirmation && <ConfirmationLine c={r.confirmation} />}
-          {r.autoChecks && <AutoChecks checks={r.autoChecks} />}
+          {autoChecks ? <AutoChecks checks={autoChecks} /> : checks.isFetching && <Spinner />}
           {r.status === 'AWAITING_RECONFIRMATION' && (
             <Notice tone="warning" title={t('commune.waitingReconfirm')}>
               <ClerkDiff changes={r.clerkChanges} />

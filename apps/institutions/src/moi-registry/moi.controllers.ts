@@ -156,9 +156,10 @@ export class RegistrationsController {
 
   @Get(':id')
   @ApiOperation({ summary: '[clerk] A registration with its validation issues, and the automatic checks of a submitted hospital request' })
+  @ApiQuery({ name: 'checks', required: false, enum: ['true', 'false'], description: 'false: skip the automatic checks (they call MOH and GDI over CamDX); a screen that refreshes on every CamDX message asks for them only when the registration changed' })
   @ApiOkResponse({ type: ClerkRegistrationDto })
-  get(@Param('id') id: string) {
-    return this.requests.clerkView(id);
+  get(@Param('id') id: string, @Query('checks') checks?: string) {
+    return this.requests.clerkView(id, checks !== 'false');
   }
 
   @Post(':id/approve')

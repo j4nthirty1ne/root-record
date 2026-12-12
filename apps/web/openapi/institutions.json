@@ -767,6 +767,19 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "checks",
+            "required": false,
+            "in": "query",
+            "description": "false: skip the automatic checks (they call MOH and GDI over CamDX); a screen that refreshes on every CamDX message asks for them only when the registration changed",
+            "schema": {
+              "enum": [
+                "true",
+                "false"
+              ],
+              "type": "string"
+            }
           }
         ],
         "responses": {

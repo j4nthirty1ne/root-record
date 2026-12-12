@@ -553,10 +553,10 @@ export class BirthRequestService {
   }
 
   /** The clerk's view of a registration, with the automatic checks for a submitted hospital request. */
-  async clerkView(id: string) {
+  async clerkView(id: string, withChecks = true) {
     const reg = await this.db.registration.findUnique({ where: { id } });
     if (!reg) throw apiError(404, ErrorCode.NOT_FOUND, `Registration ${id} not found`);
-    return { ...(await this.moi.present(reg)), autoChecks: await this.checksFor(reg) };
+    return { ...(await this.moi.present(reg)), autoChecks: withChecks ? await this.checksFor(reg) : null };
   }
 
   /** The clerk approves a submitted request with no changes: registered directly (no second confirmation). */

@@ -642,28 +642,8 @@ function BirthRequestItem({ initial, token, userId, highlight }: { initial: Birt
         <Badge tone={STATUS_TONE[req.status]}>{t(`birth.status_${req.status}`)}</Badge>
       </div>
       <Steps done={requestDone(req.status)} keys={REQUEST_STEPS} />
-      <div className="mt-4">
-        <BirthRequestPreview
-          req={req}
-          onReport={editable ? (field, note) => report.mutate({ field: field as I['ReportMistakeInDto']['field'], note }) : undefined}
-          reporting={report.isPending}
-          childSlot={editable ? <NamesForm key={req.registrationId} req={req} token={token} onSaved={update} /> : undefined}
-          fatherSlot={editable && !req.parents.fatherFromNotice ? <FatherIdForm req={req} token={token} onSaved={update} /> : undefined}
-        />
-      </div>
-      {req.status === 'DRAFT_UNSUBMITTED' && editable && (
-        <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-slate-100 pt-3">
-          {req.canSubmit ? (
-            <>
-              <p className="min-w-60 flex-1 text-sm text-slate-700">{t('birth.submitHint')}</p>
-              <ConfirmWithCamDigiKey userId={userId} label={t('birth.submit')} onConfirm={submit} testid="portal-submit" />
-            </>
-          ) : (
-            <p className="text-sm text-amber-800">{t(openCorrection ? 'birth.waitHospital' : 'birth.notReady')}</p>
-          )}
-        </div>
-      )}
-      {req.status === 'SUBMITTED' && <p className="mt-3 rounded-lg bg-blue-50 p-3 text-sm text-blue-900">{t('birth.submittedHint')}</p>}
+      {/* Where the request stands comes first (registered: the KIDC, the certificate and its QR); the details follow. */}
+      {req.status === 'SUBMITTED' && <p className="mt-3 rounded-lg bg-blue-50 p-3 text-sm text-blue-900" data-testid="portal-submitted">{t('birth.submittedHint')}</p>}
       {req.status === 'AWAITING_RECONFIRMATION' && (
         <div className="mt-3 flex flex-wrap items-center gap-3 rounded-lg bg-amber-50 p-3">
           <p className="min-w-60 flex-1 text-sm text-amber-900">
@@ -689,6 +669,27 @@ function BirthRequestItem({ initial, token, userId, highlight }: { initial: Birt
           </div>
         </div>
       )}
+      <div className="mt-4">
+        <BirthRequestPreview
+          req={req}
+          onReport={editable ? (field, note) => report.mutate({ field: field as I['ReportMistakeInDto']['field'], note }) : undefined}
+          reporting={report.isPending}
+          childSlot={editable ? <NamesForm key={`${req.registrationId}:${NAME_KEYS.map((k) => req.child[k]).join('|')}`} req={req} token={token} onSaved={update} /> : undefined}
+          fatherSlot={editable && !req.parents.fatherFromNotice ? <FatherIdForm req={req} token={token} onSaved={update} /> : undefined}
+        />
+      </div>
+      {req.status === 'DRAFT_UNSUBMITTED' && editable && (
+        <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-slate-100 pt-3">
+          {req.canSubmit ? (
+            <>
+              <p className="min-w-60 flex-1 text-sm text-slate-700">{t('birth.submitHint')}</p>
+              <ConfirmWithCamDigiKey userId={userId} label={t('birth.submit')} onConfirm={submit} testid="portal-submit" />
+            </>
+          ) : (
+            <p className="text-sm text-amber-800">{t(openCorrection ? 'birth.waitHospital' : 'birth.notReady')}</p>
+          )}
+        </div>
+      )}
     </article>
   );
 }
@@ -707,6 +708,7 @@ function StartRequest({ token, userId, nid, initialRef }: { token: string; userI
     mutationFn: (body: { noticeRef?: string; match?: typeof match }) => call(inst.POST('/portal/me/birth-requests', { params: H(token), body })),
     onSuccess: (r) => {
       setProblem(null);
+      spotlightWhenReady(`[data-request="${r.registrationId}"]`, 4000, { block: 'start' });
       qc.setQueryData(['portal-request', r.registrationId], r);
       void qc.invalidateQueries({ queryKey: ['portal-requests', userId] });
       toast.success(t('birth.started'));
@@ -794,19 +796,31 @@ function BirthRequests({ userId, token, nid }: { userId: string; token: string; 
   });
   const requests = q.data?.requests ?? [];
   const qc = useQueryClient();
+  // Not 'live' (the preview pulls MOH and GDI over CamDX): refresh when MoI moves a request on — claimed or registered at
+  // MOH, or the commune asks for a re-confirmation (notifyCitizen).
+  const { subscribe } = useExchange();
+  useEffect(
+    () =>
+      subscribe((row) => {
+        if (!REQUEST_CHANGES.test(row.service)) return;
+        void qc.invalidateQueries({ queryKey: ['portal-request'] });
+        void qc.invalidateQueries({ queryKey: ['portal-requests', userId] });
+      }),
+    [subscribe, qc, userId],
+  );
   const asked = (who: string) => {
     if (who !== userId) throw new Error(`The portal is signed in as ${userId}, not ${who}`);
   };
-  const shown = (r: BirthRequest) => {
+  const shown = (r: BirthRequest, part?: string) => {
     qc.setQueryData(['portal-request', r.registrationId], r);
     void qc.invalidateQueries({ queryKey: ['portal-requests', userId] });
-    window.setTimeout(() => spotlight(`[data-request="${r.registrationId}"]`), 50);
+    spotlightWhenReady(`[data-request="${r.registrationId}"]${part ? ` ${part}` : ''}`, 4000, { block: 'start' });
     return r;
   };
   // Presenter remote: the parent types the child's name, then approves in CamDigiKey (submit or re-confirm).
   useRemoteCommand<{ userId: string; registrationId: string; names: Partial<Names> }>('portal.fixNames', async (p) => {
     asked(p.userId);
-    return shown(await call(inst.PATCH('/portal/me/birth-requests/{id}', { params: { ...H(token), path: { id: p.registrationId } }, body: p.names })));
+    return shown(await call(inst.PATCH('/portal/me/birth-requests/{id}', { params: { ...H(token), path: { id: p.registrationId } }, body: p.names })), '[data-testid="child-name"]');
   });
   useRemoteCommand<{ userId: string; registrationId: string; action: 'submit' | 'reconfirm' }>('portal.confirm', async (p) => {
     asked(p.userId);
@@ -942,6 +956,12 @@ function Consents({ inbox, token, onDone }: { inbox: Inbox; token: string; onDon
 }
 
 // ── Birth records of the family (getChildren through CamDX) ────────────────
+/** MoI moved a birth request on: claimed or registered at MOH, re-confirmed, or the family was notified. */
+const REQUEST_CHANGES = /setBirthNoticeStatus|reconfirmBirthRequest|notifyCitizen/;
+
+/** A consent request was made, decided or withdrawn, or a birth waits for confirmation: the inbox may have changed. */
+const INBOX_CHANGES = /storeConsentRequest|decideStoredConsent|revokeStoredConsent|registration\.awaiting_parent|confirmRegistration/;
+
 /** A birth record is issued or corrected: the family list may have changed. */
 const FAMILY_CHANGES = /^EVENT record\.(created|corrected) \(publish\)$/;
 
@@ -1180,12 +1200,17 @@ export default function Portal() {
   const user = session.data?.user;
   const qc = useQueryClient();
   const interval = useLiveInterval();
+  // Not 'live': reading the inbox is itself CamDX traffic (consents and confirmations are kept at MoI), so refreshing
+  // it on every message would loop. It refreshes on the messages that change it (polling mode: on its interval).
   const inbox = useQuery({
-    queryKey: ['live', 'portal-inbox', userId],
+    queryKey: ['portal-inbox', userId],
     enabled: !!token,
     queryFn: () => call(inst.GET('/portal/me/inbox', { params: H(token!) })),
     refetchInterval: interval,
   });
+  const { subscribe } = useExchange();
+  const refetchInbox = inbox.refetch;
+  useEffect(() => subscribe((row) => INBOX_CHANGES.test(row.service) && void refetchInbox()), [subscribe, refetchInbox]);
   const refresh = () => {
     void inbox.refetch();
     void qc.invalidateQueries({ queryKey: ['portal-family', userId] });
@@ -1202,12 +1227,14 @@ export default function Portal() {
   // Flow 2: the school's QR opens the portal on its form (?enrol=EF-…); a school's answer links to ?school=<application>.
   const enrolForm = params.get('enrol');
   const schoolParam = params.get('school');
+  const requestParam = params.get('request');
   // Opened from a school's QR, or from a school's answer: bring that part of the page into view once it is there.
   useEffect(() => {
     if (!token) return;
     if (enrolForm) spotlightWhenReady('[data-testid="school-enrol-form"]', 6000, { block: 'start' });
     else if (schoolParam) spotlightWhenReady('[data-testid="school-applications"]', 6000, { block: 'start' });
-  }, [token, enrolForm, schoolParam]);
+    else if (requestParam) spotlightWhenReady(`[data-request="${requestParam}"]`, 8000, { block: 'start' });
+  }, [token, enrolForm, schoolParam, requestParam]);
   const closeParam = (k: string) => {
     const next = new URLSearchParams(params);
     next.delete(k);

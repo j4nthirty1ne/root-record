@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, CheckCircle2, GraduationCap, Lock, Send, ShieldCheck, X } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { call, inst, type I } from '../api/client';
 import { explain, toastError } from '../lib/errors';
@@ -9,7 +9,7 @@ import { portalHeader } from '../lib/portal';
 import { usePrefs } from '../lib/prefs';
 import { useRemoteCommand } from '../lib/remote';
 import { spotlight, spotlightWhenReady } from '../lib/spotlight';
-import { useLiveInterval } from '../realtime/ExchangeProvider';
+import { useExchange, useLiveInterval } from '../realtime/ExchangeProvider';
 import { Badge, Button, Field, Input, Notice, Select, SourceBadge, Spinner, cx } from './ui';
 import { KhDate } from './widgets';
 
@@ -149,7 +149,7 @@ export function SchoolEnrolmentForm({ formId, token, userId, onClose }: { formId
       setPicked({});
       spotlightWhenReady('[data-testid="enrol-sent"]', 4000, { block: 'center' });
       void q.refetch();
-      void qc.invalidateQueries({ queryKey: ['live', 'portal-school-applications', userId] });
+      void qc.invalidateQueries({ queryKey: ['portal-school-applications', userId] });
     },
     onError: (e) => toastError(e),
   });
@@ -275,6 +275,9 @@ export function SchoolEnrolmentForm({ formId, token, userId, onClose }: { formId
   );
 }
 
+/** An application was sent, or a school answered (it notifies the family through the portal). */
+const SCHOOL_CHANGES = /submitEnrollmentApplication|notifyCitizen/;
+
 const STATUS_TONE: Record<string, 'blue' | 'green' | 'red' | 'slate' | 'amber'> = {
   SENT: 'amber',
   RECEIVED: 'blue',
@@ -289,11 +292,16 @@ export function SchoolApplications({ token, userId, highlight }: { token: string
   const { t } = useTranslation();
   const { prefs, time, n } = usePrefs();
   const interval = useLiveInterval();
+  // Not 'live': it reads MoI and MoEYS over CamDX, so refreshing it on every message would loop. It refreshes when an
+  // application is sent or a school tells the family (notifyCitizen).
   const q = useQuery({
-    queryKey: ['live', 'portal-school-applications', userId],
+    queryKey: ['portal-school-applications', userId],
     queryFn: () => call(inst.GET('/portal/me/school-applications', { params: H(token) })),
     refetchInterval: interval,
   });
+  const { subscribe } = useExchange();
+  const { refetch } = q;
+  useEffect(() => subscribe((row) => SCHOOL_CHANGES.test(row.service) && void refetch()), [subscribe, refetch]);
   if (q.isLoading) return <Spinner />;
   if (q.isError) return <Notice tone="error" title={explain(q.error)} />;
   const items: Application[] = q.data?.applications ?? [];
