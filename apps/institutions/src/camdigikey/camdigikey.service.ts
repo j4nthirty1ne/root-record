@@ -93,10 +93,11 @@ export class CamdigikeyService {
     if (!input.nid && !input.userId) throw apiError(400, ErrorCode.VALIDATION_FAILED, 'nid or userId is required');
     const user = await this.db.user.findFirst({ where: input.userId ? { id: input.userId } : { nid: input.nid } });
     if (!user) throw apiError(401, ErrorCode.UNAUTHENTICATED, 'No CamDigiKey account for that identity (an account is opened with a national ID card)');
-    return this.startSession(user);
+    return this.openSession(user);
   }
 
-  private async startSession(user: User) {
+  /** A new CamDigiKey session for this holder (login, registration, or Login with CamDigiKey on a website). */
+  async openSession(user: User) {
     const token = `cdk_${randomToken(24)}`;
     await this.db.session.create({ data: { token, userId: user.id, expiresAt: new Date(Date.now() + SESSION_TTL_MS) } });
     return { sessionToken: token, user: this.presentUser(user) };
@@ -126,7 +127,7 @@ export class CamdigikeyService {
         dateOfBirth: parseDateOnly(who.dob),
       },
     });
-    return this.startSession(user);
+    return this.openSession(user);
   }
 
   /** Does the subject have their own CamDigiKey account (i.e. an ID card and a registration)? */

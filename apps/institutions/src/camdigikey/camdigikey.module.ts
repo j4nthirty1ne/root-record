@@ -7,6 +7,7 @@ import { GatewayEventDto } from '../common/event.dto';
 import { GatewayRequest, GatewayRequestGuard } from '../common/gateway-request.guard';
 import { CamdigikeyPrisma, CamdigikeyService } from './camdigikey.service';
 import { KycController, KycRequestDto, KycService } from './kyc';
+import { LoginRequestController, LoginRequestService } from './login-request';
 import { IsKidc, KIDC_DESCRIPTION, KIDC_EXAMPLE } from '../common/is-kidc';
 
 class LoginDto {
@@ -342,5 +343,5 @@ export class CamdigikeyController {
   }
 }
 
-@Module({ controllers: [CamdigikeyController, KycController], providers: [CamdigikeyPrisma, CamdigikeyService, KycService] })
+@Module({ controllers: [CamdigikeyController, KycController, LoginRequestController], providers: [CamdigikeyPrisma, CamdigikeyService, KycService, LoginRequestService] })
 export class CamdigikeyModule {}

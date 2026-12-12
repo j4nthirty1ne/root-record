@@ -830,6 +830,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/camdigikey/login-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** [Root Record extension, not part of the real CamDigiKey API] Login with CamDigiKey: a website opens a login request (QR code + 6-digit code, 3 minutes) */
+        post: operations["LoginRequest_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/camdigikey/login-requests/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** [Root Record extension, not part of the real CamDigiKey API] The website polls its login request; after approval it receives the CamDigiKey session once */
+        get: operations["LoginRequest_poll"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/camdigikey/me/login-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** [Root Record extension, not part of the real CamDigiKey API] The phone finds the login request it scanned (by request id, or the newest pending) or the one with the typed code */
+        get: operations["LoginRequest_find"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/camdigikey/login-requests/{id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** [Root Record extension, not part of the real CamDigiKey API] The holder approves the login on the phone */
+        post: operations["LoginRequest_approve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/camdigikey/login-requests/{id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** [Root Record extension, not part of the real CamDigiKey API] The holder refuses the login on the phone */
+        post: operations["LoginRequest_reject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/moeys/schools": {
         parameters: {
             query?: never;
@@ -2478,6 +2563,58 @@ export interface components {
             message: string;
             data: components["schemas"]["KycDataDto"] | null;
         };
+        CreateLoginRequestDto: {
+            /**
+             * @description Name of the website asking, shown on the phone
+             * @example Citizen portal
+             */
+            client?: string;
+        };
+        LoginRequestDto: {
+            requestId: string;
+            /** @example 482913 */
+            code: string;
+            /** @example Citizen portal */
+            client: string;
+            /** @enum {string} */
+            status: "PENDING" | "APPROVED" | "REJECTED" | "EXPIRED";
+            expiresAt: string;
+            /**
+             * @description Payload of the QR code the website shows
+             * @example camdigikey://login?request=…
+             */
+            qrPayload: string;
+        };
+        ApproverDto: {
+            id: string;
+            nid: string | null;
+            rootRecordId: string | null;
+            nameKh: string;
+            nameLatin: string;
+            dateOfBirth: string;
+            age: number;
+            /** @enum {string} */
+            kind: "ADULT" | "YOUNG_PERSON";
+        };
+        LoginRequestPollDto: {
+            requestId: string;
+            /** @example 482913 */
+            code: string;
+            /** @example Citizen portal */
+            client: string;
+            /** @enum {string} */
+            status: "PENDING" | "APPROVED" | "REJECTED" | "EXPIRED";
+            expiresAt: string;
+            /**
+             * @description Payload of the QR code the website shows
+             * @example camdigikey://login?request=…
+             */
+            qrPayload: string;
+            /** @description The holder who approved */
+            user: components["schemas"]["ApproverDto"] | null;
+            /** @description CamDigiKey session for the website: returned once, on the first poll after approval */
+            sessionToken: string | null;
+        };
         SchoolDto: {
             id: string;
             name: string;
@@ -3900,6 +4037,122 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["KycResponseDto"];
+                };
+            };
+        };
+    };
+    LoginRequest_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateLoginRequestDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoginRequestDto"];
+                };
+            };
+        };
+    };
+    LoginRequest_poll: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoginRequestPollDto"];
+                };
+            };
+        };
+    };
+    LoginRequest_find: {
+        parameters: {
+            query?: {
+                /** @description 6-digit code shown by the website; omitted = the newest pending request (simulated QR scan) */
+                code?: string;
+                /** @description Request id from the QR code or an "open CamDigiKey on this device" link */
+                request?: string;
+            };
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoginRequestDto"];
+                };
+            };
+        };
+    };
+    LoginRequest_approve: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoginRequestDto"];
+                };
+            };
+        };
+    };
+    LoginRequest_reject: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoginRequestDto"];
                 };
             };
         };

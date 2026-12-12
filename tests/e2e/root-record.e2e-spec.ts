@@ -892,6 +892,57 @@ describe('CamDigiKey KYC (mirrors the published API)', () => {
   });
 });
 
+describe('Login with CamDigiKey (citizen portal)', () => {
+  const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
+  const phone = async (nid: string) => (await request(INST).post('/camdigikey/login').send({ nid }).expect(200)).body.sessionToken as string;
+
+  it('the website opens a request, the phone approves it, the website receives a session once', async () => {
+    const created = await request(INST).post('/camdigikey/login-requests').send({ client: 'Citizen portal' }).expect(201);
+    expect(created.body).toMatchObject({ status: 'PENDING', client: 'Citizen portal' });
+    expect(created.body.code).toMatch(/^\d{6}$/);
+    expect(created.body.qrPayload).toContain(created.body.requestId);
+    const id = created.body.requestId as string;
+
+    const waiting = await request(INST).get(`/camdigikey/login-requests/${id}`).expect(200);
+    expect(waiting.body).toMatchObject({ status: 'PENDING', sessionToken: null, user: null });
+
+    // The phone needs its own CamDigiKey session to find or approve a request.
+    await request(INST).get('/camdigikey/me/login-requests').expect(401);
+    await request(INST).post(`/camdigikey/login-requests/${id}/approve`).expect(401);
+
+    const token = await phone(NID.C_MOTHER);
+    const found = await request(INST).get('/camdigikey/me/login-requests').query({ code: created.body.code }).set(bearer(token)).expect(200);
+    expect(found.body.requestId).toBe(id);
+    const otherCode = String((Number(created.body.code) + 1) % 1_000_000).padStart(6, '0');
+    await request(INST).get('/camdigikey/me/login-requests').query({ code: otherCode }).set(bearer(token)).expect(404);
+
+    const approved = await request(INST).post(`/camdigikey/login-requests/${id}/approve`).set(bearer(token)).expect(200);
+    expect(approved.body.status).toBe('APPROVED');
+
+    const done = await request(INST).get(`/camdigikey/login-requests/${id}`).expect(200);
+    expect(done.body.status).toBe('APPROVED');
+    expect(done.body.user.nid).toBe(NID.C_MOTHER);
+    expect(typeof done.body.sessionToken).toBe('string');
+    expect(done.body.sessionToken).not.toBe(token); // the website gets its own session
+    const me = await request(INST).get('/camdigikey/me').set(bearer(done.body.sessionToken)).expect(200);
+    expect(me.body.nid).toBe(NID.C_MOTHER);
+
+    // Handed over once; the request cannot be approved again.
+    const again = await request(INST).get(`/camdigikey/login-requests/${id}`).expect(200);
+    expect(again.body.sessionToken).toBeNull();
+    await request(INST).post(`/camdigikey/login-requests/${id}/approve`).set(bearer(token)).expect(409);
+  });
+
+  it('a refused login gives the website no session; an unknown request is 404', async () => {
+    const created = await request(INST).post('/camdigikey/login-requests').send({}).expect(201);
+    const token = await phone(NID.C_MOTHER);
+    await request(INST).post(`/camdigikey/login-requests/${created.body.requestId}/reject`).set(bearer(token)).expect(200);
+    const polled = await request(INST).get(`/camdigikey/login-requests/${created.body.requestId}`).expect(200);
+    expect(polled.body).toMatchObject({ status: 'REJECTED', sessionToken: null, user: null });
+    await request(INST).get('/camdigikey/login-requests/00000000-0000-0000-0000-000000000000').expect(404);
+  });
+});
+
 describe('first national ID card', () => {
   const GDI = as('GDI', 'ID_REGISTRY');
   const bearer = (token: string) => ({ authorization: `Bearer ${token}` });

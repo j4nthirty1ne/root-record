@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Ban, Baby, Building2, CheckCircle2, Clock, History, IdCard, Inbox, Info, Loader2, Lock, LogOut, ScanFace, ShieldAlert, Users, XCircle } from 'lucide-react';
+import { Ban, Baby, Building2, CheckCircle2, Clock, History, IdCard, Inbox, Info, Loader2, Lock, LogIn, LogOut, ScanFace, ScanLine, ShieldAlert, Users, XCircle } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -11,6 +11,7 @@ import { fullNameEn, fullNameKh, useFieldLabel } from '../lib/fields';
 import { kidcQrPayload } from '../lib/format';
 import { usePrefs } from '../lib/prefs';
 import { useDemoUsers } from '../lib/queries';
+import { cdkHeader, useCdkSession } from '../lib/camdigikey';
 import { useRemoteCommand } from '../lib/remote';
 import { spotlight } from '../lib/spotlight';
 import { useExchange, useLiveInterval } from '../realtime/ExchangeProvider';
@@ -19,36 +20,8 @@ import { Shell } from '../ui/Shell';
 import { KhDate, Kidc, PhoneFrame } from '../ui/widgets';
 import { Badge, Button, Chip, Empty, Field, Input, Notice, Select, SourceBadge, Spinner, cx } from '../ui/ui';
 
-const auth = (token: string) => ({ authorization: `Bearer ${token}` });
-const H = (token: string) => ({ header: auth(token) });
-
-/** Session per demo user (so a parent phone and a teen phone can sit side by side). */
-function useSession(userId: string | null) {
-  return useQuery({
-    queryKey: ['session', userId],
-    enabled: !!userId,
-    staleTime: Infinity,
-    queryFn: async () => {
-      const key = `cdk:${userId}`;
-      try {
-        const cached = sessionStorage.getItem(key);
-        if (cached) {
-          await call(inst.GET('/camdigikey/me', { params: H(cached) }));
-          return cached;
-        }
-      } catch {
-        /* expired or storage unavailable → log in again */
-      }
-      const r = await call(inst.POST('/camdigikey/login', { body: { userId: userId! } }));
-      try {
-        sessionStorage.setItem(key, r.sessionToken);
-      } catch {
-        /* ignore */
-      }
-      return r.sessionToken;
-    },
-  });
-}
+const H = cdkHeader;
+const useSession = useCdkSession;
 
 function LoginPicker({ onPick, onRegister }: { onPick: (id: string) => void; onRegister: () => void }) {
   const { t } = useTranslation();
@@ -583,6 +556,108 @@ function DataUseTab({ userId, token }: { userId: string; token: string }) {
   );
 }
 
+// ── Login with CamDigiKey: a website (the citizen portal) asks to sign the holder in ──
+const clientName = (client: string, t: (k: string) => string) => (client === 'Citizen portal' ? t('screens.portal') : client);
+
+function LoginApproval({ token, requestId, onFound, onDone }: { token: string; requestId: string | null; onFound: (id: string) => void; onDone: () => void }) {
+  const { t } = useTranslation();
+  const [code, setCode] = useState('');
+  const [notFound, setNotFound] = useState(false);
+  const find = useMutation({
+    mutationFn: (query: { code?: string }) => call(inst.GET('/camdigikey/me/login-requests', { params: { ...H(token), query } })),
+    onSuccess: (r) => onFound(r.requestId),
+    onError: () => setNotFound(true),
+  });
+  // Simulated QR scan: the camera finds the newest login code shown on a website.
+  useEffect(() => {
+    if (requestId) return;
+    const id = window.setTimeout(() => find.mutate({}), 1200);
+    return () => window.clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [requestId]);
+  const req = useQuery({
+    queryKey: ['cdk-login-request', requestId],
+    enabled: !!requestId,
+    retry: false,
+    queryFn: () => call(inst.GET('/camdigikey/me/login-requests', { params: { ...H(token), query: { request: requestId! } } })),
+  });
+  const decide = useMutation({
+    mutationFn: (approve: boolean) =>
+      approve
+        ? call(inst.POST('/camdigikey/login-requests/{id}/approve', { params: { ...H(token), path: { id: requestId! } } }))
+        : call(inst.POST('/camdigikey/login-requests/{id}/reject', { params: { ...H(token), path: { id: requestId! } } })),
+    onSuccess: (r, approve) => {
+      if (approve) toast.success(t('citizen.loginApproved', { client: clientName(r.client, t) }));
+      onDone();
+    },
+    onError: (e) => toastError(e),
+  });
+
+  if (!requestId) {
+    return (
+      <div className="space-y-3" data-testid="cdk-scan">
+        {!notFound ? (
+          <div className="flex flex-col items-center gap-3 rounded-2xl bg-slate-900 p-6 text-white">
+            <div className="relative grid size-40 place-items-center rounded-xl border-2 border-white/60">
+              <ScanLine className="size-16 animate-pulse text-white/80" />
+            </div>
+            <div className="text-center text-sm">{t('citizen.scanning')}</div>
+          </div>
+        ) : (
+          <Notice tone="warning" title={t('citizen.noLoginCode')} />
+        )}
+        <Field label={t('citizen.enterCode')}>
+          <div className="flex gap-2">
+            <Input value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} inputMode="numeric" className="flex-1 font-mono text-lg tracking-widest" placeholder="000000" />
+            <Button disabled={code.length !== 6} loading={find.isPending} onClick={() => find.mutate({ code })}>
+              {t('citizen.findCode')}
+            </Button>
+          </div>
+        </Field>
+        <Button variant="secondary" className="w-full" onClick={onDone}>
+          {t('common.cancel')}
+        </Button>
+      </div>
+    );
+  }
+  if (req.isLoading) return <Spinner />;
+  if (req.isError || !req.data) {
+    return (
+      <div className="space-y-3">
+        <Notice tone="warning" title={t('citizen.loginGone')} />
+        <Button variant="secondary" className="w-full" onClick={onDone}>
+          {t('citizen.close')}
+        </Button>
+      </div>
+    );
+  }
+  const r = req.data;
+  return (
+    <article className="overflow-hidden rounded-2xl border-2 border-accent shadow-sm" data-testid="cdk-login-approval">
+      <div className="flex items-center gap-2 bg-accent p-3 text-white">
+        <LogIn className="size-5" /> <b>{t('citizen.loginTitle', { client: clientName(r.client, t) })}</b>
+      </div>
+      <div className="space-y-3 p-3 text-sm">
+        <p>{t('citizen.loginShares')}</p>
+        <div className="rounded-xl bg-slate-50 p-3 text-center">
+          <div className="text-xs text-slate-500">{t('citizen.loginCheckCode')}</div>
+          <div className="font-mono text-2xl font-bold tracking-[0.25em] text-accent">
+            {r.code.slice(0, 3)} {r.code.slice(3)}
+          </div>
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          <Button variant="secondary" loading={decide.isPending && decide.variables === false} onClick={() => decide.mutate(false)}>
+            {t('citizen.refuseLogin')}
+          </Button>
+          <Button loading={decide.isPending && decide.variables === true} onClick={() => decide.mutate(true)} data-testid="cdk-login-approve">
+            {t('citizen.approveLogin')}
+          </Button>
+        </div>
+      </div>
+    </article>
+  );
+}
+
 export default function Citizen() {
   const { t } = useTranslation();
   const [params, setParams] = useSearchParams();
@@ -637,6 +712,11 @@ export default function Citizen() {
               {user && <div className="truncate text-xs opacity-90">{user.nameKh} · {user.nameLatin}</div>}
             </div>
             {userId && (
+              <button onClick={() => setQ({ scan: '1', login: null })} className="rounded-md p-1.5 hover:bg-white/15" title={t('citizen.scanToLogin')} aria-label={t('citizen.scanToLogin')} data-testid="cdk-scan-open">
+                <ScanLine className="size-4" />
+              </button>
+            )}
+            {userId && (
               <button onClick={() => setQ({ as: null, tab: null })} className="rounded-md p-1.5 hover:bg-white/15" title={t('citizen.switchUser')} aria-label={t('citizen.switchUser')}>
                 <LogOut className="size-4" />
               </button>
@@ -651,6 +731,13 @@ export default function Citizen() {
               <Spinner />
             ) : session.isError || !session.data ? (
               <Notice tone="error" title={explain(session.error)} />
+            ) : params.get('login') || params.get('scan') === '1' ? (
+              <LoginApproval
+                token={session.data}
+                requestId={params.get('login')}
+                onFound={(id) => setQ({ login: id, scan: null })}
+                onDone={() => setQ({ login: null, scan: null })}
+              />
             ) : tab === 'inbox' ? (
               <InboxTab userId={userId} token={session.data} />
             ) : tab === 'family' ? (

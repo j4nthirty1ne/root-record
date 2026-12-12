@@ -1825,6 +1825,212 @@
         ]
       }
     },
+    "/camdigikey/login-requests": {
+      "post": {
+        "operationId": "LoginRequest_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateLoginRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginRequestDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "[Root Record extension, not part of the real CamDigiKey API] Login with CamDigiKey: a website opens a login request (QR code + 6-digit code, 3 minutes)",
+        "tags": [
+          "camdigikey-app"
+        ]
+      }
+    },
+    "/camdigikey/login-requests/{id}": {
+      "get": {
+        "operationId": "LoginRequest_poll",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginRequestPollDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "[Root Record extension, not part of the real CamDigiKey API] The website polls its login request; after approval it receives the CamDigiKey session once",
+        "tags": [
+          "camdigikey-app"
+        ]
+      }
+    },
+    "/camdigikey/me/login-requests": {
+      "get": {
+        "operationId": "LoginRequest_find",
+        "parameters": [
+          {
+            "name": "code",
+            "required": false,
+            "in": "query",
+            "description": "6-digit code shown by the website; omitted = the newest pending request (simulated QR scan)",
+            "schema": {
+              "example": "482913",
+              "type": "string"
+            }
+          },
+          {
+            "name": "request",
+            "required": false,
+            "in": "query",
+            "description": "Request id from the QR code or an \"open CamDigiKey on this device\" link",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginRequestDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "[Root Record extension, not part of the real CamDigiKey API] The phone finds the login request it scanned (by request id, or the newest pending) or the one with the typed code",
+        "tags": [
+          "camdigikey-app"
+        ]
+      }
+    },
+    "/camdigikey/login-requests/{id}/approve": {
+      "post": {
+        "operationId": "LoginRequest_approve",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginRequestDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "[Root Record extension, not part of the real CamDigiKey API] The holder approves the login on the phone",
+        "tags": [
+          "camdigikey-app"
+        ]
+      }
+    },
+    "/camdigikey/login-requests/{id}/reject": {
+      "post": {
+        "operationId": "LoginRequest_reject",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginRequestDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "[Root Record extension, not part of the real CamDigiKey API] The holder refuses the login on the phone",
+        "tags": [
+          "camdigikey-app"
+        ]
+      }
+    },
     "/moeys/schools": {
       "get": {
         "operationId": "Moeys_schools",
@@ -6436,6 +6642,160 @@
           "error",
           "message",
           "data"
+        ]
+      },
+      "CreateLoginRequestDto": {
+        "type": "object",
+        "properties": {
+          "client": {
+            "type": "string",
+            "description": "Name of the website asking, shown on the phone",
+            "example": "Citizen portal"
+          }
+        }
+      },
+      "LoginRequestDto": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string",
+            "example": "482913"
+          },
+          "client": {
+            "type": "string",
+            "example": "Citizen portal"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "APPROVED",
+              "REJECTED",
+              "EXPIRED"
+            ]
+          },
+          "expiresAt": {
+            "type": "string"
+          },
+          "qrPayload": {
+            "type": "string",
+            "description": "Payload of the QR code the website shows",
+            "example": "camdigikey://login?request=…"
+          }
+        },
+        "required": [
+          "requestId",
+          "code",
+          "client",
+          "status",
+          "expiresAt",
+          "qrPayload"
+        ]
+      },
+      "ApproverDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "nid": {
+            "type": "string",
+            "nullable": true
+          },
+          "rootRecordId": {
+            "type": "string",
+            "nullable": true
+          },
+          "nameKh": {
+            "type": "string"
+          },
+          "nameLatin": {
+            "type": "string"
+          },
+          "dateOfBirth": {
+            "type": "string"
+          },
+          "age": {
+            "type": "number"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "ADULT",
+              "YOUNG_PERSON"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "nid",
+          "rootRecordId",
+          "nameKh",
+          "nameLatin",
+          "dateOfBirth",
+          "age",
+          "kind"
+        ]
+      },
+      "LoginRequestPollDto": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string",
+            "example": "482913"
+          },
+          "client": {
+            "type": "string",
+            "example": "Citizen portal"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "APPROVED",
+              "REJECTED",
+              "EXPIRED"
+            ]
+          },
+          "expiresAt": {
+            "type": "string"
+          },
+          "qrPayload": {
+            "type": "string",
+            "description": "Payload of the QR code the website shows",
+            "example": "camdigikey://login?request=…"
+          },
+          "user": {
+            "nullable": true,
+            "description": "The holder who approved",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ApproverDto"
+              }
+            ]
+          },
+          "sessionToken": {
+            "type": "string",
+            "nullable": true,
+            "description": "CamDigiKey session for the website: returned once, on the first poll after approval"
+          }
+        },
+        "required": [
+          "requestId",
+          "code",
+          "client",
+          "status",
+          "expiresAt",
+          "qrPayload",
+          "user",
+          "sessionToken"
         ]
       },
       "SchoolDto": {
