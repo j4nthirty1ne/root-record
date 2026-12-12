@@ -1,12 +1,15 @@
 import { Module } from '@nestjs/common';
 import { MoiPrisma } from './moi-prisma.service';
 import { BirthRequestService } from './birth-requests.service';
+import { CorrectionRequestService } from './correction-requests.service';
 import { ConsentStoreService } from './consent-store.service';
 import {
   BirthRequestsController,
   BirthSignalsController,
+  ClerkCorrectionRequestsController,
   ClerkRecordsController,
   ConsentStoreController,
+  CorrectionRequestsController,
   MoiPeopleController,
   MoiPublicController,
   RecordsController,
@@ -25,10 +28,12 @@ import { SandboxController } from './sandbox/sandbox.controller';
     ConsentStoreController,
     RecordsController,
     ClerkRecordsController,
+    CorrectionRequestsController,
+    ClerkCorrectionRequestsController,
     MoiPeopleController,
     MoiPublicController,
     SandboxController,
   ],
-  providers: [MoiPrisma, MoiService, BirthRequestService, ConsentStoreService, SandboxImportService],
+  providers: [MoiPrisma, MoiService, BirthRequestService, ConsentStoreService, CorrectionRequestService, SandboxImportService],
 })
 export class MoiRegistryModule {}

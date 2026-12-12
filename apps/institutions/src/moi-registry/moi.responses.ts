@@ -1,7 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { AREA_LEVELS, AREA_TYPES } from '@rr/shared';
+import { AREA_LEVELS, AREA_TYPES, CORRECTION_REQUEST_STATUS } from '@rr/shared';
 import { AdminCodesDto, ReceivingCommuneDto } from '../common/admin-codes.dto';
-import { AutoCheckDto, ConfirmationViewDto, FamilyBookOutcomeDto, OBJ, ParentRecordDto, PlaceDto, ResidenceDto, RootRecordDto, ValidationIssueDto, ValueChangeDto } from '../common/api-docs';
+import { AutoCheckDto, ChildNameDto, ConfirmationViewDto, FamilyBookOutcomeDto, OBJ, ParentRecordDto, PlaceDto, ResidenceDto, RootRecordDto, ValidationIssueDto, ValueChangeDto } from '../common/api-docs';
 export { AutoCheckDto, BirthRequestDto, BirthRequestsDto, ConfirmationListDto } from '../common/api-docs';
 
 export { ValidationIssueDto };
@@ -399,4 +399,62 @@ export class CollectedTokenDto {
   @ApiProperty() consentId!: string;
   @ApiProperty() consentToken!: string;
   @ApiProperty() expiresAt!: string;
+}
+
+// ── Flow 5: a correction requested in the citizen portal ─────────────────────
+export class RecordCorrectionRequestDto {
+  @ApiProperty() id!: string;
+  @ApiProperty() rootRecordId!: string;
+  @ApiProperty({ example: 'NAME_LATIN_SPELLING' }) correctionType!: string;
+  @ApiProperty(OBJ) changes!: Record<string, unknown>;
+  @ApiProperty({ description: 'What the family wrote' }) reason!: string;
+  @ApiProperty({ enum: ['GUARDIAN', 'SUBJECT'] }) requesterRole!: 'GUARDIAN' | 'SUBJECT';
+  @ApiProperty({ description: 'The record version the request was checked against' }) baseVersion!: number;
+  @ApiProperty({ type: [String] }) changedFields!: string[];
+  @ApiProperty(OBJ) before!: Record<string, unknown>;
+  @ApiProperty(OBJ) after!: Record<string, unknown>;
+  @ApiProperty({ enum: Object.values(CORRECTION_REQUEST_STATUS) }) status!: string;
+  @ApiProperty({ type: String, nullable: true, description: 'The clerk’s note: which documents to bring, or why it was refused' }) clerkNote!: string | null;
+  @ApiProperty({ type: String, nullable: true }) decidedAt!: string | null;
+  @ApiProperty({ type: Number, nullable: true, description: 'The record version the applied correction created' }) appliedVersion!: number | null;
+  @ApiProperty() createdAt!: string;
+}
+
+export class CorrectableDetailsDto extends ChildNameDto {
+  @ApiProperty({ example: '2010-05-04' }) dob!: string;
+  @ApiProperty({ description: 'Village code of the place of birth' }) placeOfBirthCode!: string;
+  @ApiProperty({ type: PlaceDto }) placeOfBirth!: PlaceDto;
+}
+
+export class CorrectableRecordDto {
+  @ApiProperty() kidc!: string;
+  @ApiProperty() version!: number;
+  @ApiProperty({ type: CorrectableDetailsDto }) current!: CorrectableDetailsDto;
+}
+
+export class RecordCorrectionRequestsDto {
+  @ApiProperty({ type: [CorrectableRecordDto] }) records!: CorrectableRecordDto[];
+  @ApiProperty({ type: [RecordCorrectionRequestDto] }) requests!: RecordCorrectionRequestDto[];
+}
+
+export class CorrectionRequesterDto {
+  @ApiProperty() nid!: string;
+  @ApiProperty({ enum: ['GUARDIAN', 'SUBJECT'] }) role!: string;
+  @ApiProperty({ type: String, nullable: true }) nameKh!: string | null;
+  @ApiProperty({ type: String, nullable: true }) nameEn!: string | null;
+}
+
+export class ClerkCorrectionRequestDto extends RecordCorrectionRequestDto {
+  @ApiProperty({ type: ChildNameDto, description: 'The person on the record' }) person!: ChildNameDto;
+  @ApiProperty({ type: CorrectionRequesterDto }) requester!: CorrectionRequesterDto;
+  @ApiProperty({ description: 'The record version now (a later correction makes the clerk check again)' }) currentVersion!: number;
+}
+
+export class ClerkCorrectionRequestsDto {
+  @ApiProperty({ type: [ClerkCorrectionRequestDto] }) requests!: ClerkCorrectionRequestDto[];
+}
+
+export class RecordCorrectionAppliedDto {
+  @ApiProperty({ type: RecordCorrectionRequestDto }) request!: RecordCorrectionRequestDto;
+  @ApiProperty({ type: CorrectionResultDto }) result!: CorrectionResultDto;
 }

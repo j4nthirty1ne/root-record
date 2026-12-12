@@ -1,11 +1,11 @@
 import { Body, Controller, Get, Headers, HttpCode, Module, Param, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiProperty, ApiPropertyOptional, ApiSecurity, ApiTags } from '@nestjs/swagger';
-import { ErrorCode, MOH_NOTICE_FIELDS, NOTIFICATION_KINDS, RECORD_PATHS } from '@rr/shared';
+import { CORRECTION_REQUEST_STATUS, ErrorCode, MOH_NOTICE_FIELDS, NOTIFICATION_KINDS, PORTAL_CORRECTION_TYPES, RECORD_PATHS } from '@rr/shared';
 import { Type } from 'class-transformer';
 import { apiError } from '../common/api-error';
 import { BirthRequestFillDto } from '../common/birth-request.dto';
-import { ArrayMaxSize, ArrayNotEmpty, IsArray, IsIn, IsInt, IsJWT, IsNotEmpty, IsOptional, IsString, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator';
-import { BirthRequestDto, BirthRequestsDto, FamilyBookDto, FamilyBookOutcomeDto, MyIdCardDto, NationalIdCardDto, NoticeCorrectionViewDto } from '../common/api-docs';
+import { ArrayMaxSize, ArrayNotEmpty, IsArray, IsIn, IsInt, IsJWT, IsNotEmpty, IsObject, IsOptional, IsString, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator';
+import { BirthRequestDto, BirthRequestsDto, FamilyBookDto, FamilyBookOutcomeDto, MyIdCardDto, NationalIdCardDto, NoticeCorrectionViewDto, OBJ, PlaceDto } from '../common/api-docs';
 import { GatewayEventDto } from '../common/event.dto';
 import { GatewayRequest, GatewayRequestGuard } from '../common/gateway-request.guard';
 import { IsKidc, KIDC_DESCRIPTION, KIDC_EXAMPLE } from '../common/is-kidc';
@@ -260,6 +260,71 @@ class PortalPassportDto {
 
 class ApplyForPassportInDto {
   @ApiProperty({ example: 'PP-PNH' }) @IsString() @IsNotEmpty() officeId!: string;
+}
+
+// ── Flow 5: a correction requested in the portal ──
+class PortalCorrectableDto {
+  @ApiProperty() lastNameKh!: string;
+  @ApiProperty() firstNameKh!: string;
+  @ApiProperty() lastNameEn!: string;
+  @ApiProperty() firstNameEn!: string;
+  @ApiProperty() dob!: string;
+  @ApiProperty({ description: 'Village code of the place of birth' }) placeOfBirthCode!: string;
+  @ApiProperty({ type: PlaceDto }) placeOfBirth!: PlaceDto;
+}
+
+class PortalCorrectionEligibilityDto {
+  @ApiProperty() selectable!: boolean;
+  @ApiProperty({ type: String, nullable: true, enum: ['SUBJECT_MUST_APPROVE', 'NOT_A_GUARDIAN', 'ALREADY_REQUESTED'] }) reason!: string | null;
+}
+
+class PortalCorrectionPersonDto {
+  @ApiProperty({ example: KIDC_EXAMPLE }) kidc!: string;
+  @ApiProperty({ description: 'The signed-in person’s own record' }) self!: boolean;
+  @ApiProperty() age!: number;
+  @ApiProperty() version!: number;
+  @ApiProperty({ type: PortalCorrectableDto, description: 'The details a family may ask to correct, as on the record now (from MoI)' }) current!: PortalCorrectableDto;
+  @ApiProperty({ type: String, nullable: true, enum: ['GUARDIAN', 'SUBJECT'], description: 'How this person decides for the record (null: they do not)' }) role!: string | null;
+  @ApiProperty({ type: PortalCorrectionEligibilityDto }) eligibility!: PortalCorrectionEligibilityDto;
+}
+
+class PortalCorrectionRequestDto {
+  @ApiProperty() id!: string;
+  @ApiProperty() rootRecordId!: string;
+  @ApiProperty() correctionType!: string;
+  @ApiProperty(OBJ) changes!: Record<string, unknown>;
+  @ApiProperty() reason!: string;
+  @ApiProperty({ enum: ['GUARDIAN', 'SUBJECT'] }) requesterRole!: string;
+  @ApiProperty() baseVersion!: number;
+  @ApiProperty({ type: [String] }) changedFields!: string[];
+  @ApiProperty(OBJ) before!: Record<string, unknown>;
+  @ApiProperty(OBJ) after!: Record<string, unknown>;
+  @ApiProperty({ enum: Object.values(CORRECTION_REQUEST_STATUS) }) status!: string;
+  @ApiProperty({ type: String, nullable: true, description: 'The commune clerk’s note: which documents to bring, or why it was refused' }) clerkNote!: string | null;
+  @ApiProperty({ type: String, nullable: true }) decidedAt!: string | null;
+  @ApiProperty({ type: Number, nullable: true }) appliedVersion!: number | null;
+  @ApiProperty() createdAt!: string;
+}
+
+class PortalCorrectionsDto {
+  @ApiProperty({ type: [String], enum: PORTAL_CORRECTION_TYPES, description: 'What a family may ask for in the portal' }) types!: string[];
+  @ApiProperty({ type: [PortalCorrectionPersonDto] }) people!: PortalCorrectionPersonDto[];
+  @ApiProperty({ type: [PortalCorrectionRequestDto] }) requests!: PortalCorrectionRequestDto[];
+}
+
+class PortalCorrectionInDto {
+  @ApiProperty({ description: KIDC_DESCRIPTION, example: KIDC_EXAMPLE }) @IsKidc() kidc!: string;
+  @ApiProperty({ enum: PORTAL_CORRECTION_TYPES, example: 'NAME_LATIN_SPELLING' }) @IsIn([...PORTAL_CORRECTION_TYPES]) type!: string;
+  @ApiProperty({ type: 'object', additionalProperties: { type: 'string' }, example: { firstNameEn: 'CHANMONY' } }) @IsObject() changes!: Record<string, unknown>;
+  @ApiProperty({ example: 'The Latin spelling on the certificate is wrong', maxLength: 300 }) @IsString() @IsNotEmpty() @MaxLength(300) reason!: string;
+}
+
+class PortalCorrectionPreviewDto {
+  @ApiProperty({ description: 'The record version the correction would create' }) version!: number;
+  @ApiProperty() correctionType!: string;
+  @ApiProperty({ type: [String] }) changedFields!: string[];
+  @ApiProperty(OBJ) before!: Record<string, unknown>;
+  @ApiProperty(OBJ) after!: Record<string, unknown>;
 }
 
 class NotifyResultDto {
@@ -606,6 +671,34 @@ export class PortalController {
   @ApiCreatedResponse({ type: PortalPassportApplicationDto })
   applyForPassport(@Body() dto: ApplyForPassportInDto, @Headers('authorization') auth?: string) {
     return this.portal.applyForPassport(dto, auth);
+  }
+
+  @Get('me/corrections')
+  @ApiTags(TAG_PORTAL)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: EXT + 'Flow 5: my record and my children’s, with the details I may ask to correct (MoI), whether I decide for each, and my correction requests' })
+  @ApiOkResponse({ type: PortalCorrectionsDto })
+  corrections(@Headers('authorization') auth?: string) {
+    return this.portal.corrections(auth);
+  }
+
+  @Post('me/corrections/preview')
+  @ApiTags(TAG_PORTAL)
+  @HttpCode(200)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: EXT + 'Flow 5: check a correction first (old → new, with the commune’s rules; MoI previewCorrectionRequest). Beyond a clerical fix → 422 COURT_ORDER_REQUIRED' })
+  @ApiOkResponse({ type: PortalCorrectionPreviewDto })
+  previewCorrection(@Body() dto: PortalCorrectionInDto, @Headers('authorization') auth?: string) {
+    return this.portal.previewCorrection(dto, auth);
+  }
+
+  @Post('me/corrections')
+  @ApiTags(TAG_PORTAL)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: EXT + 'Flow 5: send it to the commune (MoI requestCorrection with my ID number from my session); a clerk decides and I am told' })
+  @ApiCreatedResponse({ type: PortalCorrectionRequestDto })
+  requestCorrection(@Body() dto: PortalCorrectionInDto, @Headers('authorization') auth?: string) {
+    return this.portal.requestCorrection(dto, auth);
   }
 
   @Get('me/id-cards')

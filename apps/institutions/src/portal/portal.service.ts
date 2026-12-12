@@ -21,11 +21,15 @@ import {
   SchoolApplicationStatus,
   RegistrationAwaitingParentData,
   ServiceCode,
+  PORTAL_CORRECTION_TYPES,
   ageInYears,
+  correctionRequestEligibility,
   enrolmentEligibility,
   idCardEligibility,
   passportEligibility,
   familyBookEnabled,
+  isOpenCorrectionRequest,
+  isPortalCorrectionType,
   requireEnv,
   sha256Hex,
   signJwt,
@@ -152,7 +156,7 @@ interface StoredConsent {
 }
 
 /** A notification link: a portal page and at most one reference (a notice ref or a request id), never personal data. */
-const LINK = /^\/portal(\?(notice|request|confirm|school|idcard|passport)=[A-Za-z0-9-]{1,64})?$/;
+const LINK = /^\/portal(\?(notice|request|confirm|school|idcard|passport|correction)=[A-Za-z0-9-]{1,64})?$/;
 
 /** Flow 2: the school's enrolment form, as MoEYS serves it over CamDX. */
 interface SchoolForm {
@@ -215,6 +219,45 @@ interface PassportForm {
   fields: string[];
   minAge: number;
 }
+/** Flow 5: a correction request as MoI keeps it (listCorrectionRequests / requestCorrection). */
+interface CorrectionRequestView {
+  id: string;
+  rootRecordId: string;
+  correctionType: string;
+  changes: Record<string, unknown>;
+  reason: string;
+  requesterRole: 'GUARDIAN' | 'SUBJECT';
+  baseVersion: number;
+  changedFields: string[];
+  before: Record<string, unknown>;
+  after: Record<string, unknown>;
+  status: string;
+  clerkNote: string | null;
+  decidedAt: string | null;
+  appliedVersion: number | null;
+  createdAt: string;
+}
+
+interface CorrectionList {
+  records: { kidc: string; version: number; current: Record<string, unknown> }[];
+  requests: CorrectionRequestView[];
+}
+
+interface CorrectionPreview {
+  version: number;
+  correctionType: string;
+  changedFields: string[];
+  before: Record<string, unknown>;
+  after: Record<string, unknown>;
+}
+
+export interface CorrectionRequestIn {
+  kidc: string;
+  type: string;
+  changes: Record<string, unknown>;
+  reason: string;
+}
+
 interface PassportStatus {
   id: string;
   rootRecordId: string;
@@ -789,6 +832,69 @@ export class PortalService {
     }
     await this.approve(consent.id, authorization);
     return sent;
+  }
+
+  // ── Flow 5: a correction requested in the portal ─────────────────────────
+  /**
+   * "Fix a mistake on a birth record": the signed-in person's own record and their children's, with the details a
+   * family may ask to correct (from MoI), whether this person decides for each one (the consent rule: a parent for a
+   * child, the person themself from 15 with an account), and the requests with the commune's answers. Pulled for each
+   * view; the portal stores none of it.
+   */
+  async corrections(authorization: string | undefined) {
+    const user = await this.userFromSession(authorization);
+    const children = await this.childrenOf(user);
+    const kidcs = [...new Set([...(user.rootRecordId ? [user.rootRecordId] : []), ...children.map((c) => c.kidc)])];
+    const list: CorrectionList = kidcs.length ? await this.moi<CorrectionList>('GET', ServiceCode.listCorrectionRequests, { query: { kidcs: kidcs.join(',') } }) : { records: [], requests: [] };
+    const open = new Set(list.requests.filter((r) => isOpenCorrectionRequest(r.status)).map((r) => r.rootRecordId));
+    const people = await Promise.all(
+      list.records.map(async (r) => {
+        const g = await this.guardians(r.kidc);
+        const decision = decideApprover(user, { rootRecordId: r.kidc, dateOfBirth: g.dob, guardianNids: (g.guardians ?? []).map((p) => p.idNumber), hasAccount: await this.hasAccount(g.subjectNid) });
+        return {
+          kidc: r.kidc,
+          self: r.kidc === user.rootRecordId,
+          age: ageInYears(g.dob),
+          version: r.version,
+          current: r.current,
+          role: decision.ok ? decision.role : null,
+          eligibility: correctionRequestEligibility({ refusal: decision.ok ? null : decision.error, open: open.has(r.kidc) }),
+        };
+      }),
+    );
+    return { types: [...PORTAL_CORRECTION_TYPES], people, requests: list.requests };
+  }
+
+  /** Who asks, from the session (their ID number, verified by CamDigiKey), and in which role: never from the browser. */
+  private async correctionBody(input: CorrectionRequestIn, authorization: string | undefined) {
+    const user = await this.userFromSession(authorization);
+    if (!user.nid) throw apiError(403, ErrorCode.NOT_A_PARENT, 'Only a person with a national ID number can ask for a correction');
+    const { people } = await this.corrections(authorization);
+    const person = people.find((p) => p.kidc === input.kidc);
+    if (!person) throw apiError(403, ErrorCode.NOT_A_GUARDIAN, 'You can only ask for a correction of your own birth record or your children’s');
+    if (!person.eligibility.selectable) {
+      const reason = person.eligibility.reason!;
+      throw apiError(reason === 'ALREADY_REQUESTED' ? 409 : 403, reason, {
+        SUBJECT_MUST_APPROVE: 'From 15, with a portal account, the young person asks themself',
+        NOT_A_GUARDIAN: 'Only a parent on the birth record may ask',
+        ALREADY_REQUESTED: 'A correction of this record is already waiting for the commune',
+      }[reason]);
+    }
+    if (!isPortalCorrectionType(input.type)) {
+      throw apiError(422, 'NOT_IN_PORTAL', 'Only the spelling of the name, the date of birth and the place of birth can be asked for in the portal; other corrections are made at the commune office');
+    }
+    return { rootRecordId: input.kidc, type: input.type, changes: input.changes, reason: input.reason, requesterNid: user.nid, requesterRole: person.role! };
+  }
+
+  /** Check it first with MoI (old → new, with the commune's rules); the family sees only the fields it changes. */
+  async previewCorrection(input: CorrectionRequestIn, authorization: string | undefined): Promise<CorrectionPreview> {
+    const r = await this.moi<CorrectionPreview>('POST', ServiceCode.previewCorrectionRequest, { body: await this.correctionBody(input, authorization) });
+    return { version: r.version, correctionType: r.correctionType, changedFields: r.changedFields, before: r.before, after: r.after };
+  }
+
+  /** Send it to the commune: MoI keeps it and a clerk decides; the family is told the answer (notifyCitizen). */
+  async requestCorrection(input: CorrectionRequestIn, authorization: string | undefined) {
+    return this.moi<CorrectionRequestView>('POST', ServiceCode.requestCorrection, { body: await this.correctionBody(input, authorization) });
   }
 
   /** "My family": a parent's children come from MOI (getChildren via CamDX); a young person sees themself. */

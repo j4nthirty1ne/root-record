@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional, IntersectionType } from '@nestjs/swagger';
-import { ALL_CORRECTION_TYPES, COURT_ONLY_CORRECTION_TYPES, HEIGHT_CM_RANGE, NOTICE_REF_PATTERN } from '@rr/shared';
+import { ALL_CORRECTION_TYPES, COURT_ONLY_CORRECTION_TYPES, HEIGHT_CM_RANGE, NOTICE_REF_PATTERN, PORTAL_CORRECTION_TYPES } from '@rr/shared';
 import { Type } from 'class-transformer';
 import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsISO8601, IsNotEmpty, IsObject, IsOptional, IsString, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 import { AdminCodesDto } from '../common/admin-codes.dto';
@@ -355,4 +355,31 @@ export class CorrectionDto {
 
   @ApiProperty({ example: 'Spelling error on the original certificate' }) @IsString() @IsNotEmpty() reason!: string;
   @ApiProperty({ example: 'CLERK-120202-01' }) @IsString() @IsNotEmpty() requestedBy!: string;
+}
+
+// ── Flow 5: a correction requested in the citizen portal ─────────────────────
+export class CorrectionRequestInDto {
+  @ApiProperty({ example: '1938472610' }) @IsString() @IsNotEmpty() rootRecordId!: string;
+  @ApiProperty({ enum: PORTAL_CORRECTION_TYPES, example: 'NAME_LATIN_SPELLING', description: 'Only the commune clerical fixes a family may ask for in the portal' })
+  @IsString()
+  @IsNotEmpty()
+  type!: string;
+
+  @ApiProperty({ type: 'object', additionalProperties: { type: 'string', nullable: true }, example: { firstNameEn: 'CHANMONY' } })
+  @IsObject()
+  changes!: Record<string, unknown>;
+
+  @ApiProperty({ example: 'The Latin spelling on the certificate is wrong', maxLength: 300 }) @IsString() @IsNotEmpty() @MaxLength(300) reason!: string;
+  @ApiProperty({ example: '100000008', description: 'Who asks: from their portal session (CamDigiKey verified it at sign-in)' }) @Matches(NID) requesterNid!: string;
+  @ApiProperty({ enum: ['GUARDIAN', 'SUBJECT'], description: 'GUARDIAN: a parent on the record; SUBJECT: the person themself (15+, with a portal account)' })
+  @IsIn(['GUARDIAN', 'SUBJECT'])
+  requesterRole!: 'GUARDIAN' | 'SUBJECT';
+}
+
+export class ClerkCorrectionDecisionDto {
+  @ApiProperty({ example: 'CLERK-01' }) @IsString() @IsNotEmpty() clerk!: string;
+}
+
+export class ClerkCorrectionNoteDto extends ClerkCorrectionDecisionDto {
+  @ApiProperty({ example: 'Bring the hospital birth notice and your ID card to the commune office', maxLength: 300 }) @IsString() @IsNotEmpty() @MaxLength(300) note!: string;
 }

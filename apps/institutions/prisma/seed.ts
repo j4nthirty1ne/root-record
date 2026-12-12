@@ -32,6 +32,7 @@ async function wipe(): Promise<void> {
   await moh.noticeCorrectionRequest.deleteMany();
   await moh.birthNotification.deleteMany();
   await moh.hospital.deleteMany();
+  await moi.correctionRequest.deleteMany();
   await moi.recordRevision.deleteMany();
   await moi.rootRecord.deleteMany();
   await moi.registration.deleteMany();

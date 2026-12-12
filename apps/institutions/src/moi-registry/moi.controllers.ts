@@ -9,12 +9,15 @@ import { GatewayRequest, GatewayRequestGuard } from '../common/gateway-request.g
 import {
   BirthRequestFillDto,
   BirthSignalInDto,
+  ClerkCorrectionDecisionDto,
+  ClerkCorrectionNoteDto,
   ConfirmBirthRequestDto,
   ConsentCollectDto,
   ConsentCreateDto,
   ConsentDecisionDto,
   ConsentRevokeDto,
   CorrectionDto,
+  CorrectionRequestInDto,
   CreateDeclarationDto,
   CreatePaperDraftDto,
   OfficeStartDto,
@@ -27,6 +30,7 @@ import {
   VerifyRegisterBookDto,
 } from './dto';
 import { BirthRequestService } from './birth-requests.service';
+import { CorrectionRequestService } from './correction-requests.service';
 import { ConsentStoreService } from './consent-store.service';
 import {
   AdminAreaDto,
@@ -46,8 +50,12 @@ import {
   UnclaimedNoticeDto,
   ChildrenDto,
   CitizenSummaryDto,
+  ClerkCorrectionRequestsDto,
   ClerkRecordDto,
   ConfirmResultDto,
+  RecordCorrectionAppliedDto,
+  RecordCorrectionRequestDto,
+  RecordCorrectionRequestsDto,
   CorrectionResultDto,
   HistoryDto,
   RecordSummaryDto,
@@ -608,3 +616,91 @@ export class ConsentStoreController {
   }
 }
 
+
+/**
+ * Flow 5, for the citizen portal (gateway only): a correction asked for by whoever decides for the person. The portal
+ * sends who asks (their ID number from the portal session) and in which role; MoI checks it against the record.
+ */
+@ApiTags('moi-registry')
+@Controller('moi/correction-requests')
+@UseGuards(GatewayRequestGuard)
+@ApiSecurity('gateway-signature')
+export class CorrectionRequestsController {
+  constructor(private readonly corrections: CorrectionRequestService) {}
+
+  @Post('preview')
+  @HttpCode(200)
+  @ApiOperation({
+    summary:
+      '[gateway only, citizen portal] previewCorrectionRequest: old → new with the commune’s own rules, nothing stored. Not a portal type → 422 NOT_IN_PORTAL; beyond a clerical fix → 422 COURT_ORDER_REQUIRED; not a parent on the record or the person → 403',
+  })
+  @ApiOkResponse({ type: CorrectionResultDto })
+  preview(@Body() dto: CorrectionRequestInDto, @Req() req: GatewayRequest) {
+    onlyPortal(req);
+    return this.corrections.preview(dto);
+  }
+
+  @Post()
+  @ApiOperation({ summary: '[gateway only, citizen portal] requestCorrection: the same checks, then kept for a commune clerk (one open request per record → 409 ALREADY_REQUESTED)' })
+  @ApiCreatedResponse({ type: RecordCorrectionRequestDto })
+  request(@Body() dto: CorrectionRequestInDto, @Req() req: GatewayRequest) {
+    onlyPortal(req);
+    return this.corrections.request(dto);
+  }
+
+  @Get()
+  @ApiOperation({ summary: '[gateway only, citizen portal] listCorrectionRequests: the correctable details now and the requests of these records' })
+  @ApiQuery({ name: 'kidcs', example: '1938472610,1938472611', description: 'Comma-separated KIDCs (the person’s own and their children’s)' })
+  @ApiOkResponse({ type: RecordCorrectionRequestsDto })
+  list(@Query('kidcs') kidcs: string | undefined, @Req() req: GatewayRequest) {
+    onlyPortal(req);
+    const list = (kidcs ?? '').split(',').map((k) => k.trim()).filter(Boolean);
+    if (list.length > 20) throw apiError(400, ErrorCode.VALIDATION_FAILED, 'At most 20 records at a time');
+    return this.corrections.list(list);
+  }
+}
+
+class CorrectionRequestQuery {
+  @ApiPropertyOptional({ description: 'Comma-separated statuses (default: the open ones)', example: 'PENDING,DOCUMENTS_REQUESTED' })
+  @IsOptional()
+  @IsString()
+  status?: string;
+}
+
+/** Flow 5, for the commune clerk: the requests from the portal; the clerk always decides. */
+@ApiTags('moi-registry')
+@Controller('moi/clerk/correction-requests')
+export class ClerkCorrectionRequestsController {
+  constructor(private readonly corrections: CorrectionRequestService) {}
+
+  @Get()
+  @ApiOperation({ summary: '[clerk] Correction requests from the citizen portal: who asked, old → new, the family’s reason' })
+  @ApiOkResponse({ type: ClerkCorrectionRequestsDto })
+  list(@Query() q: CorrectionRequestQuery) {
+    return this.corrections.clerkList(q.status);
+  }
+
+  @Post(':id/approve')
+  @HttpCode(200)
+  @ApiOperation({ summary: '[clerk] Apply it: an ordinary correction (new version, holders told by field name, an issued ID card flagged); the family is told' })
+  @ApiOkResponse({ type: RecordCorrectionAppliedDto })
+  approve(@Param('id') id: string, @Body() dto: ClerkCorrectionDecisionDto) {
+    return this.corrections.approve(id, dto.clerk);
+  }
+
+  @Post(':id/ask-documents')
+  @HttpCode(200)
+  @ApiOperation({ summary: '[clerk] Ask the family to bring documents to the commune office (uploading them is a future plan); the family is told' })
+  @ApiOkResponse({ type: RecordCorrectionRequestDto })
+  askForDocuments(@Param('id') id: string, @Body() dto: ClerkCorrectionNoteDto) {
+    return this.corrections.askForDocuments(id, dto.clerk, dto.note);
+  }
+
+  @Post(':id/refuse')
+  @HttpCode(200)
+  @ApiOperation({ summary: '[clerk] Refuse it, with the reason; the family is told' })
+  @ApiOkResponse({ type: RecordCorrectionRequestDto })
+  refuse(@Param('id') id: string, @Body() dto: ClerkCorrectionNoteDto) {
+    return this.corrections.refuse(id, dto.clerk, dto.note);
+  }
+}

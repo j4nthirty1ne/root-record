@@ -117,6 +117,13 @@ export const ServiceCode = {
   submitPassportApplication: 'submitPassportApplication',
   /** Portal → passport office: the person's own passport applications and their status. */
   listPassportApplications: 'listPassportApplications',
+  // ── Flow 5 (a correction requested in the portal) ──────────────────────
+  /** Portal → MoI: check a correction first (old → new, clerical or not); nothing is stored. */
+  previewCorrectionRequest: 'previewCorrectionRequest',
+  /** Portal → MoI: whoever decides for the person asks for a clerical correction; a commune clerk reviews it. */
+  requestCorrection: 'requestCorrection',
+  /** Portal → MoI: the current details and the correction requests of these records (the person's own and their children's). */
+  listCorrectionRequests: 'listCorrectionRequests',
 } as const;
 
 /**

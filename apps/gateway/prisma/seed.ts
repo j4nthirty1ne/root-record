@@ -225,6 +225,12 @@ async function main(): Promise<void> {
   const submitPassportApplication = await svc(passportSub, ServiceCode.submitPassportApplication, 'POST', '/passport/citizen/applications', "An adult's own passport application (office, ID number verified by CamDigiKey, consent request)");
   const listPassportApplications = await svc(passportSub, ServiceCode.listPassportApplications, 'GET', '/passport/citizen/applications', "The person's own passport applications and their status");
 
+  // ── Flow 5 (a correction requested in the portal): MoI checks it with the commune's rules and keeps it for a clerk,
+  // who always decides; the applied correction reaches holders like any other (record.corrected, getRecordUpdate).
+  const previewCorrectionRequest = await svc(moi, ServiceCode.previewCorrectionRequest, 'POST', '/moi/correction-requests/preview', 'Check a correction asked for in the portal: old → new with the commune rules (clerical only), nothing stored');
+  const requestCorrection = await svc(moi, ServiceCode.requestCorrection, 'POST', '/moi/correction-requests', 'A correction asked for by whoever decides for the person (ID number from the portal session), kept for a commune clerk');
+  const listCorrectionRequests = await svc(moi, ServiceCode.listCorrectionRequests, 'GET', '/moi/correction-requests', 'The correctable details now and the correction requests of these records (?kidcs)');
+
   const requesters = [MemberCode.MOEYS, MemberCode.GDI, MemberCode.PASSPORT];
   const acl: Array<{ member: MemberCode; serviceId: number; fields: string[]; purposes?: string[] }> = [
     { member: MemberCode.MOH, serviceId: sendBirthSignal.id, fields: [] as string[] },
@@ -242,6 +248,7 @@ async function main(): Promise<void> {
     // Flow 4: the passport office tells the person (by KIDC; for an adult the portal tells the person, not the parents).
     { member: MemberCode.PASSPORT, serviceId: notifyCitizen.id, fields: [] as string[] },
     ...[getPassportApplicationForm, submitPassportApplication, listPassportApplications].map((svcRow) => ({ member: MemberCode.PORTAL, serviceId: svcRow.id, fields: [] as string[] })),
+    ...[previewCorrectionRequest, requestCorrection, listCorrectionRequests].map((svcRow) => ({ member: MemberCode.PORTAL, serviceId: svcRow.id, fields: [] as string[] })),
     ...[getIdApplicationForm, submitIdApplication, listIdApplications].map((svcRow) => ({ member: MemberCode.PORTAL, serviceId: svcRow.id, fields: [] as string[] })),
     ...[getEnrollmentForm, submitEnrollmentApplication, listEnrollmentApplications].map((svcRow) => ({ member: MemberCode.PORTAL, serviceId: svcRow.id, fields: [] as string[] })),
     ...[startBirthRequest, listBirthRequests, getBirthRequest, updateBirthRequest, submitBirthRequest, reconfirmBirthRequest, listConfirmations, ...consentStore].map(

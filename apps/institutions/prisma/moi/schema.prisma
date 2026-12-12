@@ -263,6 +263,7 @@ model RootRecord {
   createdAt        DateTime         @default(now()) @map("created_at")
   updatedAt        DateTime         @updatedAt @map("updated_at")
   revisions        RecordRevision[]
+  correctionRequests CorrectionRequest[]
 
   @@unique([communeCode, registerBookNo, certificateNo])
   @@index([motherIdNumber, dob])
@@ -301,6 +302,41 @@ model RecordRevision {
 
   @@unique([rootRecordId, version])
   @@map("record_revision")
+  @@schema("moi")
+}
+
+/// Flow 5: a correction asked for in the citizen portal by whoever decides for the person (their ID number, verified
+/// by CamDigiKey at portal sign-in). A commune clerk always reviews it: applies it, asks for documents, or refuses it.
+model CorrectionRequest {
+  id             String     @id @default(uuid())
+  rootRecordId   String     @map("root_record_id")
+  correctionType String     @map("correction_type")
+  changes        Json
+  /// What the family wrote: why the record is wrong.
+  reason         String
+  requesterNid   String     @map("requester_nid")
+  /// GUARDIAN (a parent on the record) or SUBJECT (the person themself, 15+ with a portal account).
+  requesterRole  String     @map("requester_role")
+  /// The record version the request was checked against, and the old → new values of the fields it changes.
+  baseVersion    Int        @map("base_version")
+  changedFields  String[]   @map("changed_fields")
+  before         Json
+  after          Json
+  /// PENDING | DOCUMENTS_REQUESTED | APPLIED | REFUSED
+  status         String     @default("PENDING")
+  /// The clerk's note to the family: which documents to bring, or why it was refused.
+  clerkNote      String?    @map("clerk_note")
+  decidedBy      String?    @map("decided_by")
+  decidedAt      DateTime?  @map("decided_at")
+  /// The record version the applied correction created.
+  appliedVersion Int?       @map("applied_version")
+  createdAt      DateTime   @default(now()) @map("created_at")
+  updatedAt      DateTime   @updatedAt @map("updated_at")
+  record         RootRecord @relation(fields: [rootRecordId], references: [rootRecordId])
+
+  @@index([rootRecordId])
+  @@index([status])
+  @@map("correction_request")
   @@schema("moi")
 }
 
