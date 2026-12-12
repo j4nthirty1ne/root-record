@@ -712,6 +712,42 @@ async function main(): Promise<void> {
   const k4 = await http<Any>('POST', kycUrl('info-v2.1'), card, asMember('MOEYS'));
   check('MOEYS → 403 ACCESS_DENIED at the gateway', k4.status === 403 && errOf(k4) === 'ACCESS_DENIED', k4.body);
 
+  // ══ Scenario H (Flow 2) ═════════════════════════════════════════════════
+  section(`H. Flow 2: enrolling at school from the school's QR form (${nameEn(S.C)} and ${nameEn(S.C2)}, Tonle Basak Primary School)`);
+  const FORM_H = 'EF-S-PP-003';
+  step("The school's QR opens its form in the citizen portal: the form comes from MoEYS over CamDX; the children from MoI");
+  const motherH = await login({ nid: NID.C_MOTHER });
+  const pH = { authorization: `Bearer ${motherH}` };
+  const formH = await http<Any>('GET', `${INST}/portal/me/school-forms/${FORM_H}`, undefined, pH);
+  info('form', formH.body.form && { id: formH.body.form.id, school: formH.body.form.school.name, year: formH.body.form.schoolYear, fields: formH.body.form.fields });
+  const kidsH = (formH.body.children ?? []) as Any[];
+  info('children', kidsH.map((c) => `${c.lastNameEn} ${c.firstNameEn} (${c.age}) → grade ${c.eligibility.suggestedGrade}${c.eligibility.selectable ? '' : ` · ${c.eligibility.reason}`}`));
+  check('two children, filled from MoI with the parents’ names (no ID numbers)', kidsH.length === 2 && kidsH.every((c) => c.mother?.lastNameKh && c.eligibility.selectable) && !JSON.stringify(kidsH).includes('idNumber'), formH.body);
+  step('She ticks both and confirms once: one consent per child, for this school and these fields');
+  const applyH = await http<Any>('POST', `${INST}/portal/me/school-forms/${FORM_H}/apply`, { children: kidsH.map((c) => ({ kidc: c.kidc, grade: c.eligibility.suggestedGrade })), contactPhone: '012345678' }, pH);
+  check('sent to the school (SENT ×2)', applyH.status === 201 && applyH.body.applications?.length === 2 && applyH.body.applications.every((a: Any) => a.status === 'SENT'), applyH.body);
+  step('The school collects each consent and pulls the record from MoI itself (ACL ∩ consent)');
+  const receivedH = await waitFor(async () => {
+    const list = (await http<Any[]>('GET', `${INST}/moeys/enrollment-applications?school=S-PP-003`)).body ?? [];
+    const mine = list.filter((a) => applyH.body.applications?.some((x: Any) => x.id === a.id));
+    return mine.length === 2 && mine.every((a) => a.status === 'RECEIVED') ? mine : null;
+  });
+  info('received', receivedH?.map((a: Any) => `${a.preview?.lastNameEn} ${a.preview?.firstNameEn}: ${a.fieldsReceived.join(', ')}`));
+  check('both received, filled, no ID numbers', !!receivedH && receivedH.every((a: Any) => a.preview?.firstNameEn && !JSON.stringify(a.preview).includes('idNumber')), receivedH);
+  step('The school accepts one and refuses the other; the mother sees both answers in the portal');
+  const [firstH, secondH] = receivedH ?? [];
+  const accH = await http<Any>('POST', `${INST}/moeys/enrollment-applications/${firstH?.id}/accept`, { className: `${firstH?.grade}A` });
+  const refH = await http<Any>('POST', `${INST}/moeys/enrollment-applications/${secondH?.id}/refuse`, { reason: 'No place left in this grade' });
+  check('accepted and refused', accH.status === 200 && accH.body.status === 'ACCEPTED' && refH.status === 200 && refH.body.status === 'REFUSED', { accH: accH.body, refH: refH.body });
+  const mineH = ((await http<Any>('GET', `${INST}/portal/me/school-applications`, undefined, pH)).body.applications ?? []) as Any[];
+  info('My school applications', mineH.map((a) => `${a.child?.firstNameEn}: ${a.status}${a.className ? ` ${a.className}` : ''}${a.refusedReason ? ` (${a.refusedReason})` : ''}`));
+  check('the portal shows ACCEPTED and REFUSED (fetched from MoEYS, not stored)', mineH.some((a) => a.id === firstH?.id && a.status === 'ACCEPTED') && mineH.some((a) => a.id === secondH?.id && a.status === 'REFUSED'), mineH);
+  const notesH = ((await http<Any>('GET', `${INST}/portal/me/notifications`, undefined, pH)).body.notifications ?? []) as Any[];
+  check('notified in the portal (kind + link only)', notesH.some((n) => n.kind === 'SCHOOL_APPLICATION_ACCEPTED') && notesH.some((n) => n.kind === 'SCHOOL_APPLICATION_REFUSED'), notesH);
+  step('Only for her own children: a stranger cannot apply for them');
+  const strangerH = await http<Any>('POST', `${INST}/portal/me/school-forms/${FORM_H}/apply`, { children: [{ kidc: S.C2.kidc, grade: 3 }] }, { authorization: `Bearer ${await login({ nid: NID.STRANGER })}` });
+  check('stranger → 403 NOT_A_GUARDIAN', strangerH.status === 403 && errOf(strangerH) === 'NOT_A_GUARDIAN', strangerH.body);
+
   // ══ Audit ═══════════════════════════════════════════════════════════════
   for (const r of [S.C, S.D]) {
     section(`Audit log (family view) — ${r.key}: ${nameEn(r)} ${r.kidc}`);
