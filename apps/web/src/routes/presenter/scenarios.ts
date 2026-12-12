@@ -219,6 +219,32 @@ async function correct(
 }
 
 
+// ── Flow 5 (scenario E): the mother asks for a correction in the portal; the commune clerk decides ──
+const E_FIX = { type: 'NAME_LATIN_SPELLING' as const, changes: { firstNameEn: 'CHANMONY' }, reason: 'The hospital notice says CHANMONY: the certificate has an extra E' };
+
+/** The parent asks in the portal pane (or through the portal API): checked by MoI, then waiting for a clerk. */
+async function correctionInPortal(userId: string, kidc: string): Promise<I['PortalCorrectionRequestDto']> {
+  const r = await sendRemote('portal.correctionRequest', { userId, kidc, ...E_FIX }, 'R');
+  if (r.handled) {
+    if (!r.ok) throw new ApiError(422, /court/i.test(r.error ?? '') ? 'COURT_ORDER_REQUIRED' : /waiting/i.test(r.error ?? '') ? 'ALREADY_REQUESTED' : 'REMOTE', r.error ?? 'failed');
+    return r.data as I['PortalCorrectionRequestDto'];
+  }
+  return call(inst.POST('/portal/me/corrections', { params: await bearer(userId), body: { kidc, ...E_FIX } }));
+}
+
+/** The clerk applies the family's request in the commune pane (or through the API): an ordinary correction. */
+async function applyPortalRequest(kidc: string): Promise<I['CorrectionResultDto']> {
+  const r = await sendRemote('commune.correctionApprove', { rootRecordId: kidc }, 'L');
+  if (r.handled) {
+    if (!r.ok) throw new ApiError(0, 'REMOTE', r.error ?? 'failed');
+    return r.data as I['CorrectionResultDto'];
+  }
+  const { requests } = await call(inst.GET('/moi/clerk/correction-requests', { params: { query: {} } }));
+  const req = requests.find((x) => x.rootRecordId === kidc);
+  if (!req) throw new ApiError(0, 'ORDER', 'Run E2 first');
+  return (await call(inst.POST('/moi/clerk/correction-requests/{id}/approve', { params: { path: { id: req.id } }, body: { clerk: 'CLERK-01' } }))).result;
+}
+
 // ── Flow 1 at the commune office (scenario G): mother E's seeded notice, unclaimed for 25 days ──
 const G_NOTICE = 'BN-OLD00025';
 const G_MOTHER = '100000008';
@@ -779,7 +805,7 @@ export const SCENARIOS: Scenario[] = [
   },
   {
     key: 'E',
-    title: { en: 'E · Correct once, updated everywhere', km: 'E · កែតម្រូវម្តង ធ្វើបច្ចុប្បន្នភាពគ្រប់ទីកន្លែង' },
+    title: { en: 'E · Flow 5: a correction asked for in the portal', km: 'E · លំហូរ ៥៖ ការកែតម្រូវដែលស្នើក្នុងវិបផតថល' },
     short: { en: 'Correction', km: 'កែតម្រូវ' },
     steps: [
       {
@@ -807,25 +833,60 @@ export const SCENARIOS: Scenario[] = [
       {
         id: 'E2',
 
-        secs: 20,
-        label: { en: 'Clerk corrects the spelling', km: 'មន្ត្រីកែអក្ខរាវិរុទ្ធ' },
+        secs: 18,
+        label: { en: 'Mother asks for the correction in the portal', km: 'ម្តាយស្នើការកែតម្រូវក្នុងវិបផតថល' },
         say: {
-          en: 'One administrative correction at the commune. Only the offices that hold her record are told which field changed — no values — and they pull the new spelling through CamDX.',
-          km: 'ការកែតម្រូវរដ្ឋបាលមួយនៅឃុំ។ មានតែស្ថាប័នដែលមានកំណត់ត្រារបស់នាងទទួលដំណឹងថាចន្លោះណាបានប្តូរ — គ្មានតម្លៃ — ហើយពួកគេទាញយកអក្ខរាវិរុទ្ធថ្មីតាម CamDX។',
+          en: 'Her mother decides for her, so she asks in the portal: Latin spelling, CHANMONY, and why. MoI checks it with the commune’s own rules: a clerical fix, not a new name. It goes to the commune; nothing changes until a clerk decides.',
+          km: 'ម្តាយសម្រេចជំនួសនាង ដូច្នេះគាត់ស្នើក្នុងវិបផតថល៖ អក្ខរាវិរុទ្ធឡាតាំង CHANMONY និងមូលហេតុ។ MoI ពិនិត្យតាមច្បាប់របស់ឃុំ/សង្កាត់៖ ជាការកែកំហុសរដ្ឋបាល មិនមែនឈ្មោះថ្មីទេ។ សំណើទៅឃុំ/សង្កាត់ ហើយគ្មានអ្វីប្តូរទេ រហូតដល់មន្ត្រីសម្រេច។',
         },
-        panes: (ctx) => [`/commune?tab=corrections&record=${ctx.ids?.E ?? ''}`, '/school?school=S-PP-002'],
+        panes: (ctx) => [`/commune?tab=corrections&record=${ctx.ids?.E ?? ''}`, `${portal(U.motherE)}&correction=status`],
         run: async (ctx) => {
-          const r = await correct('L', ctx.ids!.E, { firstNameEn: 'CHANMONY' });
-          return { message: `v${r.version}: ${r.changedFields.join(', ')} → holders told (names only), they pull` };
+          const r = await correctionInPortal(U.motherE, ctx.ids!.E);
+          return { message: `${r.status}: ${String(r.before.firstNameEn ?? '')} → ${String(r.after.firstNameEn ?? '')} (clerical) · waiting for the commune` };
         },
       },
       {
         id: 'E3',
 
+        secs: 18,
+        label: { en: 'Clerk applies it: updated everywhere', km: 'មន្ត្រីអនុវត្ត៖ ធ្វើបច្ចុប្បន្នភាពគ្រប់ទីកន្លែង' },
+        say: {
+          en: 'The clerk sees who asked (verified by CamDigiKey), old → new and the reason, and applies it: an ordinary correction. Only the offices that hold her record are told which field changed, no values, and they pull the new spelling. Her mother is told in the portal.',
+          km: 'មន្ត្រីឃើញអ្នកស្នើ (ផ្ទៀងផ្ទាត់ដោយ CamDigiKey) ចាស់ → ថ្មី និងមូលហេតុ ហើយអនុវត្ត៖ ជាការកែតម្រូវធម្មតា។ មានតែស្ថាប័នដែលមានកំណត់ត្រារបស់នាងទទួលដំណឹងថាចន្លោះណាបានប្តូរ គ្មានតម្លៃ ហើយពួកគេទាញយកអក្ខរាវិរុទ្ធថ្មី។ ម្តាយទទួលដំណឹងក្នុងវិបផតថល។',
+        },
+        panes: (ctx) => [`/commune?tab=corrections&record=${ctx.ids?.E ?? ''}`, '/school?school=S-PP-002'],
+        run: async (ctx) => {
+          const r = await applyPortalRequest(ctx.ids!.E);
+          return { message: `v${r.version}: ${r.changedFields.join(', ')} → holders told (names only), they pull · mother told` };
+        },
+      },
+      {
+        id: 'E4',
+
+        secs: 10,
+        optional: true,
+        label: { en: 'Mother sees it corrected', km: 'ម្តាយឃើញថាបានកែ' },
+        say: {
+          en: 'The portal shows “Corrected”, with the new version and the certificate. If the clerk had needed proof, she would have been asked to bring it to the commune office: uploading comes later.',
+          km: 'វិបផតថលបង្ហាញ “បានកែ” ជាមួយកំណែថ្មី និងសំបុត្រកំណើត។ ប្រសិនបើមន្ត្រីត្រូវការភស្តុតាង គាត់នឹងត្រូវបានស្នើឱ្យយកមកការិយាល័យឃុំ/សង្កាត់៖ ការផ្ទុកឡើងនឹងមកពេលក្រោយ។',
+        },
+        panes: () => ['/exchange', `${portal(U.motherE)}&correction=status`],
+        run: async (ctx) => {
+          const params = await bearer(U.motherE);
+          const c = await call(inst.GET('/portal/me/corrections', { params }));
+          const req = c.requests.find((r) => r.rootRecordId === ctx.ids!.E);
+          const n = (await call(inst.GET('/portal/me/notifications', { params }))).notifications.filter((x) => x.kind.startsWith('CORRECTION_')).length;
+          if (!req) throw new ApiError(0, 'ORDER', 'Run E2 first');
+          return { message: `${req.status} · v${req.appliedVersion ?? '?'} · ${n} notification(s) to the mother` };
+        },
+      },
+      {
+        id: 'E5',
+
         secs: 10,
         optional: true,
         label: { en: 'ID office updated too', km: 'ការិយាល័យអត្តសញ្ញាណក៏បានធ្វើបច្ចុប្បន្នភាព' },
-        say: { en: 'Only institutions that already hold the record are told, and only about fields they hold.', km: 'មានតែស្ថាប័នដែលមានកំណត់ត្រាប៉ុណ្ណោះត្រូវបានជូនដំណឹង ហើយតែចន្លោះដែលពួកគេមាន។' },
+        say: { en: 'Only institutions that already hold the record are told, and only about fields they hold. Families without a phone still ask at the commune office: the clerk starts the correction there.', km: 'មានតែស្ថាប័នដែលមានកំណត់ត្រាប៉ុណ្ណោះត្រូវបានជូនដំណឹង ហើយតែចន្លោះដែលពួកគេមាន។ គ្រួសារដែលគ្មានទូរស័ព្ទនៅតែស្នើនៅការិយាល័យឃុំ/សង្កាត់៖ មន្ត្រីចាប់ផ្តើមការកែតម្រូវនៅទីនោះ។' },
         panes: () => ['/id-office', '/exchange'],
       },
     ],

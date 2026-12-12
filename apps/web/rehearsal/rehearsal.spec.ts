@@ -72,13 +72,16 @@ const PLAN_ALL: Plan[] = [
   { scenario: 'D', step: 'D6', expect: [{ pane: 'R', text: /Only .*PICH MAKARA.* can approve now/ }] },
   { scenario: 'D', step: 'D7', expect: [{ pane: 'L', text: 'under 15' }, { exchange: /SUBJECT_TOO_YOUNG/ }] },
   { scenario: 'E', step: 'E1', expect: [{ pane: 'L', text: 'TEP CHANMONEY' }, { pane: 'R', text: 'TEP CHANMONEY' }] },
-  // The notice names the field only; the school and the ID office pull the value (getRecordUpdate, holders only).
+  // Flow 5: the mother asks in the portal; MoI checks it (clerical) and keeps it for the clerk.
+  { scenario: 'E', step: 'E2', expect: [{ pane: 'R', text: 'Waiting for the commune' }, { pane: 'L', text: 'Requests from the citizen portal' }, { exchange: /requestCorrection/ }] },
+  // The clerk applies it. The notice names the field only; the school pulls the value (getRecordUpdate, holders only).
   {
     scenario: 'E',
-    step: 'E2',
+    step: 'E3',
     expect: [{ pane: 'R', text: 'Updated from root record' }, { pane: 'R', text: 'TEP CHANMONY' }, { exchange: /record\.corrected · delivery/ }, { exchange: /getRecordUpdate/ }],
   },
-  { scenario: 'E', step: 'E3', expect: [{ pane: 'L', text: 'TEP CHANMONY' }] },
+  { scenario: 'E', step: 'E4', expect: [{ pane: 'R', text: 'Corrected: version 2' }] },
+  { scenario: 'E', step: 'E5', expect: [{ pane: 'L', text: 'TEP CHANMONY' }] },
   { scenario: 'F', step: 'F1', expect: [{ pane: 'L', text: 'Court order required' }, { exchange: /COURT_ORDER_REQUIRED/ }] },
   // With the court decision number the change applies, and the holders pull it like any correction.
   { scenario: 'F', step: 'F2', expect: [{ pane: 'L', text: /Ordered by court decision/ }, { pane: 'R', text: 'SAO VICHEKA' }, { exchange: /getRecordUpdate/ }] },
@@ -181,7 +184,7 @@ test('rehearse the full demo through /presenter', async ({ page, context, reques
     if (stepMs > 6000) findings.push(`SLOW ${p.step}: step took ${stepMs}ms`);
     note(`${p.step} [${status}] ${stepMs}ms · exchange +${newRows} rows · "${message.trim()}"\n    ${checks.join('\n    ')}`);
     await page.screenshot({ path: path.join(OUT, `${p.step}-presenter.png`) });
-    if (['A1b', 'A5', 'C1', 'C6', 'D4', 'D5', 'D7', 'E2', 'F1', 'F2'].includes(p.step)) await exchange.screenshot({ path: path.join(OUT, `${p.step}-exchange.png`) });
+    if (['A1b', 'A5', 'C1', 'C6', 'D4', 'D5', 'D7', 'E2', 'E3', 'F1', 'F2'].includes(p.step)) await exchange.screenshot({ path: path.join(OUT, `${p.step}-exchange.png`) });
   }
 
   // Exchange drill-down: signed headers + stripped fields on a minimised read.
@@ -305,8 +308,8 @@ test('backup plan: realtime stream down → polling, manual refresh, paste inste
  * The family-book step A5 is on both paths only with FEATURE_FAMILY_BOOK on.
  */
 const PATH_RUNS: { key: '3' | '5'; minutes: number; steps: (fb: boolean) => string[] }[] = [
-  { key: '3', minutes: 3, steps: (fb) => ['A1', 'A1b', 'A2', 'A3', 'A4', ...(fb ? ['A5'] : []), 'C1', 'C2', 'C3', 'C4', 'C5', 'E1', 'E2'] },
-  { key: '5', minutes: 5, steps: (fb) => ['A1', 'A1b', 'A2', 'A3', 'A4', ...(fb ? ['A5'] : []), 'C1', 'C2', 'C3', 'C4', 'C5', 'D1', 'D2', 'D3', 'D4', 'D5', 'E1', 'E2', 'F1'] },
+  { key: '3', minutes: 3, steps: (fb) => ['A1', 'A1b', 'A2', 'A3', 'A4', ...(fb ? ['A5'] : []), 'C1', 'C2', 'C3', 'C4', 'C5', 'E1', 'E2', 'E3'] },
+  { key: '5', minutes: 5, steps: (fb) => ['A1', 'A1b', 'A2', 'A3', 'A4', ...(fb ? ['A5'] : []), 'C1', 'C2', 'C3', 'C4', 'C5', 'D1', 'D2', 'D3', 'D4', 'D5', 'E1', 'E2', 'E3', 'F1'] },
 ];
 for (const run of PATH_RUNS) {
   test(`${run.minutes}-minute path: clicker only (ArrowRight), from reset to the end of the path`, async ({ page, context, request }) => {

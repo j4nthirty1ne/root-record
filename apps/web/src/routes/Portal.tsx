@@ -19,6 +19,7 @@ import {
   Loader2,
   Lock,
   LogOut,
+  PenLine,
   Plane,
   QrCode,
   RefreshCw,
@@ -44,6 +45,7 @@ import { useExchange, useLiveInterval } from '../realtime/ExchangeProvider';
 import { NationalIdCard } from '../ui/IdCard';
 import { BirthRequestPreview } from '../ui/BirthRequestPreview';
 import { IdCardReminder, IdCards } from '../ui/PortalIdCard';
+import { Corrections } from '../ui/PortalCorrections';
 import { Passport } from '../ui/PortalPassport';
 import { SchoolApplications, SchoolEnrolmentForm } from '../ui/PortalSchool';
 import { Shell } from '../ui/Shell';
@@ -897,7 +899,7 @@ function Notifications({ token, userId }: { token: string; userId: string }) {
               const url = new URL(n.link, window.location.origin);
               setParams((p) => {
                 const next = new URLSearchParams(p);
-                for (const k of ['notice', 'request', 'confirm', 'school', 'enrol', 'idcard', 'passport']) next.delete(k);
+                for (const k of ['notice', 'request', 'confirm', 'school', 'enrol', 'idcard', 'passport', 'correction']) next.delete(k);
                 url.searchParams.forEach((v, k) => next.set(k, v));
                 return next;
               });
@@ -1150,6 +1152,7 @@ function Empty({ children }: { children?: ReactNode }) {
 const SHORTCUTS = [
   { id: 'request', icon: Send, key: 'portal.requestOnline' },
   { id: 'records', icon: FileText, key: 'portal.records' },
+  { id: 'corrections', icon: PenLine, key: 'correctionRequest.title' },
   { id: 'school', icon: GraduationCap, key: 'school.myApplications' },
   { id: 'idcards', icon: IdCard, key: 'idApply.title' },
   { id: 'passport', icon: Plane, key: 'passport.title' },
@@ -1251,6 +1254,8 @@ export default function Portal() {
   const idcardParam = params.get('idcard');
   // Flow 4: ?passport=status (a notification from the passport office) shows the passport section.
   const passportParam = params.get('passport');
+  // Flow 5: ?correction=status (the commune's answer to a correction request) shows the corrections section.
+  const correctionParam = params.get('correction');
   const openIdCard = (kidc: string | null) => {
     const next = new URLSearchParams(params);
     if (kidc) next.set('idcard', kidc);
@@ -1265,7 +1270,8 @@ export default function Portal() {
     else if (requestParam) spotlightWhenReady(`[data-request="${requestParam}"]`, 8000, { block: 'start' });
     else if (idcardParam) spotlightWhenReady(idcardParam === 'status' ? '[data-testid="id-cards"]' : '[data-testid="id-apply-form"]', 8000, { block: 'start' });
     else if (passportParam) spotlightWhenReady('[data-testid="passport"]', 8000, { block: 'start' });
-  }, [token, enrolForm, schoolParam, requestParam, idcardParam, passportParam]);
+    else if (correctionParam) spotlightWhenReady('[data-testid="correction-requests"]', 8000, { block: 'start' });
+  }, [token, enrolForm, schoolParam, requestParam, idcardParam, passportParam, correctionParam]);
   const closeParam = (k: string) => {
     const next = new URLSearchParams(params);
     next.delete(k);
@@ -1338,6 +1344,12 @@ export default function Portal() {
               <div id="records" className="scroll-mt-4">
                 <Card title={title(FileText, t('portal.records'))}>
                   <Records userId={userId} token={token} />
+                </Card>
+              </div>
+
+              <div id="corrections" className="scroll-mt-4">
+                <Card title={title(PenLine, t('correctionRequest.title'))}>
+                  <Corrections token={token} userId={userId} />
                 </Card>
               </div>
 

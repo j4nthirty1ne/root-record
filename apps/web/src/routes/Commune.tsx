@@ -1474,6 +1474,126 @@ function DiffTable({ result }: { result: CorrectionResult }) {
   );
 }
 
+/** Flow 5: corrections the families asked for in the citizen portal. The clerk always decides; the family is told. */
+type PortalRequest = I['ClerkCorrectionRequestDto'];
+const REQUEST_TONE: Record<string, 'blue' | 'amber'> = { PENDING: 'blue', DOCUMENTS_REQUESTED: 'amber' };
+
+function PortalRequestItem({ r, clerk, onApplied }: { r: PortalRequest; clerk: string; onApplied: (result: CorrectionResult, kidc: string) => void }) {
+  const { t } = useTranslation();
+  const { time } = usePrefs();
+  const label = useFieldLabel();
+  const qc = useQueryClient();
+  const [note, setNote] = useState('');
+  const refresh = () => void qc.invalidateQueries({ queryKey: ['live', 'moi-correction-requests'] });
+  const approve = useMutation({
+    mutationFn: () => call(inst.POST('/moi/clerk/correction-requests/{id}/approve', { params: { path: { id: r.id } }, body: { clerk } })),
+    onSuccess: (res) => {
+      toast.success(t('commune.applied', { v: res.result.version }));
+      onApplied(res.result, r.rootRecordId);
+      refresh();
+    },
+    onError: (e) => toastError(e),
+  });
+  const decide = useMutation({
+    mutationFn: (kind: 'ask-documents' | 'refuse') =>
+      kind === 'refuse'
+        ? call(inst.POST('/moi/clerk/correction-requests/{id}/refuse', { params: { path: { id: r.id } }, body: { clerk, note: note.trim() } }))
+        : call(inst.POST('/moi/clerk/correction-requests/{id}/ask-documents', { params: { path: { id: r.id } }, body: { clerk, note: note.trim() || t('commune.portalRequestDocsDefault') } })),
+    onSuccess: (_res, kind) => {
+      toast.success(t(kind === 'refuse' ? 'commune.portalRequestRefused' : 'commune.portalRequestDocsAsked'));
+      setNote('');
+      refresh();
+    },
+    onError: (e) => toastError(e),
+  });
+  const show = (f: string, v: unknown) => (f === 'dob' && typeof v === 'string' ? v : showValue(v));
+  return (
+    <li className="space-y-2 rounded-lg border border-slate-200 p-3" data-testid="portal-correction-request" data-kidc={r.rootRecordId} data-status={r.status}>
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0">
+          <div className="font-bold">
+            <span lang="km">{fullNameKh(r.person)}</span> · {fullNameEn(r.person)}
+          </div>
+          <Kidc id={r.rootRecordId} className="text-xs" />
+        </div>
+        <Badge tone={REQUEST_TONE[r.status] ?? 'slate'}>{t(`commune.portalRequestStatus_${r.status}`)}</Badge>
+      </div>
+      <div className="text-sm font-semibold">{t(`corrections.${r.correctionType}`)}</div>
+      <table className="w-full text-left text-sm">
+        <tbody>
+          {r.changedFields.map((f) => (
+            <tr key={f} className="border-b border-slate-100 align-top">
+              <td className="py-1 font-semibold">{label(f)}</td>
+              <td className="py-1 text-red-700 line-through">{show(f, r.before[f])}</td>
+              <td className="py-1 font-semibold text-emerald-700">{show(f, r.after[f])}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="text-sm">
+        <span className="text-slate-500">{t('commune.portalRequestReason')}:</span> “{r.reason}”
+      </p>
+      <p className="text-xs text-slate-600">
+        {t('commune.portalRequestBy', { name: r.requester.nameKh ?? r.requester.nid, role: t(`commune.portalRequestRole_${r.requester.role}`) })} · <span className="font-mono">ID {r.requester.nid}</span> ·{' '}
+        {t('commune.portalRequestVerified')} · {time(r.createdAt)}
+      </p>
+      {r.currentVersion !== r.baseVersion && <Notice tone="warning" title={t('commune.portalRequestChanged', { from: r.baseVersion, to: r.currentVersion })} />}
+      {r.status === 'DOCUMENTS_REQUESTED' && r.clerkNote && <p className="rounded bg-amber-50 p-2 text-xs text-amber-900">{t('commune.portalRequestAsked', { note: r.clerkNote })}</p>}
+      <Field label={t('commune.portalRequestNote')} hint={t('commune.portalRequestNoteHint')}>
+        <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder={t('commune.portalRequestDocsDefault')} maxLength={300} />
+      </Field>
+      <div className="flex flex-wrap gap-2">
+        <Button icon={<CheckCircle2 className="size-4" />} loading={approve.isPending} onClick={() => approve.mutate()} data-testid="portal-correction-approve">
+          {t('commune.portalRequestApprove')}
+        </Button>
+        <Button variant="secondary" icon={<ScrollText className="size-4" />} loading={decide.isPending && decide.variables === 'ask-documents'} onClick={() => decide.mutate('ask-documents')} data-testid="portal-correction-documents">
+          {t('commune.portalRequestDocs')}
+        </Button>
+        <Button variant="secondary" loading={decide.isPending && decide.variables === 'refuse'} disabled={!note.trim()} onClick={() => decide.mutate('refuse')} data-testid="portal-correction-refuse">
+          {t('commune.portalRequestRefuse')}
+        </Button>
+      </div>
+    </li>
+  );
+}
+
+function PortalCorrectionRequests({ clerk, onApplied }: { clerk: string; onApplied: (result: CorrectionResult, kidc: string) => void }) {
+  const { t } = useTranslation();
+  const interval = useLiveInterval();
+  // Local to MoI (not CamDX traffic), so it may refresh with the exchange feed.
+  const q = useQuery({ queryKey: ['live', 'moi-correction-requests'], queryFn: () => call(inst.GET('/moi/clerk/correction-requests', { params: { query: {} } })), refetchInterval: interval });
+  const qc = useQueryClient();
+  // Presenter remote: the clerk applies the family's request for this record.
+  useRemoteCommand<{ rootRecordId: string }>('commune.correctionApprove', async (p) => {
+    const list = (await q.refetch()).data?.requests ?? [];
+    const r = list.find((x) => x.rootRecordId === p.rootRecordId);
+    if (!r) throw new Error('No correction request from the portal for this record');
+    spotlight(`[data-testid="portal-correction-request"][data-kidc="${p.rootRecordId}"]`);
+    await new Promise((res) => setTimeout(res, 1500)); // let the audience read the request
+    const res = await call(inst.POST('/moi/clerk/correction-requests/{id}/approve', { params: { path: { id: r.id } }, body: { clerk } }));
+    onApplied(res.result, r.rootRecordId);
+    void qc.invalidateQueries({ queryKey: ['live', 'moi-correction-requests'] });
+    return res.result;
+  });
+  const items = q.data?.requests ?? [];
+  return (
+    <Card title={`${t('commune.portalRequests')}${items.length ? ` (${items.length})` : ''}`} className={items.length ? 'border-accent/40 ring-1 ring-accent/10' : undefined}>
+      <p className="mb-3 text-sm text-slate-600">{t('commune.portalRequestsHint')}</p>
+      {q.isLoading ? (
+        <Spinner />
+      ) : !items.length ? (
+        <Empty>{t('commune.portalRequestsNone')}</Empty>
+      ) : (
+        <ul className="space-y-3" data-testid="portal-correction-requests">
+          {items.map((r) => (
+            <PortalRequestItem key={r.id} r={r} clerk={clerk} onApplied={onApplied} />
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
 function CorrectionsTab({ initialRecord, pending, onPendingDone }: { initialRecord: string | null; pending: PendingCorrection | null; onPendingDone: () => void }) {
   const { t } = useTranslation();
   const { date, time } = usePrefs();
@@ -1625,6 +1745,16 @@ function CorrectionsTab({ initialRecord, pending, onPendingDone }: { initialReco
   };
 
   return (
+    <div className="space-y-4">
+    <PortalCorrectionRequests
+      clerk={clerk}
+      onApplied={(result, kidc) => {
+        setRecordId(kidc);
+        setOutcome({ kind: 'applied', result });
+        void record.refetch();
+        void history.refetch();
+      }}
+    />
     <div className="grid gap-4 lg:grid-cols-[1.2fr_1fr]">
       <Card title={t('commune.corrections')}>
         <div className="grid gap-4">
@@ -1756,6 +1886,7 @@ function CorrectionsTab({ initialRecord, pending, onPendingDone }: { initialReco
           )}
         </Card>
       </div>
+    </div>
     </div>
   );
 }
