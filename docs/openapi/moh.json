@@ -45,7 +45,7 @@
             }
           }
         },
-        "summary": "Recent birth notifications sent by this hospital system",
+        "summary": "Recent birth notices saved by this hospital system",
         "tags": [
           "moh"
         ]
@@ -75,7 +75,7 @@
             }
           }
         },
-        "summary": "Hospital birth notification, kept at MoH (nothing is sent). The parents request the birth certificate in the citizen portal; the commune then pulls the notice over CamDX",
+        "summary": "Save a birth notice in MOH DB. The mother gets a slip with the reference (+ QR); MoI gets only the birth signal { noticeRef, residenceCommuneCode, birthDate } over CamDX (sendBirthSignal)",
         "tags": [
           "moh"
         ]
@@ -137,18 +137,241 @@
             }
           }
         },
-        "summary": "Get a birth notification",
+        "summary": "Get a birth notice",
         "tags": [
           "moh"
         ]
       }
     },
-    "/moh/notices/by-parent/{nid}": {
+    "/moh/correction-requests": {
       "get": {
-        "operationId": "Moh_noticesForParent",
+        "operationId": "Moh_correctionRequests",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CorrectionRequestDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "summary": "សំណើកែតម្រូវ: mistakes parents reported in hospital data (only the hospital corrects its notice)",
+        "tags": [
+          "moh"
+        ]
+      }
+    },
+    "/moh/correction-requests/{id}/resolve": {
+      "post": {
+        "operationId": "Moh_resolveCorrection",
         "parameters": [
           {
-            "name": "nid",
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResolveCorrectionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CorrectionRequestDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "The hospital corrects the field (notice version + 1; the portal preview shows it on its next pull) or rejects the request",
+        "tags": [
+          "moh"
+        ]
+      }
+    },
+    "/moh/notices/match": {
+      "get": {
+        "operationId": "Moh_noticeByMatch",
+        "parameters": [
+          {
+            "name": "motherNid",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "example": "100000001",
+              "type": "string"
+            }
+          },
+          {
+            "name": "birthDate",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "example": "2026-12-10",
+              "type": "string"
+            }
+          },
+          {
+            "name": "hospitalId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "example": "H-PP-001",
+              "type": "string"
+            }
+          },
+          {
+            "name": "requesterNid",
+            "required": true,
+            "in": "query",
+            "description": "The parent asking (mother or father on the notice)",
+            "schema": {
+              "example": "100000001",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PulledNoticeDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
+        "summary": "[gateway only, MoI] getBirthNotice by fallback match: mother ID + birth date + hospital (exactly one notice, naming the requester)",
+        "tags": [
+          "moh"
+        ]
+      }
+    },
+    "/moh/notices/{ref}": {
+      "get": {
+        "operationId": "Moh_noticeByRef",
+        "parameters": [
+          {
+            "name": "ref",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "requesterNid",
+            "required": true,
+            "in": "query",
+            "description": "The parent asking (mother or father on the notice)",
+            "schema": {
+              "example": "100000001",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PulledNoticeDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
+        "summary": "[gateway only, MoI] getBirthNotice: the notice by its reference, for a parent named on it (anyone else → 404 NO_BIRTH_NOTICE)",
+        "tags": [
+          "moh"
+        ]
+      }
+    },
+    "/moh/notices/{ref}/status": {
+      "post": {
+        "operationId": "Moh_setStatus",
+        "parameters": [
+          {
+            "name": "ref",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NoticeStatusDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoticeStatusResultDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
+        "summary": "[gateway only, MoI] setBirthNoticeStatus: CLAIMED (request submitted) or REGISTERED (KIDC issued)",
+        "tags": [
+          "moh"
+        ]
+      }
+    },
+    "/moh/notices/{ref}/reminder": {
+      "post": {
+        "operationId": "Moh_remind",
+        "parameters": [
+          {
+            "name": "ref",
             "required": true,
             "in": "path",
             "schema": {
@@ -162,7 +385,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NoticesForMoiDto"
+                  "$ref": "#/components/schemas/ReminderResultDto"
                 }
               }
             }
@@ -173,32 +396,53 @@
             "gateway-signature": []
           }
         ],
-        "summary": "[gateway only, MoI] findBirthNotices: a parent's unregistered birth notices, pulled when the parent asks for the certificate (no birth weight, no hospital name)",
+        "summary": "[gateway only, MoI] remindBirthNotice: a portal notification to the mother, or \"contact via the village chief\" when she has no portal account",
         "tags": [
           "moh"
         ]
       }
     },
-    "/moh/events": {
+    "/moh/notices/{ref}/correction-requests": {
       "post": {
-        "operationId": "Moh_onEvent",
-        "parameters": [],
+        "operationId": "Moh_reportMistake",
+        "parameters": [
+          {
+            "name": "ref",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/GatewayEventDto"
+                "$ref": "#/components/schemas/ReportMistakeDto"
               }
             }
           }
         },
         "responses": {
-          "200": {
-            "description": ""
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenCorrectionDto"
+                }
+              }
+            }
           }
         },
-        "summary": "[gateway only] Event delivery (record.created)",
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
+        "summary": "[gateway only, citizen portal] reportBirthNoticeMistake: a parent named on the notice reports a mistake in hospital data (one open request per field)",
         "tags": [
           "moh"
         ]
@@ -261,6 +505,78 @@
           "villageCode"
         ]
       },
+      "CorrectionRequestDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string",
+            "enum": [
+              "childGender",
+              "birthAt",
+              "birthWeightGrams",
+              "placeOfDelivery"
+            ]
+          },
+          "note": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "OPEN",
+              "CORRECTED",
+              "REJECTED"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "resolvedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "noticeRef": {
+            "type": "string"
+          },
+          "notificationId": {
+            "type": "string"
+          },
+          "requestedByNid": {
+            "type": "string"
+          },
+          "oldValue": {
+            "type": "string",
+            "nullable": true
+          },
+          "newValue": {
+            "type": "string",
+            "nullable": true
+          },
+          "currentValue": {
+            "type": "string",
+            "description": "The current value of the field on the notice"
+          }
+        },
+        "required": [
+          "id",
+          "field",
+          "note",
+          "status",
+          "createdAt",
+          "resolvedAt",
+          "noticeRef",
+          "notificationId",
+          "requestedByNid",
+          "oldValue",
+          "newValue",
+          "currentValue"
+        ]
+      },
       "CreateNotificationDto": {
         "type": "object",
         "properties": {
@@ -289,7 +605,7 @@
             "example": "2026-11-25T01:30:00.000Z"
           },
           "parentsResidence": {
-            "description": "ទីលំនៅអចិន្ត្រៃយ៍របស់ឪពុកម្តាយ — the parents’ permanent residence. The notice goes to this commune/sangkat, and it becomes the child’s place of birth (MoI handbook).",
+            "description": "ទីលំនៅអចិន្ត្រៃយ៍របស់ឪពុកម្តាយ — the parents’ permanent residence. Its commune/sangkat registers the birth, and it becomes the child’s place of birth (MoI handbook).",
             "allOf": [
               {
                 "$ref": "#/components/schemas/AdminCodesDto"
@@ -299,24 +615,6 @@
           "birthWeightGrams": {
             "type": "number",
             "example": 3200
-          },
-          "proposedLastNameKh": {
-            "type": "string",
-            "example": "កែវ",
-            "description": "Family name (Khmer)"
-          },
-          "proposedFirstNameKh": {
-            "type": "string",
-            "example": "សុវណ្ណ",
-            "description": "Given name (Khmer)"
-          },
-          "proposedLastNameEn": {
-            "type": "string",
-            "example": "KEO"
-          },
-          "proposedFirstNameEn": {
-            "type": "string",
-            "example": "SOVANN"
           }
         },
         "required": [
@@ -325,11 +623,7 @@
           "childGender",
           "birthDatetime",
           "parentsResidence",
-          "birthWeightGrams",
-          "proposedLastNameKh",
-          "proposedFirstNameKh",
-          "proposedLastNameEn",
-          "proposedFirstNameEn"
+          "birthWeightGrams"
         ]
       },
       "CreateNotificationResultDto": {
@@ -341,52 +635,17 @@
           "reference": {
             "type": "string",
             "example": "BN-1A2B3C4D",
-            "description": "Reference printed on the parents’ slip: they request the birth certificate in the citizen portal"
+            "description": "Reference printed on the mother’s slip (ref + QR): she requests the birth certificate with it"
+          },
+          "signalled": {
+            "type": "boolean",
+            "description": "The birth signal reached MoI over CamDX ({ noticeRef, residenceCommuneCode, birthDate }: no names, no ID numbers)"
           }
         },
         "required": [
           "notification",
-          "reference"
-        ]
-      },
-      "GatewayEventDto": {
-        "type": "object",
-        "properties": {
-          "eventId": {
-            "type": "string"
-          },
-          "eventType": {
-            "type": "string",
-            "enum": [
-              "record.created",
-              "record.corrected",
-              "consent.decided",
-              "consent.revoked",
-              "registration.awaiting_parent",
-              "correction.rejected",
-              "national_id.issued"
-            ]
-          },
-          "publisher": {
-            "type": "string"
-          },
-          "subjectRootRecordId": {
-            "type": "string"
-          },
-          "occurredAt": {
-            "type": "string"
-          },
-          "data": {
-            "type": "object"
-          }
-        },
-        "required": [
-          "eventId",
-          "eventType",
-          "publisher",
-          "subjectRootRecordId",
-          "occurredAt",
-          "data"
+          "reference",
+          "signalled"
         ]
       },
       "HospitalDto": {
@@ -413,20 +672,38 @@
           "placeCode"
         ]
       },
-      "NoticesForMoiDto": {
+      "NoticeStatusDto": {
         "type": "object",
         "properties": {
-          "notices": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "additionalProperties": true
-            },
-            "description": "Unregistered notices where the ID number is the mother or father, as MoI creates its drafts from them"
+          "status": {
+            "type": "string",
+            "enum": [
+              "CLAIMED",
+              "REGISTERED"
+            ]
+          },
+          "rootRecordId": {
+            "type": "string",
+            "description": "KIDC, once registered"
           }
         },
         "required": [
-          "notices"
+          "status"
+        ]
+      },
+      "NoticeStatusResultDto": {
+        "type": "object",
+        "properties": {
+          "noticeRef": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "noticeRef",
+          "status"
         ]
       },
       "NotificationDto": {
@@ -435,12 +712,21 @@
           "id": {
             "type": "string"
           },
+          "reference": {
+            "type": "string",
+            "example": "BN-1A2B3C4D",
+            "description": "Reference on the mother’s slip (with a QR of it)"
+          },
+          "version": {
+            "type": "number",
+            "description": "Goes up with each correction by the hospital"
+          },
           "hospitalId": {
             "type": "string"
           },
           "hospitalName": {
             "type": "string",
-            "description": "Hospital name: kept by MoH only, never sent to the civil registry"
+            "description": "Hospital name (MoH)"
           },
           "motherNid": {
             "type": "string"
@@ -461,7 +747,7 @@
             "description": "ទីកន្លែងសម្រាល: village code of the hospital (MoH only — not the place of birth)"
           },
           "parentsResidence": {
-            "description": "ទីលំនៅអចិន្ត្រៃយ៍របស់ឪពុកម្តាយ (decides the receiving commune)",
+            "description": "ទីលំនៅអចិន្ត្រៃយ៍របស់ឪពុកម្តាយ (decides the registering commune)",
             "allOf": [
               {
                 "$ref": "#/components/schemas/AdminCodesDto"
@@ -471,31 +757,37 @@
           "birthWeightGrams": {
             "type": "number"
           },
-          "proposedLastNameKh": {
-            "type": "string"
-          },
-          "proposedFirstNameKh": {
-            "type": "string"
-          },
-          "proposedLastNameEn": {
-            "type": "string"
-          },
-          "proposedFirstNameEn": {
-            "type": "string"
-          },
           "status": {
             "type": "string",
             "enum": [
               "RECORDED",
-              "PULLED_BY_MOI",
+              "CLAIMED",
               "REGISTERED"
             ],
-            "description": "RECORDED = kept at MoH; PULLED_BY_MOI = a parent asked and the commune fetched it"
+            "description": "RECORDED = kept at MoH, signal sent to MoI; CLAIMED = a parent submitted the request; REGISTERED = KIDC issued"
           },
-          "pulledAt": {
+          "signalledAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "When the birth signal reached MoI"
+          },
+          "reminderSentAt": {
             "type": "string",
             "format": "date-time",
             "nullable": true
+          },
+          "reminderChannel": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "PORTAL",
+              "VILLAGE_CHIEF"
+            ]
+          },
+          "openCorrections": {
+            "type": "number",
+            "description": "Open correction requests (សំណើកែតម្រូវ)"
           },
           "rootRecordId": {
             "type": "string",
@@ -508,6 +800,8 @@
         },
         "required": [
           "id",
+          "reference",
+          "version",
           "hospitalId",
           "hospitalName",
           "motherNid",
@@ -517,14 +811,58 @@
           "placeOfDeliveryCode",
           "parentsResidence",
           "birthWeightGrams",
-          "proposedLastNameKh",
-          "proposedFirstNameKh",
-          "proposedLastNameEn",
-          "proposedFirstNameEn",
           "status",
-          "pulledAt",
+          "signalledAt",
+          "reminderSentAt",
+          "reminderChannel",
+          "openCorrections",
           "rootRecordId",
           "createdAt"
+        ]
+      },
+      "OpenCorrectionDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string",
+            "enum": [
+              "childGender",
+              "birthAt",
+              "birthWeightGrams",
+              "placeOfDelivery"
+            ]
+          },
+          "note": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "OPEN",
+              "CORRECTED",
+              "REJECTED"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "resolvedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "field",
+          "note",
+          "status",
+          "createdAt",
+          "resolvedAt"
         ]
       },
       "ParentLookupDto": {
@@ -564,6 +902,170 @@
           "firstNameEn",
           "residence"
         ]
+      },
+      "PlaceOfDeliveryOutDto": {
+        "type": "object",
+        "properties": {
+          "hospitalId": {
+            "type": "string"
+          },
+          "hospitalName": {
+            "type": "string"
+          },
+          "hospitalNameKh": {
+            "type": "string"
+          },
+          "villageCode": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "hospitalId",
+          "hospitalName",
+          "hospitalNameKh",
+          "villageCode"
+        ]
+      },
+      "PulledNoticeDto": {
+        "type": "object",
+        "properties": {
+          "noticeRef": {
+            "type": "string"
+          },
+          "version": {
+            "type": "number"
+          },
+          "hash": {
+            "type": "string",
+            "description": "sha256 of the notice fields and version: MoI keeps it as evidence"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "RECORDED",
+              "CLAIMED",
+              "REGISTERED"
+            ]
+          },
+          "motherNid": {
+            "type": "string"
+          },
+          "fatherNid": {
+            "type": "string",
+            "nullable": true
+          },
+          "childGender": {
+            "type": "string",
+            "enum": [
+              "M",
+              "F"
+            ]
+          },
+          "birthAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "birthDate": {
+            "type": "string",
+            "example": "2026-12-10"
+          },
+          "birthWeightGrams": {
+            "type": "number"
+          },
+          "placeOfDelivery": {
+            "$ref": "#/components/schemas/PlaceOfDeliveryOutDto"
+          },
+          "parentsResidence": {
+            "$ref": "#/components/schemas/AdminCodesDto"
+          },
+          "corrections": {
+            "description": "Correction requests a parent made on this notice",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OpenCorrectionDto"
+            }
+          }
+        },
+        "required": [
+          "noticeRef",
+          "version",
+          "hash",
+          "status",
+          "motherNid",
+          "fatherNid",
+          "childGender",
+          "birthAt",
+          "birthDate",
+          "birthWeightGrams",
+          "placeOfDelivery",
+          "parentsResidence",
+          "corrections"
+        ]
+      },
+      "ReminderResultDto": {
+        "type": "object",
+        "properties": {
+          "noticeRef": {
+            "type": "string"
+          },
+          "channel": {
+            "type": "string",
+            "enum": [
+              "PORTAL",
+              "VILLAGE_CHIEF"
+            ],
+            "description": "PORTAL: the mother has a portal account and was notified; VILLAGE_CHIEF: contact her via the village chief"
+          },
+          "sentAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "noticeRef",
+          "channel",
+          "sentAt"
+        ]
+      },
+      "ReportMistakeDto": {
+        "type": "object",
+        "properties": {
+          "requesterNid": {
+            "type": "string",
+            "example": "100000001"
+          },
+          "field": {
+            "type": "string",
+            "enum": [
+              "childGender",
+              "birthAt",
+              "birthWeightGrams",
+              "placeOfDelivery"
+            ]
+          },
+          "note": {
+            "type": "string",
+            "example": "The baby was born at 13:15, not 03:15"
+          }
+        },
+        "required": [
+          "requesterNid",
+          "field",
+          "note"
+        ]
+      },
+      "ResolveCorrectionDto": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "string",
+            "description": "The corrected value (M/F, ISO date-time, grams, or hospital id). Omit with reject"
+          },
+          "reject": {
+            "type": "boolean",
+            "description": "The hospital checked and the notice was right"
+          }
+        }
       }
     }
   }

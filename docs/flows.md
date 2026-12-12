@@ -6,6 +6,11 @@ how the prototype works. See the [README](../README.md) for the data model and A
 
 1. [System overview](#1-system-overview)
 2. [Birth registration](#2-birth-registration)
+   - [Who owns which data](#who-owns-which-data)
+   - [Main flow](#main-flow)
+   - [Who fixes which mistake](#who-fixes-which-mistake)
+   - [Exceptions](#exceptions)
+   - [The portal stores no personal data](#the-portal-stores-no-personal-data)
    - [Existing paper certificate](#existing-paper-certificate)
    - [Birth declared at the commune](#birth-declared-at-the-commune)
    - [Who confirms in the portal](#who-confirms-in-the-portal)
@@ -39,8 +44,8 @@ flowchart LR
 
   subgraph INST["Institutions :4100 (one schema each)"]
     MOH[MoH hospital]
-    MOI[MoI commune registry<br/>owns the birth record]
-    PTL[Citizen portal<br/>consent, requests, confirmations]
+    MOI[MoI commune registry<br/>owns the birth record,<br/>drafts and consent]
+    PTL[Citizen portal<br/>front door, stores no personal data]
     CDK[CamDigiKey<br/>identity only: eKYC, sign-in, ID card]
     MOEYS[MoEYS school]
     GDI[GDI ID office]
@@ -64,59 +69,124 @@ flowchart LR
 
 ## 2. Birth registration
 
-The hospital saves the birth notice and keeps it at MoH: nothing is pushed. A parent signs in to the citizen portal
-with CamDigiKey (CamDigiKey only proves who they are) and asks for the birth certificate; the portal, a CamDX member,
-sends its user's ID number, and only then does the commune (MoI) pull the notice from MoH over CamDX and create the
-draft. The commune checks the draft (the parent who asked can still fix the child's names while it is a draft), and a
-parent confirms in the portal. Only then does MoI issue the
-KIDC, the register entry and the signed QR. The portal and CamDigiKey store nothing of the request: MoH keeps the
-notice, MoI the draft, and the gateway's audit log only field names.
+Getting a birth certificate (Flow 1). The hospital keeps its notice and gives the mother a slip. The commune gets only a
+birth signal. The parent starts the request in the citizen portal with the slip and types only the child's name. MoI
+pulls everything else from the institution that owns it. The parent submits with CamDigiKey, and the commune checks and
+approves.
+
+### Who owns which data
+
+| Data | Owner | Where it is stored | Who may change it |
+|---|---|---|---|
+| Birth notice: sex, date and time of birth, weight, place of delivery | Hospital (MOH) | MOH schema, with a version number | Only the hospital, through a correction request |
+| Parents' identity: names, date of birth, nationality, ID number | GDI (national ID register) | GDI | Only GDI, through its own correction process |
+| Birth record, request draft, informant's confirmation, consent | Commune (MoI) | MoI schema (a draft is `DRAFT_UNSUBMITTED`) | The parent: the child's name, before submitting. The clerk: the record, then the parent re-confirms once |
+| Who is signing in | CamDigiKey | CamDigiKey | eKYC only: it proves who the person is |
+| Session, account link, notifications, settings | Citizen portal | Portal schema, with no personal data | — |
+
+CamDX connects these systems. Every call is signed and logged in the gateway's audit log, which stores field names only.
+
+### Main flow
 
 ```mermaid
 sequenceDiagram
   autonumber
-  participant H as Hospital (MoH)
-  participant W as Citizen portal
-  participant C as CamDigiKey
+  participant H as Hospital (MOH)
   participant G as CamDX gateway
   participant M as Commune (MoI)
-  participant P as Parent (signed in to the portal)
-  participant V as Public verify
+  participant I as GDI (ID register)
+  participant C as CamDigiKey
+  participant W as Citizen portal
+  participant P as Parent
 
-  H->>H: Save birth notice (RECORDED, reference BN-…)
-  Note over H: Stays at MoH. Nothing goes to the commune yet
-  W->>C: Login with CamDigiKey (QR on the phone)
-  C-->>W: identity assertion (signed, 2 min, used once) → portal session
-  W->>G: requestBirthRegistration { requesterNid = the signed-in user's ID number }
-  G->>M: signed request (only the portal may ask)
-  M->>G: findBirthNotices / requesterNid
-  G->>H: signed request (only MoI may pull)
-  H-->>M: notices naming them as mother or father<br/>(no birth weight, no hospital name) → PULLED_BY_MOI
-  M->>M: Draft at the commune of the parents' residence<br/>Both parents from the ID register, lunar date computed
-  M->>M: Validate (names, gender, DOB, parent age, duplicates…)
-  M-->>W: the request with its steps
-  opt While it is a draft
-    W->>G: Fix the child's names: updateBirthRegistrationRequest
-    G->>M: same rules as the clerk (errors → nothing saved)
-  end
-
-  loop Clerk edits
-    M->>M: Re-validate. Errors block saving
-  end
-
-  M->>G: event registration.awaiting_parent
-  G->>W: deliver
-  W->>P: "Confirm your baby's birth registration"
-  P->>W: Confirm
-  W->>G: confirmRegistration
+  H->>H: Save the notice (RECORDED, version 1)
+  H-->>P: Slip: reference BN-… and a QR
+  H->>G: sendBirthSignal { noticeRef, residenceCommuneCode, birthDate }
+  G->>M: signal only, no names and no ID numbers
+  M->>M: Unclaimed notice
+  P->>W: Login with CamDigiKey (or the clerk opens the same form at the commune office)
+  C-->>W: identity assertion (eKYC)
+  P->>W: Reference from the slip (fallback: mother ID + birth date + hospital)
+  W->>G: startBirthRequest { requesterNid = the signed-in person }
   G->>M: signed request
-  M->>M: Issue KIDC + register book 01/2026, certificate 0001<br/>registrar, signed QR
-  M->>G: event record.created
-  G->>H: notification linked to the KIDC
-
-  V->>M: Scan certificate QR
-  M-->>V: valid · commune · issue date (no personal data)
+  M->>G: getBirthNotice (read-only)
+  G->>H: only a parent named on the notice gets it
+  H-->>M: notice (version n) → preview "ពី MOH ✓", locked
+  M->>G: getParentIdentity (mother, father)
+  G->>I: by ID number
+  I-->>M: identity → preview "ពី GDI ✓", locked
+  M-->>W: DRAFT_UNSUBMITTED in the MOI DB (the portal stores nothing of it)
+  P->>W: Child's name (Khmer + Latin) → full preview
+  P->>C: Approve in CamDigiKey = the informant's confirmation
+  W->>G: submitBirthRequest { assertion }
+  G->>M: confirmedAt, method CAMDIGIKEY → SUBMITTED, notice claimed
+  M->>G: setBirthNoticeStatus CLAIMED
+  G->>H: claimed
+  M->>M: Automatic checks: ref valid at MOH, IDs valid at GDI,<br/>30-day rule, duplicate, marriage record
+  alt The clerk approves
+    M->>M: KIDC + record + certificate + signed QR (CONFIRMED)
+  else The clerk changes a field
+    M-->>W: AWAITING_RECONFIRMATION with old → new
+    P->>W: Re-confirm once with CamDigiKey (office: thumbprint)
+    W->>G: reconfirmBirthRequest
+    G->>M: registered: KIDC + record + certificate + QR
+  end
+  M->>G: setBirthNoticeStatus REGISTERED
+  G->>H: registered (linked to the KIDC)
+  M->>G: notifyCitizen BIRTH_REGISTERED (a kind and a link only)
+  G->>W: notification
 ```
+
+The CamDX lane in the presenter shows these calls: the birth signal (`sendBirthSignal`), the notice pull
+(`getBirthNotice`), the GDI pull (`getParentIdentity`), the status updates (`setBirthNoticeStatus`) and the hospital
+correction request (`reportBirthNoticeMistake`).
+
+### Who fixes which mistake
+
+| Mistake | Who fixes it | How |
+|---|---|---|
+| The child's name | The parent | Before submitting: it is the only field the parent types. A Latin spelling that does not match the Khmer name is refused (`NAME_ROMANISATION_MISMATCH`) |
+| Hospital data (sex, birth time, weight, place of delivery) | The hospital | The parent clicks "រាយការណ៍កំហុស". A correction request appears in the hospital's "សំណើកែតម្រូវ" panel. The hospital corrects its notice (new version), and the preview pulls the new version. Neither the parent nor the clerk can edit these fields (`FIELD_OWNED_BY_MOH`) |
+| The parents' identity | GDI | The preview links to the GDI correction process (`FIELD_OWNED_BY_GDI`) |
+| A change by the clerk | The parent confirms | The request goes back to the parent with an old → new diff, for one re-confirmation |
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant P as Parent (portal)
+  participant G as CamDX gateway
+  participant H as Hospital (MOH)
+  participant M as Commune (MoI)
+
+  P->>G: reportBirthNoticeMistake { field: birthAt, note }
+  G->>H: correction request OPEN ("សំណើកែតម្រូវ")
+  Note over P,M: Submit waits: 409 HOSPITAL_CORRECTION_OPEN
+  H->>H: Correct the notice → version 2 (or reject: the notice was right)
+  P->>M: Open the preview again
+  M->>G: getBirthNotice
+  G->>H: version 2
+  H-->>M: corrected birth time → the parent submits
+```
+
+### Exceptions
+
+- **Unclaimed for 20 days or more:** the commune's list highlights the signal with a "រំលឹក" button. MOH knows who the
+  mother is and MoI does not, so MoI asks MOH (`remindBirthNotice`). MOH sends a portal notification if she has an
+  account. Otherwise the commune contacts her through the village chief.
+- **More than 30 days after the birth:** the online request is refused (`409 LATE_REGISTRATION`). The commune registers
+  the birth under the late-registration rules, with the declaration form.
+- **Home birth:** there is no hospital notice. The commune uses the birth declaration form (see below).
+- **Unmarried father:** out of scope.
+
+### The portal stores no personal data
+
+- No portal table for notices, identities, records or consent (a schema test enforces this, in
+  `apps/institutions/src/portal/portal.spec.ts`).
+- Drafts live in the MoI database as `DRAFT_UNSUBMITTED`.
+- The preview is fetched on every view and the portal never saves it.
+- Consent is stored by MoI.
+- The portal keeps only: the session token, the account link (CamDigiKey sub ↔ ID number), notifications (a kind and a
+  link, no personal data) and user settings.
 
 ### Existing paper certificate
 

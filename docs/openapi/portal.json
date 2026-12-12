@@ -256,7 +256,7 @@
     },
     "/portal/me/birth-requests": {
       "post": {
-        "operationId": "Portal_requestBirthCertificate",
+        "operationId": "Portal_startBirthRequest",
         "parameters": [
           {
             "name": "authorization",
@@ -267,13 +267,23 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartRequestInDto"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/BirthRequestsDto"
+                  "$ref": "#/components/schemas/BirthRequestDto"
                 }
               }
             }
@@ -284,14 +294,14 @@
             "bearer": []
           }
         ],
-        "summary": "[Root Record assumption] Ask for the birth certificate of my newborn. The portal sends my ID number (from my session) to MOI (requestBirthRegistration via CamDX); MOI pulls the hospital notice from MoH and creates the commune’s draft. No notice → 404 NO_BIRTH_NOTICE",
+        "summary": "[Root Record assumption] Request a birth certificate with the notice reference (or mother ID + birth date + hospital). The portal sends my ID number (from my session) to MOI (startBirthRequest via CamDX); MOI pulls the notice from MOH. Not named on it → 404 NO_BIRTH_NOTICE; over 30 days → 409 LATE_REGISTRATION",
         "tags": [
           "Portal",
           "portal"
         ]
       },
       "get": {
-        "operationId": "Portal_birthCertificateRequests",
+        "operationId": "Portal_birthRequests",
         "parameters": [
           {
             "name": "authorization",
@@ -319,7 +329,7 @@
             "bearer": []
           }
         ],
-        "summary": "[Root Record assumption] My birth certificate requests and where they are (MOI listBirthRegistrationRequests via CamDX)",
+        "summary": "[Root Record assumption] My birth certificate requests (MOI listBirthRequests via CamDX)",
         "tags": [
           "Portal",
           "portal"
@@ -327,8 +337,51 @@
       }
     },
     "/portal/me/birth-requests/{id}": {
+      "get": {
+        "operationId": "Portal_birthRequest",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BirthRequestDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "[Root Record assumption] One request with its full preview: hospital data (MOH ✓) and parents (GDI ✓) pulled for this view, never kept by the portal",
+        "tags": [
+          "Portal",
+          "portal"
+        ]
+      },
       "patch": {
-        "operationId": "Portal_updateBirthCertificateRequest",
+        "operationId": "Portal_updateBirthRequest",
         "parameters": [
           {
             "name": "id",
@@ -352,7 +405,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/BirthRequestNamesInDto"
+                "$ref": "#/components/schemas/BirthRequestFillDto"
               }
             }
           }
@@ -374,7 +427,291 @@
             "bearer": []
           }
         ],
-        "summary": "[Root Record assumption] Fix the child’s names while the commune has not sent it yet (MOI updateBirthRegistrationRequest via CamDX). Any ERROR → 422, nothing saved",
+        "summary": "[Root Record assumption] Enter the child’s name (and the father’s ID number if the notice has none). Hospital data → 422 FIELD_OWNED_BY_MOH; identity data → 422 FIELD_OWNED_BY_GDI",
+        "tags": [
+          "Portal",
+          "portal"
+        ]
+      }
+    },
+    "/portal/me/birth-requests/{id}/report-mistake": {
+      "post": {
+        "operationId": "Portal_reportMistake",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportMistakeInDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoticeCorrectionViewDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "[Root Record assumption] រាយការណ៍កំហុស: hospital data is wrong → a correction request at the hospital (MOH reportBirthNoticeMistake via CamDX); the preview shows the corrected notice",
+        "tags": [
+          "Portal",
+          "portal"
+        ]
+      }
+    },
+    "/portal/me/birth-requests/{id}/submit": {
+      "post": {
+        "operationId": "Portal_submitBirthRequest",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CamDigiKeyConfirmInDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BirthRequestDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "[Root Record assumption] Confirm and submit with CamDigiKey: the informant’s confirmation (method CAMDIGIKEY). MOI keeps the draft and routes it to the commune of the parents’ residence",
+        "tags": [
+          "Portal",
+          "portal"
+        ]
+      }
+    },
+    "/portal/me/birth-requests/{id}/reconfirm": {
+      "post": {
+        "operationId": "Portal_reconfirmBirthRequest",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CamDigiKeyConfirmInDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BirthRequestDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "[Root Record assumption] The clerk changed a field: re-confirm once with CamDigiKey (old → new shown) → registered",
+        "tags": [
+          "Portal",
+          "portal"
+        ]
+      }
+    },
+    "/portal/me/notifications": {
+      "get": {
+        "operationId": "Portal_notifications",
+        "parameters": [
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortalNotificationsDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "[Root Record assumption] My notifications: a kind and a link only",
+        "tags": [
+          "Portal",
+          "portal"
+        ]
+      }
+    },
+    "/portal/me/notifications/{id}/read": {
+      "post": {
+        "operationId": "Portal_readNotification",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortalNotificationsDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Portal",
+          "portal"
+        ]
+      }
+    },
+    "/portal/notifications": {
+      "post": {
+        "operationId": "Portal_notify",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotifyInDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotifyResultDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
+        "summary": "[Root Record assumption] [gateway only, MOH or MOI] notifyCitizen: notify these people if they have a portal account (a kind and a link: never personal data)",
         "tags": [
           "Portal",
           "portal"
@@ -419,7 +756,7 @@
             "bearer": []
           }
         ],
-        "summary": "[Root Record assumption] A parent (or the person themself, 15+) confirms a birth registration → MOI issues the root record (confirmRegistration via CamDX)",
+        "summary": "[Root Record assumption] A parent (or the person themself, 15+) confirms a paper-certificate or declaration registration → MOI issues the root record (confirmRegistration via CamDX)",
         "tags": [
           "Portal",
           "portal"
@@ -559,7 +896,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApproveResultDto"
+                  "$ref": "#/components/schemas/ConsentApprovedDto"
                 }
               }
             }
@@ -721,7 +1058,7 @@
             "description": ""
           }
         },
-        "summary": "[Root Record assumption] [gateway only] Event delivery (registration.awaiting_parent)",
+        "summary": "[Root Record assumption] [gateway only] Event delivery (registration.awaiting_parent → a notification with a link)",
         "tags": [
           "Portal",
           "portal"
@@ -761,44 +1098,6 @@
       }
     },
     "schemas": {
-      "ApproveResultDto": {
-        "type": "object",
-        "properties": {
-          "consentId": {
-            "type": "string"
-          },
-          "expiresAt": {
-            "type": "string"
-          },
-          "approverRole": {
-            "type": "string"
-          },
-          "requesterMember": {
-            "type": "string"
-          },
-          "purpose": {
-            "type": "string"
-          },
-          "fields": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "subjectRootRecordId": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "consentId",
-          "expiresAt",
-          "approverRole",
-          "requesterMember",
-          "purpose",
-          "fields",
-          "subjectRootRecordId"
-        ]
-      },
       "BirthRecordRefDto": {
         "type": "object",
         "properties": {
@@ -833,59 +1132,70 @@
           "registrationId": {
             "type": "string"
           },
-          "notificationRef": {
-            "type": "string",
-            "nullable": true,
-            "description": "The MoH birth notice it came from"
-          },
           "status": {
             "type": "string",
             "enum": [
-              "DRAFT",
-              "AWAITING_PARENT",
+              "DRAFT_UNSUBMITTED",
+              "SUBMITTED",
+              "AWAITING_RECONFIRMATION",
               "CONFIRMED"
             ],
-            "description": "DRAFT: the commune checks it; AWAITING_PARENT: confirm in the citizen portal"
+            "description": "DRAFT_UNSUBMITTED: yours to fill in; SUBMITTED: the commune checks it; AWAITING_RECONFIRMATION: the clerk changed something, confirm once; CONFIRMED: registered"
           },
-          "requestedAt": {
+          "channel": {
+            "type": "string",
+            "enum": [
+              "PORTAL",
+              "COMMUNE_OFFICE"
+            ]
+          },
+          "noticeRef": {
             "type": "string"
           },
           "requestedByYou": {
             "type": "boolean",
-            "description": "This person asked (only they may change the names)"
+            "description": "This person started it (only they may fill it in and submit)"
           },
-          "canEditNames": {
+          "canEdit": {
             "type": "boolean",
-            "description": "The names can still be changed: a draft, and this person asked"
+            "description": "The child’s name can still be changed (unsubmitted, and this person started it)"
           },
-          "parentEditedAt": {
-            "type": "string",
-            "nullable": true
+          "canSubmit": {
+            "type": "boolean",
+            "description": "Ready to confirm and submit: names valid, no open hospital correction"
           },
-          "lastNameKh": {
-            "type": "string"
-          },
-          "firstNameKh": {
-            "type": "string"
-          },
-          "lastNameEn": {
-            "type": "string"
-          },
-          "firstNameEn": {
-            "type": "string"
-          },
-          "gender": {
+          "route": {
             "type": "string",
             "enum": [
-              "M",
-              "F"
+              "ONLINE_REQUEST",
+              "LATE_REGISTRATION"
             ]
           },
-          "dob": {
-            "type": "string"
+          "daysSinceBirth": {
+            "type": "number"
+          },
+          "notice": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/NoticePreviewDto"
+              }
+            ]
+          },
+          "noticeError": {
+            "type": "string",
+            "nullable": true,
+            "description": "Why the hospital notice could not be pulled"
+          },
+          "parents": {
+            "$ref": "#/components/schemas/RequestParentsDto"
+          },
+          "child": {
+            "$ref": "#/components/schemas/ChildNameDto"
           },
           "commune": {
-            "description": "The commune/sangkat that registers the birth",
+            "description": "The commune/sangkat of the parents’ residence: it registers the birth",
             "allOf": [
               {
                 "$ref": "#/components/schemas/ReceivingCommuneDto"
@@ -895,40 +1205,97 @@
           "residenceAtBirth": {
             "$ref": "#/components/schemas/ResidenceDto"
           },
+          "placeOfBirth": {
+            "description": "Place of birth on the certificate (= the parents’ residence)",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PlaceDto"
+              }
+            ]
+          },
           "issues": {
-            "description": "Rule checks on the names (other issues are for the clerk)",
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ValidationIssueDto"
             }
           },
+          "confirmation": {
+            "nullable": true,
+            "description": "The informant’s confirmation, given at submission",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ConfirmationViewDto"
+              }
+            ]
+          },
+          "clerkChanges": {
+            "description": "The clerk’s changes waiting for your one re-confirmation",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ValueChangeDto"
+            }
+          },
+          "reconfirmation": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ConfirmationViewDto"
+              }
+            ]
+          },
+          "requestedAt": {
+            "type": "string"
+          },
+          "submittedAt": {
+            "type": "string",
+            "nullable": true
+          },
           "kidc": {
             "type": "string",
             "nullable": true,
-            "description": "KIDC, once confirmed"
+            "description": "KIDC, once registered"
+          },
+          "qrToken": {
+            "type": "string",
+            "nullable": true,
+            "description": "Signed QR of the certificate, once registered"
+          },
+          "registeredAt": {
+            "type": "string",
+            "nullable": true
           }
         },
         "required": [
           "registrationId",
-          "notificationRef",
           "status",
-          "requestedAt",
+          "channel",
+          "noticeRef",
           "requestedByYou",
-          "canEditNames",
-          "parentEditedAt",
-          "lastNameKh",
-          "firstNameKh",
-          "lastNameEn",
-          "firstNameEn",
-          "gender",
-          "dob",
+          "canEdit",
+          "canSubmit",
+          "route",
+          "daysSinceBirth",
+          "notice",
+          "noticeError",
+          "parents",
+          "child",
           "commune",
           "residenceAtBirth",
+          "placeOfBirth",
           "issues",
-          "kidc"
+          "confirmation",
+          "clerkChanges",
+          "reconfirmation",
+          "requestedAt",
+          "submittedAt",
+          "kidc",
+          "qrToken",
+          "registeredAt"
         ]
       },
-      "BirthRequestNamesInDto": {
+      "BirthRequestFillDto": {
         "type": "object",
         "properties": {
           "lastNameKh": {
@@ -946,8 +1313,111 @@
           "firstNameEn": {
             "type": "string",
             "example": "SOVANN"
+          },
+          "fatherIdNumber": {
+            "type": "string",
+            "example": "100000002",
+            "description": "Only when the hospital notice has no father; empty string removes it"
+          },
+          "gender": {
+            "type": "object",
+            "description": "Refused: hospital data (MOH)"
+          },
+          "dob": {
+            "type": "object",
+            "description": "Refused: hospital data (MOH)"
+          },
+          "birthAt": {
+            "type": "object",
+            "description": "Refused: hospital data (MOH)"
+          },
+          "childGender": {
+            "type": "object",
+            "description": "Refused: hospital data (MOH)"
+          },
+          "birthWeightGrams": {
+            "type": "object",
+            "description": "Refused: hospital data (MOH)"
+          },
+          "placeOfDelivery": {
+            "type": "object",
+            "description": "Refused: hospital data (MOH)"
+          },
+          "mother": {
+            "type": "object",
+            "description": "Refused: identity data (GDI)"
+          },
+          "father": {
+            "type": "object",
+            "description": "Refused: identity data (GDI)"
+          },
+          "motherIdNumber": {
+            "type": "object",
+            "description": "Refused: comes with the hospital notice"
           }
         }
+      },
+      "BirthRequestSummaryDto": {
+        "type": "object",
+        "properties": {
+          "registrationId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "DRAFT_UNSUBMITTED",
+              "SUBMITTED",
+              "AWAITING_RECONFIRMATION",
+              "CONFIRMED"
+            ]
+          },
+          "channel": {
+            "type": "string",
+            "enum": [
+              "PORTAL",
+              "COMMUNE_OFFICE"
+            ]
+          },
+          "noticeRef": {
+            "type": "string"
+          },
+          "birthDate": {
+            "type": "string"
+          },
+          "child": {
+            "$ref": "#/components/schemas/ChildNameDto"
+          },
+          "commune": {
+            "$ref": "#/components/schemas/ReceivingCommuneDto"
+          },
+          "requestedByYou": {
+            "type": "boolean"
+          },
+          "kidc": {
+            "type": "string",
+            "nullable": true
+          },
+          "requestedAt": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "registrationId",
+          "status",
+          "channel",
+          "noticeRef",
+          "birthDate",
+          "child",
+          "commune",
+          "requestedByYou",
+          "kidc",
+          "requestedAt",
+          "updatedAt"
+        ]
       },
       "BirthRequestsDto": {
         "type": "object",
@@ -955,12 +1425,47 @@
           "requests": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/BirthRequestDto"
+              "$ref": "#/components/schemas/BirthRequestSummaryDto"
             }
           }
         },
         "required": [
           "requests"
+        ]
+      },
+      "CamDigiKeyConfirmInDto": {
+        "type": "object",
+        "properties": {
+          "assertion": {
+            "type": "string",
+            "description": "A fresh CamDigiKey identity assertion for the signed-in person (two minutes, single use): the informant’s confirmation"
+          }
+        },
+        "required": [
+          "assertion"
+        ]
+      },
+      "ChildNameDto": {
+        "type": "object",
+        "properties": {
+          "lastNameKh": {
+            "type": "string"
+          },
+          "firstNameKh": {
+            "type": "string"
+          },
+          "lastNameEn": {
+            "type": "string"
+          },
+          "firstNameEn": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "lastNameKh",
+          "firstNameKh",
+          "lastNameEn",
+          "firstNameEn"
         ]
       },
       "ChildSummaryDto": {
@@ -986,6 +1491,25 @@
           "nameEn",
           "gender",
           "dob"
+        ]
+      },
+      "ConfirmationViewDto": {
+        "type": "object",
+        "properties": {
+          "method": {
+            "type": "string",
+            "enum": [
+              "CAMDIGIKEY",
+              "THUMBPRINT"
+            ]
+          },
+          "confirmedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "method",
+          "confirmedAt"
         ]
       },
       "ConfirmedDto": {
@@ -1021,6 +1545,44 @@
           "qrToken",
           "registeredAt",
           "familyBook"
+        ]
+      },
+      "ConsentApprovedDto": {
+        "type": "object",
+        "properties": {
+          "consentId": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string"
+          },
+          "approverRole": {
+            "type": "string"
+          },
+          "requesterMember": {
+            "type": "string"
+          },
+          "purpose": {
+            "type": "string"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "subjectRootRecordId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "consentId",
+          "expiresAt",
+          "approverRole",
+          "requesterMember",
+          "purpose",
+          "fields",
+          "subjectRootRecordId"
         ]
       },
       "ConsentHistoryDto": {
@@ -1223,6 +1785,30 @@
           "purpose",
           "fields",
           "subjectRootRecordId"
+        ]
+      },
+      "DeliveryPlaceDto": {
+        "type": "object",
+        "properties": {
+          "hospitalId": {
+            "type": "string"
+          },
+          "hospitalName": {
+            "type": "string"
+          },
+          "hospitalNameKh": {
+            "type": "string"
+          },
+          "villageCode": {
+            "type": "string",
+            "description": "Village code of the hospital"
+          }
+        },
+        "required": [
+          "hospitalId",
+          "hospitalName",
+          "hospitalNameKh",
+          "villageCode"
         ]
       },
       "FamilyBookDto": {
@@ -1913,6 +2499,178 @@
           "mrz"
         ]
       },
+      "NoticeCorrectionViewDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string",
+            "enum": [
+              "childGender",
+              "birthAt",
+              "birthWeightGrams",
+              "placeOfDelivery"
+            ]
+          },
+          "note": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "OPEN",
+              "CORRECTED",
+              "REJECTED"
+            ]
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "resolvedAt": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "field",
+          "note",
+          "status",
+          "createdAt",
+          "resolvedAt"
+        ]
+      },
+      "NoticeMatchInDto": {
+        "type": "object",
+        "properties": {
+          "motherNid": {
+            "type": "string",
+            "example": "100000001",
+            "description": "The mother’s ID number"
+          },
+          "birthDate": {
+            "type": "string",
+            "example": "2026-12-10"
+          },
+          "hospitalId": {
+            "type": "string",
+            "example": "H-PP-001"
+          }
+        },
+        "required": [
+          "motherNid",
+          "birthDate",
+          "hospitalId"
+        ]
+      },
+      "NoticePreviewDto": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "MOH"
+            ]
+          },
+          "live": {
+            "type": "boolean",
+            "description": "true: pulled from MOH for this view; false: the evidence MoI kept when the parent submitted"
+          },
+          "noticeRef": {
+            "type": "string"
+          },
+          "version": {
+            "type": "number"
+          },
+          "hash": {
+            "type": "string"
+          },
+          "childGender": {
+            "type": "string",
+            "enum": [
+              "M",
+              "F"
+            ]
+          },
+          "birthAt": {
+            "type": "string",
+            "description": "Date and time of birth (ISO)"
+          },
+          "birthDate": {
+            "type": "string"
+          },
+          "birthWeightGrams": {
+            "type": "number"
+          },
+          "placeOfDelivery": {
+            "$ref": "#/components/schemas/DeliveryPlaceDto"
+          },
+          "corrections": {
+            "description": "Mistakes reported to the hospital (រាយការណ៍កំហុស) and what it did",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NoticeCorrectionViewDto"
+            }
+          }
+        },
+        "required": [
+          "source",
+          "live",
+          "noticeRef",
+          "version",
+          "hash",
+          "childGender",
+          "birthAt",
+          "birthDate",
+          "birthWeightGrams",
+          "placeOfDelivery",
+          "corrections"
+        ]
+      },
+      "NotifyInDto": {
+        "type": "object",
+        "properties": {
+          "nids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "BIRTH_NOTICE_REMINDER",
+              "BIRTH_REQUEST_RECONFIRM",
+              "BIRTH_REGISTERED",
+              "REGISTRATION_TO_CONFIRM"
+            ]
+          },
+          "link": {
+            "type": "string",
+            "example": "/portal?notice=BN-1A2B3C4D",
+            "description": "A portal page with at most one reference: never personal data"
+          }
+        },
+        "required": [
+          "nids",
+          "kind",
+          "link"
+        ]
+      },
+      "NotifyResultDto": {
+        "type": "object",
+        "properties": {
+          "delivered": {
+            "type": "number",
+            "description": "People with a portal account who got it"
+          }
+        },
+        "required": [
+          "delivered"
+        ]
+      },
       "OpenSessionDto": {
         "type": "object",
         "properties": {
@@ -1923,6 +2681,68 @@
         },
         "required": [
           "assertion"
+        ]
+      },
+      "ParentIdentityDto": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "GDI"
+            ]
+          },
+          "idNumber": {
+            "type": "string",
+            "nullable": true
+          },
+          "found": {
+            "type": "boolean",
+            "description": "Found in the national ID register"
+          },
+          "lastNameKh": {
+            "type": "string"
+          },
+          "firstNameKh": {
+            "type": "string"
+          },
+          "lastNameEn": {
+            "type": "string"
+          },
+          "firstNameEn": {
+            "type": "string"
+          },
+          "dob": {
+            "type": "string"
+          },
+          "nationality": {
+            "type": "string"
+          },
+          "placeOfBirth": {
+            "$ref": "#/components/schemas/PlaceDto"
+          },
+          "residence": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ResidenceDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "source",
+          "idNumber",
+          "found",
+          "lastNameKh",
+          "firstNameKh",
+          "lastNameEn",
+          "firstNameEn",
+          "dob",
+          "nationality",
+          "placeOfBirth",
+          "residence"
         ]
       },
       "PlaceDto": {
@@ -1961,6 +2781,53 @@
           "district",
           "province",
           "country"
+        ]
+      },
+      "PortalNotificationDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "BIRTH_NOTICE_REMINDER",
+              "BIRTH_REQUEST_RECONFIRM",
+              "BIRTH_REGISTERED",
+              "REGISTRATION_TO_CONFIRM"
+            ]
+          },
+          "link": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "read": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "link",
+          "createdAt",
+          "read"
+        ]
+      },
+      "PortalNotificationsDto": {
+        "type": "object",
+        "properties": {
+          "notifications": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PortalNotificationDto"
+            }
+          }
+        },
+        "required": [
+          "notifications"
         ]
       },
       "PortalSessionDto": {
@@ -2047,6 +2914,54 @@
           "nameEn"
         ]
       },
+      "ReportMistakeInDto": {
+        "type": "object",
+        "properties": {
+          "field": {
+            "type": "string",
+            "enum": [
+              "childGender",
+              "birthAt",
+              "birthWeightGrams",
+              "placeOfDelivery"
+            ]
+          },
+          "note": {
+            "type": "string",
+            "example": "The baby was born at 13:15, not 03:15"
+          }
+        },
+        "required": [
+          "field",
+          "note"
+        ]
+      },
+      "RequestParentsDto": {
+        "type": "object",
+        "properties": {
+          "mother": {
+            "$ref": "#/components/schemas/ParentIdentityDto"
+          },
+          "father": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ParentIdentityDto"
+              }
+            ]
+          },
+          "fatherFromNotice": {
+            "type": "boolean",
+            "description": "The father’s ID number came with the hospital notice (otherwise the parent may type it)"
+          }
+        },
+        "required": [
+          "mother",
+          "father",
+          "fatherFromNotice"
+        ]
+      },
       "ResidenceDto": {
         "type": "object",
         "properties": {
@@ -2113,6 +3028,24 @@
         "required": [
           "signedOut"
         ]
+      },
+      "StartRequestInDto": {
+        "type": "object",
+        "properties": {
+          "noticeRef": {
+            "type": "string",
+            "example": "BN-1A2B3C4D",
+            "description": "The reference on the slip the hospital gave the mother"
+          },
+          "match": {
+            "description": "No slip: the mother’s ID number + birth date + hospital",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/NoticeMatchInDto"
+              }
+            ]
+          }
+        }
       },
       "SubjectDto": {
         "type": "object",
@@ -2201,6 +3134,30 @@
           "field",
           "errorType",
           "message"
+        ]
+      },
+      "ValueChangeDto": {
+        "type": "object",
+        "properties": {
+          "field": {
+            "type": "string",
+            "example": "firstNameEn"
+          },
+          "old": {
+            "type": "string",
+            "nullable": true,
+            "description": "Value the parent confirmed"
+          },
+          "new": {
+            "type": "string",
+            "nullable": true,
+            "description": "Value after the clerk’s change"
+          }
+        },
+        "required": [
+          "field",
+          "old",
+          "new"
         ]
       }
     }
