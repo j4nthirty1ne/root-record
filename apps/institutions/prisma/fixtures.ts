@@ -4,7 +4,7 @@
  * Places are village codes from the admin-area list (prisma/admin-areas.ts); people, registrar names and
  * ID-card dates are fictional.
  */
-import { addYears, nationalIdExpiry, todayIct, type AdminCodes, type Place } from '@rr/shared';
+import { PARENT_NAME_PATHS, RecordField, addYears, nationalIdExpiry, todayIct, type AdminCodes, type Place } from '@rr/shared';
 
 export interface CitizenFixture {
   nid: string;
@@ -51,7 +51,32 @@ export const SCHOOLS = [
   { id: 'S-PP-001', name: 'Wat Koh Primary School', nameKh: 'សាលាបឋមសិក្សាវត្តកោះ', communeCode: '120101', level: 'PRIMARY' },
   { id: 'S-PP-002', name: 'Preah Sisowath High School', nameKh: 'វិទ្យាល័យព្រះស៊ីសុវត្ថិ', communeCode: '120202', level: 'SECONDARY' },
   { id: 'S-SR-001', name: 'Angkor High School', nameKh: 'វិទ្យាល័យអង្គរ', communeCode: '171001', level: 'SECONDARY' },
+  // Flow 2 (enrolling from the school's QR form): family C lives in Tonle Basak.
+  { id: 'S-PP-003', name: 'Tonle Basak Primary School', nameKh: 'សាលាបឋមសិក្សាទន្លេបាសាក់', communeCode: '120101', level: 'PRIMARY' },
 ];
+
+/** The school year a date falls in: it starts in November in Cambodia (a date in Oct belongs to the year ending). */
+export function schoolYearOf(today: string = todayIct()): string {
+  const [y, m] = today.split('-').map(Number) as [number, number];
+  const start = m >= 11 ? y : y - 1;
+  return `${start}-${start + 1}`;
+}
+
+/**
+ * Flow 2: each school's enrolment form, shown as a QR at the school. It asks for the child's identity and the parents'
+ * names (the school's CamDX ACL allows no more), and the parent types a contact phone.
+ */
+export function enrollmentForms(today: string = todayIct()) {
+  const fields = [RecordField.lastNameKh, RecordField.firstNameKh, RecordField.lastNameEn, RecordField.firstNameEn, RecordField.dob, RecordField.gender, ...PARENT_NAME_PATHS] as string[];
+  return SCHOOLS.map((sch) => ({
+    id: `EF-${sch.id}`,
+    schoolId: sch.id,
+    schoolYear: schoolYearOf(today),
+    grades: sch.level === 'PRIMARY' ? [1, 2, 3, 4, 5, 6] : [7, 8, 9, 10, 11, 12],
+    fields,
+    extraFields: ['contactPhone'],
+  }));
+}
 
 const KH = 'កម្ពុជា';
 const PLACES = {
@@ -191,7 +216,7 @@ export function seedNotices(today: string = todayIct()) {
 export type SeedNotice = ReturnType<typeof seedNotices>[number];
 
 export interface SeededRecord {
-  key: 'C' | 'D' | 'E';
+  key: 'C' | 'D' | 'E' | 'C2';
   kidc: string;
   lastNameKh: string;
   firstNameKh: string;
@@ -214,12 +239,13 @@ export interface SeededRecord {
  * KIDCs of the seeded people (prototype, NSPI 2017–2026). They were issued at birth, so they are
  * fixed: random 10-digit codes with a valid Mod 11 check digit, nothing derived from commune or year.
  */
-export const SEED_KIDC = { C: '1760895687', D: '1155679172', E: '1479837113' } as const;
+export const SEED_KIDC = { C: '1760895687', D: '1155679172', E: '1479837113', C2: '1324687908' } as const;
 
 export function scenarios(today: string = todayIct()) {
   const dobC = shiftDays(addYears(today, -6), -45); // ~6 years old
   const dobD = addYears(today, -15); // turns 15 today
   const dobE = shiftDays(addYears(today, -16), -100); // 16
+  const dobC2 = shiftDays(addYears(today, -8), -120); // ~8: DALIN's older brother (Flow 2: two children, one form)
   const records: SeededRecord[] = [
     {
       key: 'C',
@@ -265,12 +291,27 @@ export function scenarios(today: string = todayIct()) {
       fatherNid: NID.E_FATHER,
     },
   ];
+  records.push({
+    key: 'C2',
+    kidc: SEED_KIDC.C2,
+    lastNameKh: 'ហេង',
+    firstNameKh: 'តារា',
+    lastNameEn: 'HENG',
+    firstNameEn: 'DARA',
+    gender: 'M',
+    dob: dobC2,
+    communeCode: '120101',
+    hospitalId: 'H-PP-001',
+    motherNid: NID.C_MOTHER,
+    fatherNid: NID.C_FATHER,
+  });
   return {
     today,
     records,
     C: records[0]!,
     D: records[1]!,
     E: records[2]!,
+    C2: records[3]!,
     /**
      * New births used by the demo (scenarios A and B), as the hospital records them (no names). Both babies are delivered at
      * Calmette (village 12020203, សង្កាត់វត្តភ្នំ); the notice goes to the commune of the parents' residence.

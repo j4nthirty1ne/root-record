@@ -118,6 +118,14 @@ export type FamilyBookOutcome =
 /** A parent's names and date of birth, without an ID card (see createDraft). */
 export type ParentNames = Pick<ParentRecord, 'lastNameKh' | 'firstNameKh' | 'lastNameEn' | 'firstNameEn' | 'dob'>;
 
+/** The four name parts of a parent on a record, or null: nothing else (no ID number, no date of birth). */
+function namesOf(p: unknown): { lastNameKh: string; firstNameKh: string; lastNameEn: string; firstNameEn: string } | null {
+  if (!p || typeof p !== 'object') return null;
+  const o = p as Record<string, unknown>;
+  const str = (k: string) => (typeof o[k] === 'string' ? (o[k] as string) : '');
+  return { lastNameKh: str('lastNameKh'), firstNameKh: str('firstNameKh'), lastNameEn: str('lastNameEn'), firstNameEn: str('firstNameEn') };
+}
+
 @Injectable()
 export class MoiService {
   private readonly log = new Logger('MOI');
@@ -606,6 +614,10 @@ export class MoiService {
         relationship: r.motherIdNumber === parentNid ? 'MOTHER' : 'FATHER',
         registeredAt: r.registeredAt.toISOString(),
         qrToken: this.qrFor(r),
+        // Assumed MoI change for Flow 2: the parents' names as on the child's own record (names only, never their ID
+        // numbers), so the parent sees in the portal exactly what a school will receive.
+        mother: namesOf(r.mother),
+        father: namesOf(r.father),
       })),
     };
   }

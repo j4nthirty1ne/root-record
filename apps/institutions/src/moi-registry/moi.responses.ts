@@ -288,6 +288,14 @@ export class CitizenSummaryDto {
   @ApiProperty({ type: AdminCodesDto, nullable: true, description: 'Registered residence (null when not in the admin-area list)' }) residence!: AdminCodesDto | null;
 }
 
+/** A parent's four name parts (no ID number, no date of birth). */
+export class ParentNamesDto {
+  @ApiProperty() lastNameKh!: string;
+  @ApiProperty() firstNameKh!: string;
+  @ApiProperty() lastNameEn!: string;
+  @ApiProperty() firstNameEn!: string;
+}
+
 export class ChildDto {
   @ApiProperty() kidc!: string;
   @ApiProperty() lastNameKh!: string;
@@ -300,6 +308,8 @@ export class ChildDto {
   @ApiProperty({ enum: ['MOTHER', 'FATHER'] }) relationship!: string;
   @ApiProperty() registeredAt!: string;
   @ApiProperty() qrToken!: string;
+  @ApiProperty({ type: ParentNamesDto, nullable: true, description: 'Names only, as on the child’s record' }) mother!: ParentNamesDto | null;
+  @ApiProperty({ type: ParentNamesDto, nullable: true, description: 'Names only, as on the child’s record' }) father!: ParentNamesDto | null;
 }
 
 export class ChildrenDto {

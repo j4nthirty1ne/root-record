@@ -1,5 +1,5 @@
-import { Body, Controller, Get, HttpCode, Injectable, Logger, Module, OnModuleDestroy, Param, Post, Query, UseGuards } from '@nestjs/common';
-import { ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
+import { Body, Controller, Get, HttpCode, Injectable, Logger, Module, OnModuleDestroy, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiProperty, ApiPropertyOptional, ApiQuery, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import {
   ConsentClaims,
   ConsentDecidedData,
@@ -14,22 +14,27 @@ import {
   RecordCorrectedData,
   RecordField,
   RootRecordView,
+  SCHOOL_APPLICATION_BLOCKS_NEW,
+  SCHOOL_APPLICATION_STATUS,
+  type NotificationKind,
+  type SchoolApplicationStatus,
   ServiceCode,
   dateOnly,
   decodeJwtUnsafe,
   formatClientId,
   parseDateOnly,
 } from '@rr/shared';
-import { IsInt, IsNotEmpty, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
+import { Type } from 'class-transformer';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsInt, IsNotEmpty, IsOptional, IsString, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 import { apiError } from '../common/api-error';
 import { FieldChangeDto, PartialParentDto, PartialRecordDto } from '../common/api-docs';
 import { instConfig } from '../common/config';
 import { GatewayEventDto } from '../common/event.dto';
 import { GatewayClient } from '../common/gateway-client';
-import { GatewayRequestGuard } from '../common/gateway-request.guard';
+import { GatewayRequest, GatewayRequestGuard } from '../common/gateway-request.guard';
 import { pgAdapter } from '../common/prisma-adapter';
 import { applyCorrection, pullCorrection } from '../common/record-sync';
-import { AccessRequest, Prisma, PrismaClient, Student } from './generated/prisma/client';
+import { AccessRequest, EnrollmentApplication, EnrollmentForm, Prisma, PrismaClient, School, Student } from './generated/prisma/client';
 import { IsKidc, KIDC_DESCRIPTION, KIDC_EXAMPLE } from '../common/is-kidc';
 
 @Injectable()
@@ -117,6 +122,104 @@ class ProbeDto {
   @ApiProperty({ nullable: true }) body!: unknown;
 }
 
+// ── Flow 2: the school's enrolment form, applications started by a parent in the citizen portal ──
+class EnrollmentSchoolDto {
+  @ApiProperty() id!: string;
+  @ApiProperty() name!: string;
+  @ApiProperty() nameKh!: string;
+  @ApiProperty() level!: string;
+  @ApiProperty() communeCode!: string;
+}
+
+class EnrollmentFormDto {
+  @ApiProperty({ example: 'EF-S-PP-001-2026' }) id!: string;
+  @ApiProperty({ type: EnrollmentSchoolDto }) school!: EnrollmentSchoolDto;
+  @ApiProperty({ example: '2026-2027' }) schoolYear!: string;
+  @ApiProperty({ type: [Number], example: [1, 2, 3, 4, 5, 6] }) grades!: number[];
+  @ApiProperty({ type: [String], description: 'Birth-record fields the school asks for (its CamDX ACL allows no more)' }) fields!: string[];
+  @ApiProperty({ type: [String], example: ['contactPhone'], description: 'What the parent types: no ministry holds it' }) extraFields!: string[];
+  @ApiProperty({ enum: ['OPEN', 'CLOSED'] }) status!: string;
+}
+
+class SchoolApplicationChildInDto {
+  @ApiProperty({ example: KIDC_EXAMPLE, description: KIDC_DESCRIPTION }) @IsKidc() rootRecordId!: string;
+  @ApiProperty({ example: 1 }) @IsInt() @Min(1) @Max(12) grade!: number;
+  @ApiProperty({ description: 'The consent request the portal created for this child (requester MOEYS, purpose SCHOOL_ENROLLMENT)' })
+  @IsString()
+  @IsNotEmpty()
+  consentRequestId!: string;
+}
+
+class SchoolApplicationInDto {
+  @ApiProperty({ example: 'EF-S-PP-001-2026' }) @IsString() @IsNotEmpty() formId!: string;
+  @ApiProperty({ type: [SchoolApplicationChildInDto] })
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(10)
+  @ValidateNested({ each: true })
+  @Type(() => SchoolApplicationChildInDto)
+  children!: SchoolApplicationChildInDto[];
+  @ApiPropertyOptional({ example: '012345678', description: 'Typed by the parent; the portal does not keep it' })
+  @IsOptional()
+  @Matches(/^0\d{8,9}$/)
+  contactPhone?: string;
+}
+
+class SchoolApplicationsQuery {
+  @ApiProperty({ example: `${KIDC_EXAMPLE},1324687908`, description: 'KIDCs of the signed-in parent’s own children (the portal got them from MoI)' })
+  @Matches(/^\d{10}(,\d{10}){0,19}$/)
+  kidcs!: string;
+}
+
+class SchoolQuery {
+  @ApiPropertyOptional({ example: 'S-PP-001' }) @IsOptional() @IsString() school?: string;
+}
+
+class AcceptApplicationDto {
+  @ApiProperty({ example: '1A' }) @IsString() @IsNotEmpty() @MaxLength(20) className!: string;
+}
+
+class RefuseApplicationDto {
+  @ApiProperty({ example: 'No place left in grade 1 this year' }) @IsString() @IsNotEmpty() @MaxLength(300) reason!: string;
+}
+
+class SchoolApplicationDto {
+  @ApiProperty() id!: string;
+  @ApiProperty() formId!: string;
+  @ApiProperty({ type: EnrollmentSchoolDto }) school!: EnrollmentSchoolDto;
+  @ApiProperty() schoolYear!: string;
+  @ApiProperty() rootRecordId!: string;
+  @ApiProperty() grade!: number;
+  @ApiProperty({ enum: Object.values(SCHOOL_APPLICATION_STATUS) }) status!: string;
+  @ApiProperty({ type: String, nullable: true }) className!: string | null;
+  @ApiProperty({ type: String, nullable: true }) refusedReason!: string | null;
+  @ApiProperty() createdAt!: string;
+  @ApiProperty({ type: String, nullable: true }) decidedAt!: string | null;
+}
+
+class SchoolPlaceDto {
+  @ApiProperty() rootRecordId!: string;
+  @ApiProperty() schoolId!: string;
+  @ApiProperty({ type: Number, nullable: true }) grade!: number | null;
+}
+
+class SchoolApplicationsDto {
+  @ApiProperty({ type: [SchoolApplicationDto] }) applications!: SchoolApplicationDto[];
+  @ApiProperty({ type: [SchoolPlaceDto], description: 'Places these children already have (also those the school requested itself)' }) places!: SchoolPlaceDto[];
+}
+
+class ClerkSchoolApplicationDto extends SchoolApplicationDto {
+  @ApiProperty({ type: String, nullable: true }) contactPhone!: string | null;
+  @ApiProperty({ type: PartialRecordDto, nullable: true, description: 'The record from MoI (ACL ∩ consent), once RECEIVED' }) preview!: PartialRecordDto | null;
+  @ApiProperty({ type: [String] }) fieldsReceived!: string[];
+  @ApiProperty({ type: String, nullable: true }) studentId!: string | null;
+}
+
+/** Only the citizen portal speaks for a parent: it signed them in with CamDigiKey and holds their consent. */
+function fromPortal(req: GatewayRequest): void {
+  if (req.gateway?.client.split('/')[2] !== MemberCode.PORTAL) throw apiError(403, ErrorCode.ACCESS_DENIED, 'Only the citizen portal may act for a parent');
+}
+
 /** Fields of the birth record a school needs — and the only ones it asks for: the child, and the parents' names. */
 export const SCHOOL_FIELDS: string[] = [
   RecordField.lastNameKh,
@@ -165,8 +268,10 @@ export class MoeysService {
     return this.presentAccess(a);
   }
 
+  /** Requests the school started itself (an application from a parent has its own list, with its access request inside). */
   async accessRequests() {
-    const rows = await this.db.accessRequest.findMany({ orderBy: { createdAt: 'desc' }, take: 20 });
+    const viaApplication = (await this.db.enrollmentApplication.findMany({ select: { accessRequestId: true } })).map((a) => a.accessRequestId);
+    const rows = await this.db.accessRequest.findMany({ where: { id: { notIn: viaApplication } }, orderBy: { createdAt: 'desc' }, take: 20 });
     return rows.map((a) => this.presentAccess(a));
   }
 
@@ -183,6 +288,7 @@ export class MoeysService {
       where: { id: ar.id },
       data: { status: 'REVOKED', preview: Prisma.DbNull, errorCode: 'CONSENT_REVOKED', errorMessage: 'The family withdrew its consent in the citizen portal' },
     });
+    await this.applicationFollows(ar.id, SCHOOL_APPLICATION_STATUS.WITHDRAWN);
     return { updated: true };
   }
 
@@ -211,12 +317,14 @@ export class MoeysService {
           consentId: decodeJwtUnsafe<ConsentClaims>(tok.body.consentToken)?.jti ?? null,
         },
       });
+      await this.applicationFollows(ar.id, SCHOOL_APPLICATION_STATUS.RECEIVED);
     } catch (err) {
       const body = (err as { getResponse?: () => { error?: string; message?: string } }).getResponse?.() ?? {};
       await this.db.accessRequest.update({
         where: { id: ar.id },
         data: { status: 'FAILED', errorCode: body.error ?? 'ERROR', errorMessage: body.message ?? String(err) },
       });
+      await this.applicationFollows(ar.id, SCHOOL_APPLICATION_STATUS.FAILED);
     }
     return { updated: true };
   }
@@ -352,6 +460,174 @@ export class MoeysService {
     return { updatedStudents: updated };
   }
 
+  // ── Flow 2: enrolment forms and applications a parent starts in the citizen portal ──
+  private presentForm(f: EnrollmentForm & { school: School }) {
+    const { school } = f;
+    return {
+      id: f.id,
+      school: { id: school.id, name: school.name, nameKh: school.nameKh, level: school.level, communeCode: school.communeCode },
+      schoolYear: f.schoolYear,
+      grades: f.grades,
+      fields: f.fields,
+      extraFields: f.extraFields,
+      status: f.status,
+    };
+  }
+
+  async forms(schoolId?: string) {
+    const rows = await this.db.enrollmentForm.findMany({ where: schoolId ? { schoolId } : {}, include: { school: true }, orderBy: { id: 'asc' } });
+    return rows.map((f) => this.presentForm(f));
+  }
+
+  /** The form behind the school's QR, as the parent sees it in the portal (through CamDX: it is the school's own). */
+  async form(id: string) {
+    const f = await this.db.enrollmentForm.findUnique({ where: { id }, include: { school: true } });
+    if (!f) throw apiError(404, ErrorCode.NOT_FOUND, `No enrolment form ${id}`);
+    if (f.status !== 'OPEN') throw apiError(409, 'FORM_CLOSED', 'This enrolment form is closed');
+    return this.presentForm(f);
+  }
+
+  private presentApplication(a: EnrollmentApplication & { form: EnrollmentForm & { school: School } }) {
+    return {
+      id: a.id,
+      formId: a.formId,
+      school: this.presentForm(a.form).school,
+      schoolYear: a.form.schoolYear,
+      rootRecordId: a.rootRecordId,
+      grade: a.grade,
+      status: a.status,
+      className: a.className,
+      refusedReason: a.refusedReason,
+      createdAt: a.createdAt.toISOString(),
+      decidedAt: a.decidedAt?.toISOString() ?? null,
+    };
+  }
+
+  /**
+   * A parent's application from the portal: one per child, each with the consent request the portal created (requester
+   * MOEYS). The school keeps an access request per child, so the record arrives exactly as when the school asks itself:
+   * consent.decided → collect the token once → getRecord (ACL ∩ consent). All children or none.
+   */
+  async submitApplication(dto: SchoolApplicationInDto) {
+    const form = await this.db.enrollmentForm.findUnique({ where: { id: dto.formId } });
+    if (!form) throw apiError(404, ErrorCode.NOT_FOUND, `No enrolment form ${dto.formId}`);
+    if (form.status !== 'OPEN') throw apiError(409, 'FORM_CLOSED', 'This enrolment form is closed');
+    const kidcs = dto.children.map((c) => c.rootRecordId);
+    if (new Set(kidcs).size !== kidcs.length) throw apiError(400, ErrorCode.VALIDATION_FAILED, 'A child appears twice');
+    const badGrade = dto.children.find((c) => !form.grades.includes(c.grade));
+    if (badGrade) throw apiError(422, 'GRADE_NOT_OFFERED', `Grade ${badGrade.grade} is not on this form`, { grades: form.grades });
+    const open = await this.db.enrollmentApplication.findMany({
+      where: { schoolId: form.schoolId, rootRecordId: { in: kidcs }, status: { in: SCHOOL_APPLICATION_BLOCKS_NEW } },
+      select: { rootRecordId: true },
+    });
+    const enrolled = await this.db.student.findMany({ where: { schoolId: form.schoolId, rootRecordId: { in: kidcs } }, select: { rootRecordId: true } });
+    const taken = [...new Set([...open, ...enrolled].map((x) => x.rootRecordId))];
+    if (taken.length) throw apiError(409, 'ALREADY_APPLIED', 'Already applied or enrolled at this school', { rootRecordIds: taken });
+    const created = await this.db.$transaction(async (tx) => {
+      const out: string[] = [];
+      for (const c of dto.children) {
+        const ar = await tx.accessRequest.create({ data: { schoolId: form.schoolId, rootRecordId: c.rootRecordId, consentRequestId: c.consentRequestId, fieldsReceived: [] } });
+        const app = await tx.enrollmentApplication.create({
+          data: { formId: form.id, schoolId: form.schoolId, rootRecordId: c.rootRecordId, grade: c.grade, contactPhone: dto.contactPhone ?? null, accessRequestId: ar.id },
+        });
+        out.push(app.id);
+      }
+      return out;
+    });
+    const rows = await this.db.enrollmentApplication.findMany({ where: { id: { in: created } }, include: { form: { include: { school: true } } }, orderBy: { createdAt: 'asc' } });
+    return { applications: rows.map((a) => this.presentApplication(a)) };
+  }
+
+  /** The parent's view (through the portal): applications and places of these children, with the school's answer. */
+  async applicationsFor(kidcsCsv: string) {
+    const kidcs = kidcsCsv.split(',');
+    const rows = await this.db.enrollmentApplication.findMany({
+      where: { rootRecordId: { in: kidcs } },
+      include: { form: { include: { school: true } } },
+      orderBy: { createdAt: 'desc' },
+    });
+    const students = await this.db.student.findMany({ where: { rootRecordId: { in: kidcs } }, select: { rootRecordId: true, schoolId: true, grade: true } });
+    return { applications: rows.map((a) => this.presentApplication(a)), places: students };
+  }
+
+  /** The school's list: applications with the record from MoI once it arrived. */
+  async clerkApplications(schoolId?: string) {
+    const rows = await this.db.enrollmentApplication.findMany({
+      where: schoolId ? { schoolId } : {},
+      include: { form: { include: { school: true } } },
+      orderBy: { createdAt: 'desc' },
+      take: 50,
+    });
+    const access = await this.db.accessRequest.findMany({ where: { id: { in: rows.map((r) => r.accessRequestId) } } });
+    const byId = new Map(access.map((a) => [a.id, a]));
+    return rows.map((a) => {
+      const ar = byId.get(a.accessRequestId);
+      return {
+        ...this.presentApplication(a),
+        contactPhone: a.contactPhone,
+        preview: (ar?.preview as PartialRecordDto | null) ?? null,
+        fieldsReceived: ar?.fieldsReceived ?? [],
+        studentId: a.studentId,
+      };
+    });
+  }
+
+  private async decided(id: string) {
+    const a = await this.db.enrollmentApplication.findUnique({ where: { id }, include: { form: { include: { school: true } } } });
+    if (!a) throw apiError(404, ErrorCode.NOT_FOUND, `Application ${id} not found`);
+    return a;
+  }
+
+  /** The school accepts: the student record is made from the record received (staff add only the class). */
+  async accept(id: string, className: string) {
+    const a = await this.decided(id);
+    if (a.status !== SCHOOL_APPLICATION_STATUS.RECEIVED) throw apiError(409, 'APPLICATION_NOT_READY', `The application is ${a.status}: the record from MoI has not arrived`);
+    const { student } = await this.enrollFromAccess(a.accessRequestId, a.grade, className);
+    const done = await this.db.enrollmentApplication.update({
+      where: { id },
+      data: { status: SCHOOL_APPLICATION_STATUS.ACCEPTED, className, studentId: student.id, decidedAt: new Date() },
+      include: { form: { include: { school: true } } },
+    });
+    await this.tellFamily(done, 'SCHOOL_APPLICATION_ACCEPTED');
+    return this.presentApplication(done);
+  }
+
+  async refuse(id: string, reason: string) {
+    const a = await this.decided(id);
+    if (a.status !== SCHOOL_APPLICATION_STATUS.SENT && a.status !== SCHOOL_APPLICATION_STATUS.RECEIVED) {
+      throw apiError(409, 'APPLICATION_CLOSED', `The application is already ${a.status}`);
+    }
+    const done = await this.db.enrollmentApplication.update({
+      where: { id },
+      data: { status: SCHOOL_APPLICATION_STATUS.REFUSED, refusedReason: reason, decidedAt: new Date() },
+      include: { form: { include: { school: true } } },
+    });
+    await this.db.accessRequest.update({ where: { id: a.accessRequestId }, data: { status: 'REJECTED', errorCode: 'APPLICATION_REFUSED', errorMessage: reason } });
+    await this.tellFamily(done, 'SCHOOL_APPLICATION_REFUSED');
+    return this.presentApplication(done);
+  }
+
+  /** The access request behind an application moved on: the application follows, and the family hears when it arrived. */
+  private async applicationFollows(accessRequestId: string, status: SchoolApplicationStatus) {
+    const a = await this.db.enrollmentApplication.findUnique({ where: { accessRequestId }, include: { form: { include: { school: true } } } });
+    if (!a || a.status === SCHOOL_APPLICATION_STATUS.ACCEPTED || a.status === SCHOOL_APPLICATION_STATUS.REFUSED) return;
+    const next = await this.db.enrollmentApplication.update({ where: { id: a.id }, data: { status }, include: { form: { include: { school: true } } } });
+    if (status === SCHOOL_APPLICATION_STATUS.RECEIVED) await this.tellFamily(next, 'SCHOOL_APPLICATION_RECEIVED');
+  }
+
+  /**
+   * The family hears about it in the citizen portal: a kind and a link only. The school names the child (KIDC, which it
+   * holds); the portal finds the child's parents at MoI and notifies those with an account. MoEYS never learns their ID
+   * numbers.
+   */
+  private async tellFamily(a: EnrollmentApplication, kind: NotificationKind) {
+    try {
+      await this.gateway.call({ method: 'POST', member: MemberCode.PORTAL, service: ServiceCode.notifyCitizen, body: { subjects: [a.rootRecordId], kind, link: `/portal?school=${a.id}` } });
+    } catch (err) {
+      this.log.warn(`notifyCitizen ${kind} for application ${a.id} failed: ${String(err)}`);
+    }
+  }
+
   // ── Demo-only isolation probes (DEMO_PROBES=true) ─────────────────────────
   async probeDirect(rootRecordId: string) {
     const url = `${instConfig.institutionsUrl()}/moi/records/${encodeURIComponent(rootRecordId)}`;
@@ -426,6 +702,68 @@ export class MoeysController {
   @ApiOperation({ summary: '[gateway only] Event delivery (consent.decided, record.corrected)' })
   onEvent(@Body() ev: GatewayEventDto) {
     return this.svc.onEvent(ev);
+  }
+
+  // ── Flow 2: the enrolment form (QR) and applications ──
+  @Get('enrollment-forms')
+  @ApiOperation({ summary: "[school] The school's enrolment forms (each shown as a QR that opens it in the citizen portal)" })
+  @ApiOkResponse({ type: [EnrollmentFormDto] })
+  forms(@Query() q: SchoolQuery) {
+    return this.svc.forms(q.school);
+  }
+
+  @Get('enrollment-applications')
+  @ApiOperation({ summary: '[school] Applications parents sent from the citizen portal, with the record from MoI once it arrived' })
+  @ApiOkResponse({ type: [ClerkSchoolApplicationDto] })
+  clerkApplications(@Query() q: SchoolQuery) {
+    return this.svc.clerkApplications(q.school);
+  }
+
+  @Post('enrollment-applications/:id/accept')
+  @HttpCode(200)
+  @ApiOperation({ summary: '[school] Accept: the student record is made from the record received; the family is told in the portal' })
+  @ApiOkResponse({ type: SchoolApplicationDto })
+  accept(@Param('id') id: string, @Body() dto: AcceptApplicationDto) {
+    return this.svc.accept(id, dto.className);
+  }
+
+  @Post('enrollment-applications/:id/refuse')
+  @HttpCode(200)
+  @ApiOperation({ summary: '[school] Refuse with a reason; the family is told in the portal' })
+  @ApiOkResponse({ type: SchoolApplicationDto })
+  refuse(@Param('id') id: string, @Body() dto: RefuseApplicationDto) {
+    return this.svc.refuse(id, dto.reason);
+  }
+
+  @Get('parent/forms/:id')
+  @UseGuards(GatewayRequestGuard)
+  @ApiSecurity('gateway-signature')
+  @ApiOperation({ summary: '[gateway only, citizen portal] getEnrollmentForm: the form behind the school’s QR' })
+  @ApiOkResponse({ type: EnrollmentFormDto })
+  parentForm(@Param('id') id: string, @Req() req: GatewayRequest) {
+    fromPortal(req);
+    return this.svc.form(id);
+  }
+
+  @Post('parent/applications')
+  @UseGuards(GatewayRequestGuard)
+  @ApiSecurity('gateway-signature')
+  @ApiOperation({ summary: '[gateway only, citizen portal] submitEnrollmentApplication: a parent applies for one or more children' })
+  @ApiCreatedResponse({ type: SchoolApplicationsDto })
+  parentApply(@Body() dto: SchoolApplicationInDto, @Req() req: GatewayRequest) {
+    fromPortal(req);
+    return this.svc.submitApplication(dto);
+  }
+
+  @Get('parent/applications')
+  @UseGuards(GatewayRequestGuard)
+  @ApiSecurity('gateway-signature')
+  @ApiQuery({ name: 'kidcs', example: `${KIDC_EXAMPLE},1324687908` })
+  @ApiOperation({ summary: "[gateway only, citizen portal] listEnrollmentApplications: these children's applications and places" })
+  @ApiOkResponse({ type: SchoolApplicationsDto })
+  parentApplications(@Query() q: SchoolApplicationsQuery, @Req() req: GatewayRequest) {
+    fromPortal(req);
+    return this.svc.applicationsFor(q.kidcs);
   }
 
   @Get('_probe/direct-moi/:rootRecordId')

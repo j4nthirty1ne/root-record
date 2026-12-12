@@ -12,3 +12,4 @@ export * from './errors';
 export * from './id-card';
 export * from './family-book';
 export * from './birth-request';
+export * from './school-enrolment';

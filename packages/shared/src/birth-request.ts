@@ -75,4 +75,22 @@ export function fieldDiff<T extends object>(before: T, after: T, keys: readonly 
 }
 
 /** Portal notifications carry a kind and a link only: never a name, a date of birth or an ID number. */
-export type NotificationKind = 'BIRTH_NOTICE_REMINDER' | 'BIRTH_REQUEST_RECONFIRM' | 'BIRTH_REGISTERED' | 'REGISTRATION_TO_CONFIRM';
+export type NotificationKind =
+  | 'BIRTH_NOTICE_REMINDER'
+  | 'BIRTH_REQUEST_RECONFIRM'
+  | 'BIRTH_REGISTERED'
+  | 'REGISTRATION_TO_CONFIRM'
+  /** Flow 2: the school's answer to an enrolment application (the portal shows the status, fetched from MoEYS). */
+  | 'SCHOOL_APPLICATION_RECEIVED'
+  | 'SCHOOL_APPLICATION_ACCEPTED'
+  | 'SCHOOL_APPLICATION_REFUSED';
+
+export const NOTIFICATION_KINDS: NotificationKind[] = [
+  'BIRTH_NOTICE_REMINDER',
+  'BIRTH_REQUEST_RECONFIRM',
+  'BIRTH_REGISTERED',
+  'REGISTRATION_TO_CONFIRM',
+  'SCHOOL_APPLICATION_RECEIVED',
+  'SCHOOL_APPLICATION_ACCEPTED',
+  'SCHOOL_APPLICATION_REFUSED',
+];

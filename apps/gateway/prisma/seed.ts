@@ -204,6 +204,13 @@ async function main(): Promise<void> {
     ),
   );
 
+  // ── Flow 2 (enrolling at school from the school's QR form): MoEYS serves the form and takes the parent's application;
+  // the record itself still goes MoI → MoEYS through getRecord with the parent's consent.
+  const sis = subsystemId[MemberCode.MOEYS]!;
+  const getEnrollmentForm = await svc(sis, ServiceCode.getEnrollmentForm, 'GET', '/moeys/parent/forms/{path}', "The school's enrolment form behind its QR (school, year, grades, the fields it asks for)");
+  const submitEnrollmentApplication = await svc(sis, ServiceCode.submitEnrollmentApplication, 'POST', '/moeys/parent/applications', "A parent's application for one or more children, each with its consent request (the record comes from MoI with that consent)");
+  const listEnrollmentApplications = await svc(sis, ServiceCode.listEnrollmentApplications, 'GET', '/moeys/parent/applications', "These children's applications and places, with the school's answer");
+
   const requesters = [MemberCode.MOEYS, MemberCode.GDI, MemberCode.PASSPORT];
   const acl: Array<{ member: MemberCode; serviceId: number; fields: string[]; purposes?: string[] }> = [
     { member: MemberCode.MOH, serviceId: sendBirthSignal.id, fields: [] as string[] },
@@ -214,6 +221,9 @@ async function main(): Promise<void> {
     { member: MemberCode.MOI, serviceId: getParentIdentity.id, fields: [] as string[] },
     { member: MemberCode.MOH, serviceId: notifyCitizen.id, fields: [] as string[] },
     { member: MemberCode.MOI, serviceId: notifyCitizen.id, fields: [] as string[] },
+    // Flow 2: a school tells the family its answer (by child, never by a parent's ID number).
+    { member: MemberCode.MOEYS, serviceId: notifyCitizen.id, fields: [] as string[] },
+    ...[getEnrollmentForm, submitEnrollmentApplication, listEnrollmentApplications].map((svcRow) => ({ member: MemberCode.PORTAL, serviceId: svcRow.id, fields: [] as string[] })),
     ...[startBirthRequest, listBirthRequests, getBirthRequest, updateBirthRequest, submitBirthRequest, reconfirmBirthRequest, listConfirmations, ...consentStore].map(
       (svcRow) => ({ member: MemberCode.PORTAL, serviceId: svcRow.id, fields: [] as string[] }),
     ),

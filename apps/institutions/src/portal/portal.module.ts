@@ -1,10 +1,10 @@
 import { Body, Controller, Get, Headers, HttpCode, Module, Param, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiProperty, ApiPropertyOptional, ApiSecurity, ApiTags } from '@nestjs/swagger';
-import { ErrorCode, MOH_NOTICE_FIELDS, RECORD_PATHS } from '@rr/shared';
+import { ErrorCode, MOH_NOTICE_FIELDS, NOTIFICATION_KINDS, RECORD_PATHS } from '@rr/shared';
 import { Type } from 'class-transformer';
 import { apiError } from '../common/api-error';
 import { BirthRequestFillDto } from '../common/birth-request.dto';
-import { ArrayNotEmpty, IsArray, IsIn, IsJWT, IsNotEmpty, IsOptional, IsString, Matches, MaxLength, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayNotEmpty, IsArray, IsIn, IsInt, IsJWT, IsNotEmpty, IsOptional, IsString, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 import { BirthRequestDto, BirthRequestsDto, FamilyBookDto, FamilyBookOutcomeDto, MyIdCardDto, NoticeCorrectionViewDto } from '../common/api-docs';
 import { GatewayEventDto } from '../common/event.dto';
 import { GatewayRequest, GatewayRequestGuard } from '../common/gateway-request.guard';
@@ -63,9 +63,101 @@ class ReportMistakeInDto {
 }
 
 class NotifyInDto {
-  @ApiProperty({ type: [String] }) @IsArray() @Matches(/^\d{9}$/, { each: true }) nids!: string[];
-  @ApiProperty({ enum: ['BIRTH_NOTICE_REMINDER', 'BIRTH_REQUEST_RECONFIRM', 'BIRTH_REGISTERED', 'REGISTRATION_TO_CONFIRM'] }) @IsString() kind!: string;
+  @ApiPropertyOptional({ type: [String], description: 'ID numbers (MOH, MOI)' }) @IsOptional() @IsArray() @Matches(/^\d{9}$/, { each: true }) nids?: string[];
+  @ApiPropertyOptional({ type: [String], description: "The children concerned (KIDC): their parents are notified, as on the birth record at MoI (MoEYS: it never learns the parents' ID numbers)" })
+  @IsOptional()
+  @IsArray()
+  @IsKidc({ each: true })
+  subjects?: string[];
+  @ApiProperty({ enum: NOTIFICATION_KINDS }) @IsString() kind!: string;
   @ApiProperty({ example: '/portal?notice=BN-1A2B3C4D', description: 'A portal page with at most one reference: never personal data' }) @IsString() link!: string;
+}
+
+// ── Flow 2: enrolling at school from the school's QR form ──
+class PortalSchoolDto {
+  @ApiProperty() id!: string;
+  @ApiProperty() name!: string;
+  @ApiProperty() nameKh!: string;
+  @ApiProperty() level!: string;
+  @ApiProperty() communeCode!: string;
+}
+
+class PortalSchoolFormDto {
+  @ApiProperty({ example: 'EF-S-PP-001-2026' }) id!: string;
+  @ApiProperty({ type: PortalSchoolDto }) school!: PortalSchoolDto;
+  @ApiProperty({ example: '2026-2027' }) schoolYear!: string;
+  @ApiProperty({ type: [Number] }) grades!: number[];
+  @ApiProperty({ type: [String], description: 'Birth-record fields the school asks for' }) fields!: string[];
+  @ApiProperty({ type: [String], description: 'What the parent types, e.g. contactPhone' }) extraFields!: string[];
+  @ApiProperty({ enum: ['OPEN', 'CLOSED'] }) status!: string;
+}
+
+class PortalParentNamesDto {
+  @ApiProperty() lastNameKh!: string;
+  @ApiProperty() firstNameKh!: string;
+  @ApiProperty() lastNameEn!: string;
+  @ApiProperty() firstNameEn!: string;
+}
+
+class PortalEnrolmentEligibilityDto {
+  @ApiProperty() selectable!: boolean;
+  @ApiProperty({ type: String, nullable: true, enum: ['ALREADY_APPLIED', 'SUBJECT_MUST_APPROVE'] }) reason!: string | null;
+  @ApiProperty({ type: String, nullable: true, enum: ['YOUNGER_THAN_USUAL'] }) warning!: string | null;
+  @ApiProperty() suggestedGrade!: number;
+}
+
+class PortalEnrolmentChildDto extends PortalParentNamesDto {
+  @ApiProperty({ example: KIDC_EXAMPLE }) kidc!: string;
+  @ApiProperty() gender!: string;
+  @ApiProperty() dob!: string;
+  @ApiProperty() age!: number;
+  @ApiProperty({ type: PortalParentNamesDto, nullable: true }) mother!: PortalParentNamesDto | null;
+  @ApiProperty({ type: PortalParentNamesDto, nullable: true }) father!: PortalParentNamesDto | null;
+  @ApiProperty({ type: String, nullable: true, description: 'An application or a place at this school already' }) existing!: string | null;
+  @ApiProperty({ type: PortalEnrolmentEligibilityDto }) eligibility!: PortalEnrolmentEligibilityDto;
+}
+
+class PortalEnrolmentDto {
+  @ApiProperty({ type: PortalSchoolFormDto }) form!: PortalSchoolFormDto;
+  @ApiProperty({ type: [PortalEnrolmentChildDto], description: 'Your children, from MoI (pulled for this view, never stored)' }) children!: PortalEnrolmentChildDto[];
+}
+
+class ApplyChildInDto {
+  @ApiProperty({ example: KIDC_EXAMPLE, description: KIDC_DESCRIPTION }) @IsKidc() kidc!: string;
+  @ApiProperty({ example: 1 }) @IsInt() @Min(1) @Max(12) grade!: number;
+}
+
+class ApplyToSchoolInDto {
+  @ApiProperty({ type: [ApplyChildInDto] })
+  @IsArray()
+  @ArrayNotEmpty()
+  @ArrayMaxSize(10)
+  @ValidateNested({ each: true })
+  @Type(() => ApplyChildInDto)
+  children!: ApplyChildInDto[];
+  @ApiPropertyOptional({ example: '012345678', description: 'Goes straight to the school; the portal does not keep it' })
+  @IsOptional()
+  @Matches(/^0\d{8,9}$/)
+  contactPhone?: string;
+}
+
+class PortalSchoolApplicationDto {
+  @ApiProperty() id!: string;
+  @ApiProperty() formId!: string;
+  @ApiProperty({ type: PortalSchoolDto }) school!: PortalSchoolDto;
+  @ApiProperty() schoolYear!: string;
+  @ApiProperty() rootRecordId!: string;
+  @ApiProperty() grade!: number;
+  @ApiProperty({ enum: ['SENT', 'RECEIVED', 'ACCEPTED', 'REFUSED', 'FAILED', 'WITHDRAWN'] }) status!: string;
+  @ApiProperty({ type: String, nullable: true }) className!: string | null;
+  @ApiProperty({ type: String, nullable: true }) refusedReason!: string | null;
+  @ApiProperty() createdAt!: string;
+  @ApiProperty({ type: String, nullable: true }) decidedAt!: string | null;
+  @ApiProperty({ type: PortalParentNamesDto, nullable: true, description: "The child's names (from MoI)" }) child!: PortalParentNamesDto | null;
+}
+
+class PortalSchoolApplicationsDto {
+  @ApiProperty({ type: [PortalSchoolApplicationDto] }) applications!: PortalSchoolApplicationDto[];
 }
 
 class NotifyResultDto {
@@ -385,12 +477,42 @@ export class PortalController {
   @HttpCode(200)
   @UseGuards(GatewayRequestGuard)
   @ApiSecurity('gateway-signature')
-  @ApiOperation({ summary: EXT + '[gateway only, MOH or MOI] notifyCitizen: notify these people if they have a portal account (a kind and a link: never personal data)' })
+  @ApiOperation({ summary: EXT + '[gateway only, MOH, MOI or MOEYS] notifyCitizen: notify these people if they have a portal account (a kind and a link: never personal data)' })
   @ApiOkResponse({ type: NotifyResultDto })
   notify(@Body() dto: NotifyInDto, @Req() req: GatewayRequest) {
     const m = memberOf(req);
-    if (m !== 'MOH' && m !== 'MOI') throw apiError(403, ErrorCode.ACCESS_DENIED, 'Only MOH and MOI notify citizens');
+    if (m !== 'MOH' && m !== 'MOI' && m !== 'MOEYS') throw apiError(403, ErrorCode.ACCESS_DENIED, 'Only MOH, MOI and MOEYS notify citizens');
+    // A school names the child only: it never holds, nor sends, a parent's ID number.
+    if (m === 'MOEYS' && dto.nids?.length) throw apiError(403, ErrorCode.ACCESS_DENIED, 'A school notifies by child (subjects), never by ID number');
+    if (!dto.nids?.length && !dto.subjects?.length) throw apiError(400, ErrorCode.VALIDATION_FAILED, 'Name the people (nids) or the children (subjects)');
     return this.portal.notify(dto);
+  }
+
+  @Get('me/school-forms/:formId')
+  @ApiTags(TAG_PORTAL)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: EXT + "Flow 2: the school's enrolment form behind its QR (getEnrollmentForm from MoEYS), with my children from MoI and whether each may be picked" })
+  @ApiOkResponse({ type: PortalEnrolmentDto })
+  schoolEnrolment(@Param('formId') formId: string, @Headers('authorization') auth?: string) {
+    return this.portal.schoolEnrolment(formId, auth);
+  }
+
+  @Post('me/school-forms/:formId/apply')
+  @ApiTags(TAG_PORTAL)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: EXT + 'Flow 2: confirm = the consent (one per child, for this school, these fields). MoEYS gets the application and pulls each record from MoI' })
+  @ApiCreatedResponse({ type: PortalSchoolApplicationsDto })
+  applyToSchool(@Param('formId') formId: string, @Body() dto: ApplyToSchoolInDto, @Headers('authorization') auth?: string) {
+    return this.portal.applyToSchool(formId, dto, auth);
+  }
+
+  @Get('me/school-applications')
+  @ApiTags(TAG_PORTAL)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: EXT + "Flow 2: my children's school applications with the school's answer (listEnrollmentApplications from MoEYS, never stored)" })
+  @ApiOkResponse({ type: PortalSchoolApplicationsDto })
+  schoolApplications(@Headers('authorization') auth?: string) {
+    return this.portal.schoolApplications(auth);
   }
 
   @Post('me/registrations/:id/confirm')

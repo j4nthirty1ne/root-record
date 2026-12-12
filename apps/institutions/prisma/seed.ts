@@ -16,7 +16,7 @@ import { allocateCertificateNo, reserveKidcs } from '../src/moi-registry/root-re
 import { PrismaClient as PassportClient } from '../src/passport/generated/prisma/client';
 import { PrismaClient as PortalClient } from '../src/portal/generated/prisma/client';
 import { loadAdminAreas, withSandboxAreas } from './admin-areas';
-import { CITIZENS, CitizenFixture, HOSPITALS, HOUSEHOLDS, REGISTRARS, SCHOOLS, scenarios, seedNotices, VILLAGES } from './fixtures';
+import { CITIZENS, CitizenFixture, HOSPITALS, HOUSEHOLDS, REGISTRARS, SCHOOLS, enrollmentForms, scenarios, seedNotices, VILLAGES } from './fixtures';
 
 const adapter = () => new PrismaPg({ connectionString: requireEnv('DATABASE_URL'), max: 2 });
 const moh = new MohClient({ adapter: adapter() });
@@ -51,6 +51,8 @@ async function wipe(): Promise<void> {
   await cdk.session.deleteMany();
   await cdk.user.deleteMany();
   await cdk.kycIdentity.deleteMany();
+  await moeys.enrollmentApplication.deleteMany();
+  await moeys.enrollmentForm.deleteMany();
   await moeys.accessRequest.deleteMany();
   await moeys.studentChangeLog.deleteMany();
   await moeys.student.deleteMany();
@@ -236,6 +238,7 @@ async function main(): Promise<void> {
 
   // MOEYS schools
   await moeys.school.createMany({ data: SCHOOLS });
+  await moeys.enrollmentForm.createMany({ data: enrollmentForms(s.today) });
 
   // Commune police: households with their family book and residence book, written at the counter
   for (const h of HOUSEHOLDS) {

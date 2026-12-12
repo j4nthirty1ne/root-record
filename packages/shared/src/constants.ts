@@ -96,6 +96,13 @@ export const ServiceCode = {
   familyBookMemberAdd: 'family-book-member-add',
   /** Portal → commune police: the signed-in person's own family book. */
   familyBookGet: 'family-book-get',
+  // ── Flow 2 (enrolling at school from the school's QR form) ─────────────
+  /** Portal → MoEYS: the school's enrolment form (school, year, grades, the fields it asks for). */
+  getEnrollmentForm: 'getEnrollmentForm',
+  /** Portal → MoEYS: a parent's application for one or more children, each with its consent request. */
+  submitEnrollmentApplication: 'submitEnrollmentApplication',
+  /** Portal → MoEYS: the applications and places of these children (the parent's own), with the school's answer. */
+  listEnrollmentApplications: 'listEnrollmentApplications',
 } as const;
 
 /**
