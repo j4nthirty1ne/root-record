@@ -1,15 +1,16 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  Ban,
-  CircleDashed,
   Baby,
-  Bell,
   BadgeCheck,
+  Ban,
+  Bell,
   Building2,
   Check,
   CheckCircle2,
+  CircleDashed,
   Clock,
   FileText,
+  GraduationCap,
   History,
   IdCard,
   Inbox,
@@ -18,6 +19,8 @@ import {
   Loader2,
   Lock,
   LogOut,
+  PenLine,
+  Plane,
   QrCode,
   RefreshCw,
   Send,
@@ -37,10 +40,14 @@ import { camDigiKeyAssertion, forgetPortalSession, openPortalSession, portalHead
 import { usePrefs } from '../lib/prefs';
 import { useDemoUsers } from '../lib/queries';
 import { useRemoteCommand } from '../lib/remote';
-import { spotlight } from '../lib/spotlight';
+import { spotlight, spotlightWhenReady } from '../lib/spotlight';
 import { useExchange, useLiveInterval } from '../realtime/ExchangeProvider';
 import { NationalIdCard } from '../ui/IdCard';
 import { BirthRequestPreview } from '../ui/BirthRequestPreview';
+import { IdCardReminder, IdCards } from '../ui/PortalIdCard';
+import { Corrections } from '../ui/PortalCorrections';
+import { Passport } from '../ui/PortalPassport';
+import { SchoolApplications, SchoolEnrolmentForm } from '../ui/PortalSchool';
 import { Shell } from '../ui/Shell';
 import { KhDate, Kidc } from '../ui/widgets';
 import { Badge, Button, Card, Chip, Field, Input, Notice, Select, Spinner, cx } from '../ui/ui';
@@ -640,28 +647,8 @@ function BirthRequestItem({ initial, token, userId, highlight }: { initial: Birt
         <Badge tone={STATUS_TONE[req.status]}>{t(`birth.status_${req.status}`)}</Badge>
       </div>
       <Steps done={requestDone(req.status)} keys={REQUEST_STEPS} />
-      <div className="mt-4">
-        <BirthRequestPreview
-          req={req}
-          onReport={editable ? (field, note) => report.mutate({ field: field as I['ReportMistakeInDto']['field'], note }) : undefined}
-          reporting={report.isPending}
-          childSlot={editable ? <NamesForm key={req.registrationId} req={req} token={token} onSaved={update} /> : undefined}
-          fatherSlot={editable && !req.parents.fatherFromNotice ? <FatherIdForm req={req} token={token} onSaved={update} /> : undefined}
-        />
-      </div>
-      {req.status === 'DRAFT_UNSUBMITTED' && editable && (
-        <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-slate-100 pt-3">
-          {req.canSubmit ? (
-            <>
-              <p className="min-w-60 flex-1 text-sm text-slate-700">{t('birth.submitHint')}</p>
-              <ConfirmWithCamDigiKey userId={userId} label={t('birth.submit')} onConfirm={submit} testid="portal-submit" />
-            </>
-          ) : (
-            <p className="text-sm text-amber-800">{t(openCorrection ? 'birth.waitHospital' : 'birth.notReady')}</p>
-          )}
-        </div>
-      )}
-      {req.status === 'SUBMITTED' && <p className="mt-3 rounded-lg bg-blue-50 p-3 text-sm text-blue-900">{t('birth.submittedHint')}</p>}
+      {/* Where the request stands comes first (registered: the KIDC, the certificate and its QR); the details follow. */}
+      {req.status === 'SUBMITTED' && <p className="mt-3 rounded-lg bg-blue-50 p-3 text-sm text-blue-900" data-testid="portal-submitted">{t('birth.submittedHint')}</p>}
       {req.status === 'AWAITING_RECONFIRMATION' && (
         <div className="mt-3 flex flex-wrap items-center gap-3 rounded-lg bg-amber-50 p-3">
           <p className="min-w-60 flex-1 text-sm text-amber-900">
@@ -687,6 +674,27 @@ function BirthRequestItem({ initial, token, userId, highlight }: { initial: Birt
           </div>
         </div>
       )}
+      <div className="mt-4">
+        <BirthRequestPreview
+          req={req}
+          onReport={editable ? (field, note) => report.mutate({ field: field as I['ReportMistakeInDto']['field'], note }) : undefined}
+          reporting={report.isPending}
+          childSlot={editable ? <NamesForm key={`${req.registrationId}:${NAME_KEYS.map((k) => req.child[k]).join('|')}`} req={req} token={token} onSaved={update} /> : undefined}
+          fatherSlot={editable && !req.parents.fatherFromNotice ? <FatherIdForm req={req} token={token} onSaved={update} /> : undefined}
+        />
+      </div>
+      {req.status === 'DRAFT_UNSUBMITTED' && editable && (
+        <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-slate-100 pt-3">
+          {req.canSubmit ? (
+            <>
+              <p className="min-w-60 flex-1 text-sm text-slate-700">{t('birth.submitHint')}</p>
+              <ConfirmWithCamDigiKey userId={userId} label={t('birth.submit')} onConfirm={submit} testid="portal-submit" />
+            </>
+          ) : (
+            <p className="text-sm text-amber-800">{t(openCorrection ? 'birth.waitHospital' : 'birth.notReady')}</p>
+          )}
+        </div>
+      )}
     </article>
   );
 }
@@ -705,6 +713,7 @@ function StartRequest({ token, userId, nid, initialRef }: { token: string; userI
     mutationFn: (body: { noticeRef?: string; match?: typeof match }) => call(inst.POST('/portal/me/birth-requests', { params: H(token), body })),
     onSuccess: (r) => {
       setProblem(null);
+      spotlightWhenReady(`[data-request="${r.registrationId}"]`, 4000, { block: 'start' });
       qc.setQueryData(['portal-request', r.registrationId], r);
       void qc.invalidateQueries({ queryKey: ['portal-requests', userId] });
       toast.success(t('birth.started'));
@@ -792,19 +801,31 @@ function BirthRequests({ userId, token, nid }: { userId: string; token: string; 
   });
   const requests = q.data?.requests ?? [];
   const qc = useQueryClient();
+  // Not 'live' (the preview pulls MOH and GDI over CamDX): refresh when MoI moves a request on — claimed or registered at
+  // MOH, or the commune asks for a re-confirmation (notifyCitizen).
+  const { subscribe } = useExchange();
+  useEffect(
+    () =>
+      subscribe((row) => {
+        if (!REQUEST_CHANGES.test(row.service)) return;
+        void qc.invalidateQueries({ queryKey: ['portal-request'] });
+        void qc.invalidateQueries({ queryKey: ['portal-requests', userId] });
+      }),
+    [subscribe, qc, userId],
+  );
   const asked = (who: string) => {
     if (who !== userId) throw new Error(`The portal is signed in as ${userId}, not ${who}`);
   };
-  const shown = (r: BirthRequest) => {
+  const shown = (r: BirthRequest, part?: string) => {
     qc.setQueryData(['portal-request', r.registrationId], r);
     void qc.invalidateQueries({ queryKey: ['portal-requests', userId] });
-    window.setTimeout(() => spotlight(`[data-request="${r.registrationId}"]`), 50);
+    spotlightWhenReady(`[data-request="${r.registrationId}"]${part ? ` ${part}` : ''}`, 4000, { block: 'start' });
     return r;
   };
   // Presenter remote: the parent types the child's name, then approves in CamDigiKey (submit or re-confirm).
   useRemoteCommand<{ userId: string; registrationId: string; names: Partial<Names> }>('portal.fixNames', async (p) => {
     asked(p.userId);
-    return shown(await call(inst.PATCH('/portal/me/birth-requests/{id}', { params: { ...H(token), path: { id: p.registrationId } }, body: p.names })));
+    return shown(await call(inst.PATCH('/portal/me/birth-requests/{id}', { params: { ...H(token), path: { id: p.registrationId } }, body: p.names })), '[data-testid="child-name"]');
   });
   useRemoteCommand<{ userId: string; registrationId: string; action: 'submit' | 'reconfirm' }>('portal.confirm', async (p) => {
     asked(p.userId);
@@ -878,7 +899,7 @@ function Notifications({ token, userId }: { token: string; userId: string }) {
               const url = new URL(n.link, window.location.origin);
               setParams((p) => {
                 const next = new URLSearchParams(p);
-                for (const k of ['notice', 'request', 'confirm']) next.delete(k);
+                for (const k of ['notice', 'request', 'confirm', 'school', 'enrol', 'idcard', 'passport', 'correction']) next.delete(k);
                 url.searchParams.forEach((v, k) => next.set(k, v));
                 return next;
               });
@@ -940,6 +961,12 @@ function Consents({ inbox, token, onDone }: { inbox: Inbox; token: string; onDon
 }
 
 // ── Birth records of the family (getChildren through CamDX) ────────────────
+/** MoI moved a birth request on: claimed or registered at MOH, re-confirmed, or the family was notified. */
+const REQUEST_CHANGES = /setBirthNoticeStatus|reconfirmBirthRequest|notifyCitizen/;
+
+/** A consent request was made, decided or withdrawn, or a birth waits for confirmation: the inbox may have changed. */
+const INBOX_CHANGES = /storeConsentRequest|decideStoredConsent|revokeStoredConsent|registration\.awaiting_parent|confirmRegistration/;
+
 /** A birth record is issued or corrected: the family list may have changed. */
 const FAMILY_CHANGES = /^EVENT record\.(created|corrected) \(publish\)$/;
 
@@ -1090,11 +1117,25 @@ function DataUse({ userId, token }: { userId: string; token: string }) {
 // ── The signed-in person's ID card (getIdCard through CamDX) ───────────────
 function MyIdCard({ userId, token }: { userId: string; token: string }) {
   const { t } = useTranslation();
+  const label = useFieldLabel();
   const q = useQuery({ queryKey: ['portal-id-card', userId], queryFn: () => call(inst.GET('/portal/me/id-card', { params: H(token) })) });
   if (q.isLoading) return <Spinner />;
   if (q.isError) return <Notice tone="error" title={explain(q.error)} />;
   if (!q.data?.card) return <Empty>{t('portal.noIdCard')}</Empty>;
-  return <NationalIdCard card={q.data.card} />;
+  const outdated = q.data.card.outdatedFields ?? [];
+  return (
+    <div className="space-y-3">
+      {/* A birth-record correction changed what is printed: the card stays valid until it is replaced at the ID office. */}
+      {outdated.length > 0 && (
+        <div data-testid="id-card-outdated">
+          <Notice tone="warning" title={t('correctionFollowUp.cardTitle')}>
+            {t('correctionFollowUp.cardText', { fields: outdated.map((f) => label(f)).join(', ') })}
+          </Notice>
+        </div>
+      )}
+      <NationalIdCard card={q.data.card} />
+    </div>
+  );
 }
 
 /** The portal's empty state: one quiet line, not a box (most sections are empty for most people). */
@@ -1111,6 +1152,10 @@ function Empty({ children }: { children?: ReactNode }) {
 const SHORTCUTS = [
   { id: 'request', icon: Send, key: 'portal.requestOnline' },
   { id: 'records', icon: FileText, key: 'portal.records' },
+  { id: 'corrections', icon: PenLine, key: 'correctionRequest.title' },
+  { id: 'school', icon: GraduationCap, key: 'school.myApplications' },
+  { id: 'idcards', icon: IdCard, key: 'idApply.title' },
+  { id: 'passport', icon: Plane, key: 'passport.title' },
   { id: 'consents', icon: ShieldCheck, key: 'portal.consentsTitle' },
   { id: 'data-use', icon: History, key: 'portal.dataUseTitle' },
   { id: 'id-card', icon: IdCard, key: 'portal.idCard' },
@@ -1177,12 +1222,17 @@ export default function Portal() {
   const user = session.data?.user;
   const qc = useQueryClient();
   const interval = useLiveInterval();
+  // Not 'live': reading the inbox is itself CamDX traffic (consents and confirmations are kept at MoI), so refreshing
+  // it on every message would loop. It refreshes on the messages that change it (polling mode: on its interval).
   const inbox = useQuery({
-    queryKey: ['live', 'portal-inbox', userId],
+    queryKey: ['portal-inbox', userId],
     enabled: !!token,
     queryFn: () => call(inst.GET('/portal/me/inbox', { params: H(token!) })),
     refetchInterval: interval,
   });
+  const { subscribe } = useExchange();
+  const refetchInbox = inbox.refetch;
+  useEffect(() => subscribe((row) => INBOX_CHANGES.test(row.service) && void refetchInbox()), [subscribe, refetchInbox]);
   const refresh = () => {
     void inbox.refetch();
     void qc.invalidateQueries({ queryKey: ['portal-family', userId] });
@@ -1196,6 +1246,37 @@ export default function Portal() {
     }
   }, [inbox.error, userId, qc]);
 
+  // Flow 2: the school's QR opens the portal on its form (?enrol=EF-…); a school's answer links to ?school=<application>.
+  const enrolForm = params.get('enrol');
+  const schoolParam = params.get('school');
+  const requestParam = params.get('request');
+  // Flow 3: ?idcard=<KIDC> opens the application for that child; ?idcard=status (a notification) shows the applications.
+  const idcardParam = params.get('idcard');
+  // Flow 4: ?passport=status (a notification from the passport office) shows the passport section.
+  const passportParam = params.get('passport');
+  // Flow 5: ?correction=status (the commune's answer to a correction request) shows the corrections section.
+  const correctionParam = params.get('correction');
+  const openIdCard = (kidc: string | null) => {
+    const next = new URLSearchParams(params);
+    if (kidc) next.set('idcard', kidc);
+    else next.delete('idcard');
+    setParams(next, { replace: true });
+  };
+  // Opened from a school's QR, or from a school's answer: bring that part of the page into view once it is there.
+  useEffect(() => {
+    if (!token) return;
+    if (enrolForm) spotlightWhenReady('[data-testid="school-enrol-form"]', 6000, { block: 'start' });
+    else if (schoolParam) spotlightWhenReady('[data-testid="school-applications"]', 6000, { block: 'start' });
+    else if (requestParam) spotlightWhenReady(`[data-request="${requestParam}"]`, 8000, { block: 'start' });
+    else if (idcardParam) spotlightWhenReady(idcardParam === 'status' ? '[data-testid="id-cards"]' : '[data-testid="id-apply-form"]', 8000, { block: 'start' });
+    else if (passportParam) spotlightWhenReady('[data-testid="passport"]', 8000, { block: 'start' });
+    else if (correctionParam) spotlightWhenReady('[data-testid="correction-requests"]', 8000, { block: 'start' });
+  }, [token, enrolForm, schoolParam, requestParam, idcardParam, passportParam, correctionParam]);
+  const closeParam = (k: string) => {
+    const next = new URLSearchParams(params);
+    next.delete(k);
+    setParams(next, { replace: true });
+  };
   const setAs = (id: string | null) => {
     const next = new URLSearchParams(params);
     if (id) next.set('as', id);
@@ -1215,7 +1296,14 @@ export default function Portal() {
   return (
     <Shell inst="portal" title={t('screens.portal')}>
       {!userId ? (
-        <SignIn onPick={setAs} />
+        <>
+          {enrolForm && (
+            <div className="mx-auto mb-4 max-w-5xl">
+              <Notice tone="info" title={t('school.signInToEnrol')} />
+            </div>
+          )}
+          <SignIn onPick={setAs} />
+        </>
       ) : session.isLoading ? (
         <Spinner />
       ) : session.isError || !token || !user ? (
@@ -1226,9 +1314,17 @@ export default function Portal() {
 
           <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
             <div className="min-w-0 space-y-5">
+              {enrolForm && (
+                <div id="enrol" className="scroll-mt-4">
+                  <Card title={title(GraduationCap, t('school.enrolTitle'))} className="border-emerald-300 ring-1 ring-emerald-200">
+                    <SchoolEnrolmentForm formId={enrolForm} token={token} userId={userId} onClose={() => closeParam('enrol')} />
+                  </Card>
+                </div>
+              )}
               <div id="for-you" className="scroll-mt-4">
                 <Card title={title(Inbox, t('portal.forYou'), waiting)}>
                   {inbox.isLoading ? <Spinner /> : inbox.isError ? <Notice tone="error" title={explain(inbox.error)} /> : <Waiting inbox={inbox.data!} token={token} onDone={refresh} />}
+                  <IdCardReminder token={token} userId={userId} onApply={openIdCard} />
                   <Notifications token={token} userId={userId} />
                 </Card>
               </div>
@@ -1248,6 +1344,30 @@ export default function Portal() {
               <div id="records" className="scroll-mt-4">
                 <Card title={title(FileText, t('portal.records'))}>
                   <Records userId={userId} token={token} />
+                </Card>
+              </div>
+
+              <div id="corrections" className="scroll-mt-4">
+                <Card title={title(PenLine, t('correctionRequest.title'))}>
+                  <Corrections token={token} userId={userId} />
+                </Card>
+              </div>
+
+              <div id="school" className="scroll-mt-4">
+                <Card title={title(GraduationCap, t('school.myApplications'))}>
+                  <SchoolApplications token={token} userId={userId} highlight={schoolParam} />
+                </Card>
+              </div>
+
+              <div id="idcards" className="scroll-mt-4">
+                <Card title={title(IdCard, t('idApply.title'))}>
+                  <IdCards token={token} userId={userId} openFor={idcardParam && idcardParam !== 'status' ? idcardParam : null} onOpen={openIdCard} />
+                </Card>
+              </div>
+
+              <div id="passport" className="scroll-mt-4">
+                <Card title={title(Plane, t('passport.title'))}>
+                  <Passport token={token} userId={userId} />
                 </Card>
               </div>
             </div>

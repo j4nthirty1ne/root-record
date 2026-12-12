@@ -230,6 +230,267 @@
         ]
       }
     },
+    "/moeys/enrollment-forms": {
+      "get": {
+        "operationId": "Moeys_forms",
+        "parameters": [
+          {
+            "name": "school",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "S-PP-001",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/EnrollmentFormDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "summary": "[school] The school's enrolment forms (each shown as a QR that opens it in the citizen portal)",
+        "tags": [
+          "moeys-school"
+        ]
+      }
+    },
+    "/moeys/enrollment-applications": {
+      "get": {
+        "operationId": "Moeys_clerkApplications",
+        "parameters": [
+          {
+            "name": "school",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "S-PP-001",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ClerkSchoolApplicationDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "summary": "[school] Applications parents sent from the citizen portal, with the record from MoI once it arrived",
+        "tags": [
+          "moeys-school"
+        ]
+      }
+    },
+    "/moeys/enrollment-applications/{id}/accept": {
+      "post": {
+        "operationId": "Moeys_accept",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AcceptApplicationDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SchoolApplicationDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "[school] Accept: the student record is made from the record received; the family is told in the portal",
+        "tags": [
+          "moeys-school"
+        ]
+      }
+    },
+    "/moeys/enrollment-applications/{id}/refuse": {
+      "post": {
+        "operationId": "Moeys_refuse",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefuseApplicationDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SchoolApplicationDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "[school] Refuse with a reason; the family is told in the portal",
+        "tags": [
+          "moeys-school"
+        ]
+      }
+    },
+    "/moeys/parent/forms/{id}": {
+      "get": {
+        "operationId": "Moeys_parentForm",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnrollmentFormDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
+        "summary": "[gateway only, citizen portal] getEnrollmentForm: the form behind the school’s QR",
+        "tags": [
+          "moeys-school"
+        ]
+      }
+    },
+    "/moeys/parent/applications": {
+      "post": {
+        "operationId": "Moeys_parentApply",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SchoolApplicationInDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SchoolApplicationsDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
+        "summary": "[gateway only, citizen portal] submitEnrollmentApplication: a parent applies for one or more children",
+        "tags": [
+          "moeys-school"
+        ]
+      },
+      "get": {
+        "operationId": "Moeys_parentApplications",
+        "parameters": [
+          {
+            "name": "kidcs",
+            "required": true,
+            "in": "query",
+            "description": "KIDCs of the signed-in parent’s own children (the portal got them from MoI)",
+            "schema": {
+              "example": "1760895687,1324687908",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SchoolApplicationsDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
+        "summary": "[gateway only, citizen portal] listEnrollmentApplications: these children's applications and places",
+        "tags": [
+          "moeys-school"
+        ]
+      }
+    },
     "/moeys/_probe/direct-moi/{rootRecordId}": {
       "get": {
         "operationId": "Moeys_probeDirect",
@@ -321,6 +582,18 @@
       }
     },
     "schemas": {
+      "AcceptApplicationDto": {
+        "type": "object",
+        "properties": {
+          "className": {
+            "type": "string",
+            "example": "1A"
+          }
+        },
+        "required": [
+          "className"
+        ]
+      },
       "AccessRequestDto": {
         "type": "object",
         "properties": {
@@ -402,6 +675,96 @@
           "updatedAt"
         ]
       },
+      "ClerkSchoolApplicationDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "formId": {
+            "type": "string"
+          },
+          "school": {
+            "$ref": "#/components/schemas/EnrollmentSchoolDto"
+          },
+          "schoolYear": {
+            "type": "string"
+          },
+          "rootRecordId": {
+            "type": "string"
+          },
+          "grade": {
+            "type": "number"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "SENT",
+              "RECEIVED",
+              "ACCEPTED",
+              "REFUSED",
+              "FAILED",
+              "WITHDRAWN"
+            ]
+          },
+          "className": {
+            "type": "string",
+            "nullable": true
+          },
+          "refusedReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "decidedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "contactPhone": {
+            "type": "string",
+            "nullable": true
+          },
+          "preview": {
+            "nullable": true,
+            "description": "The record from MoI (ACL ∩ consent), once RECEIVED",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PartialRecordDto"
+              }
+            ]
+          },
+          "fieldsReceived": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "studentId": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "formId",
+          "school",
+          "schoolYear",
+          "rootRecordId",
+          "grade",
+          "status",
+          "className",
+          "refusedReason",
+          "createdAt",
+          "decidedAt",
+          "contactPhone",
+          "preview",
+          "fieldsReceived",
+          "studentId"
+        ]
+      },
       "EnrollDto": {
         "type": "object",
         "properties": {
@@ -451,6 +814,96 @@
         "required": [
           "student",
           "fieldsReceived"
+        ]
+      },
+      "EnrollmentFormDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "EF-S-PP-001-2026"
+          },
+          "school": {
+            "$ref": "#/components/schemas/EnrollmentSchoolDto"
+          },
+          "schoolYear": {
+            "type": "string",
+            "example": "2026-2027"
+          },
+          "grades": {
+            "example": [
+              1,
+              2,
+              3,
+              4,
+              5,
+              6
+            ],
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "fields": {
+            "description": "Birth-record fields the school asks for (its CamDX ACL allows no more)",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "extraFields": {
+            "example": [
+              "contactPhone"
+            ],
+            "description": "What the parent types: no ministry holds it",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "OPEN",
+              "CLOSED"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "school",
+          "schoolYear",
+          "grades",
+          "fields",
+          "extraFields",
+          "status"
+        ]
+      },
+      "EnrollmentSchoolDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "nameKh": {
+            "type": "string"
+          },
+          "level": {
+            "type": "string"
+          },
+          "communeCode": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "nameKh",
+          "level",
+          "communeCode"
         ]
       },
       "FieldChangeDto": {
@@ -712,6 +1165,18 @@
           "body"
         ]
       },
+      "RefuseApplicationDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "example": "No place left in grade 1 this year"
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      },
       "ResidenceDto": {
         "type": "object",
         "properties": {
@@ -745,6 +1210,137 @@
           "province"
         ]
       },
+      "SchoolApplicationChildInDto": {
+        "type": "object",
+        "properties": {
+          "rootRecordId": {
+            "type": "string",
+            "example": "1760895687",
+            "description": "KIDC (prototype, NSPI 2017–2026): 10 digits, reserved digit 1 or 9, 8 random digits, Mod 11 check digit"
+          },
+          "grade": {
+            "type": "number",
+            "example": 1
+          },
+          "consentRequestId": {
+            "type": "string",
+            "description": "The consent request the portal created for this child (requester MOEYS, purpose SCHOOL_ENROLLMENT)"
+          }
+        },
+        "required": [
+          "rootRecordId",
+          "grade",
+          "consentRequestId"
+        ]
+      },
+      "SchoolApplicationDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "formId": {
+            "type": "string"
+          },
+          "school": {
+            "$ref": "#/components/schemas/EnrollmentSchoolDto"
+          },
+          "schoolYear": {
+            "type": "string"
+          },
+          "rootRecordId": {
+            "type": "string"
+          },
+          "grade": {
+            "type": "number"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "SENT",
+              "RECEIVED",
+              "ACCEPTED",
+              "REFUSED",
+              "FAILED",
+              "WITHDRAWN"
+            ]
+          },
+          "className": {
+            "type": "string",
+            "nullable": true
+          },
+          "refusedReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "decidedAt": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "formId",
+          "school",
+          "schoolYear",
+          "rootRecordId",
+          "grade",
+          "status",
+          "className",
+          "refusedReason",
+          "createdAt",
+          "decidedAt"
+        ]
+      },
+      "SchoolApplicationInDto": {
+        "type": "object",
+        "properties": {
+          "formId": {
+            "type": "string",
+            "example": "EF-S-PP-001-2026"
+          },
+          "children": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SchoolApplicationChildInDto"
+            }
+          },
+          "contactPhone": {
+            "type": "string",
+            "example": "012345678",
+            "description": "Typed by the parent; the portal does not keep it"
+          }
+        },
+        "required": [
+          "formId",
+          "children"
+        ]
+      },
+      "SchoolApplicationsDto": {
+        "type": "object",
+        "properties": {
+          "applications": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SchoolApplicationDto"
+            }
+          },
+          "places": {
+            "description": "Places these children already have (also those the school requested itself)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SchoolPlaceDto"
+            }
+          }
+        },
+        "required": [
+          "applications",
+          "places"
+        ]
+      },
       "SchoolDto": {
         "type": "object",
         "properties": {
@@ -770,6 +1366,26 @@
           "nameKh",
           "communeCode",
           "level"
+        ]
+      },
+      "SchoolPlaceDto": {
+        "type": "object",
+        "properties": {
+          "rootRecordId": {
+            "type": "string"
+          },
+          "schoolId": {
+            "type": "string"
+          },
+          "grade": {
+            "type": "number",
+            "nullable": true
+          }
+        },
+        "required": [
+          "rootRecordId",
+          "schoolId",
+          "grade"
         ]
       },
       "StudentDto": {

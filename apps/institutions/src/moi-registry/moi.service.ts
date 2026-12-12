@@ -37,6 +37,7 @@ import {
   isIsoDate,
   nationalIdExpiry,
   nationalIdMrz,
+  printedFieldsChanged,
   normaliseKhmerName,
   normaliseLatinName,
   normaliseCourtDecisionNo,
@@ -117,6 +118,14 @@ export type FamilyBookOutcome =
 
 /** A parent's names and date of birth, without an ID card (see createDraft). */
 export type ParentNames = Pick<ParentRecord, 'lastNameKh' | 'firstNameKh' | 'lastNameEn' | 'firstNameEn' | 'dob'>;
+
+/** The four name parts of a parent on a record, or null: nothing else (no ID number, no date of birth). */
+function namesOf(p: unknown): { lastNameKh: string; firstNameKh: string; lastNameEn: string; firstNameEn: string } | null {
+  if (!p || typeof p !== 'object') return null;
+  const o = p as Record<string, unknown>;
+  const str = (k: string) => (typeof o[k] === 'string' ? (o[k] as string) : '');
+  return { lastNameKh: str('lastNameKh'), firstNameKh: str('firstNameKh'), lastNameEn: str('lastNameEn'), firstNameEn: str('firstNameEn') };
+}
 
 @Injectable()
 export class MoiService {
@@ -606,8 +615,31 @@ export class MoiService {
         relationship: r.motherIdNumber === parentNid ? 'MOTHER' : 'FATHER',
         registeredAt: r.registeredAt.toISOString(),
         qrToken: this.qrFor(r),
+        // Assumed MoI change for Flow 2: the parents' names as on the child's own record (names only, never their ID
+        // numbers), so the parent sees in the portal exactly what a school will receive.
+        mother: namesOf(r.mother),
+        father: namesOf(r.father),
       })),
     };
+  }
+
+  /**
+   * Flow 5 (option 1): a correction changed what is printed on the person's ID card. The card stays valid (a printed card
+   * cannot change itself) but now differs from the birth record: the register marks it, and whoever decides for the
+   * person is told in the portal to get a replacement at the ID office (the replacement itself is a future plan).
+   */
+  private async flagCardIfPrintedChanged(kidc: string, changedFields: string[]) {
+    const printed = printedFieldsChanged(changedFields);
+    if (!printed.length) return;
+    const holder = await this.db.nationalIdCitizen.findUnique({ where: { rootRecordId: kidc } });
+    if (!holder) return;
+    const fields = [...new Set([...holder.outdatedFields, ...printed])];
+    await this.db.nationalIdCitizen.update({ where: { nid: holder.nid }, data: { outdatedFields: fields, outdatedAt: holder.outdatedAt ?? new Date() } });
+    try {
+      await this.gateway.call({ method: 'POST', member: MemberCode.PORTAL, service: ServiceCode.notifyCitizen, body: { subjects: [kidc], kind: 'ID_CARD_REPLACEMENT_NEEDED', link: '/portal?idcard=status' } });
+    } catch (err) {
+      this.log.warn(`notifyCitizen ID_CARD_REPLACEMENT_NEEDED failed: ${String(err)}`);
+    }
   }
 
   // ── national ID register ────────────────────────────────────────────────
@@ -636,7 +668,7 @@ export class MoiService {
       issuedDate: dateOnly(c.issuedDate),
       expiredDate: dateOnly(c.expiredDate),
     };
-    return { ...printed, mrz: nationalIdMrz(printed) };
+    return { ...printed, mrz: nationalIdMrz(printed), outdatedFields: c.outdatedFields, outdatedSince: c.outdatedAt?.toISOString() ?? null };
   }
 
   /** The holder's own card, for the digital ID card (CamDigiKey app and citizen portal). */
@@ -663,6 +695,9 @@ export class MoiService {
     if (holder) throw apiError(409, ErrorCode.ALREADY_EXISTS, `KIDC ${kidc} already holds national ID ${holder.nid}`, { nid: holder.nid });
 
     const pob = await this.place(rec.placeOfBirthCode);
+    if (dto.residenceVillageCode && !(await this.db.adminArea.findUnique({ where: { code: dto.residenceVillageCode } }))) {
+      throw apiError(422, ErrorCode.VALIDATION_FAILED, `Unknown village ${dto.residenceVillageCode}`);
+    }
     const issuedDate = todayIct();
     const entry = {
       rootRecordId: kidc,
@@ -680,7 +715,7 @@ export class MoiService {
       pobProvince: pob.province,
       pobCountry: pob.country,
       communeCode: rec.communeCode,
-      residenceVillageCode: rec.residenceVillageCode,
+      residenceVillageCode: dto.residenceVillageCode ?? rec.residenceVillageCode,
       heightCm: dto.heightCm,
       distinguishingMarks: dto.distinguishingMarks?.trim() || null,
       issuedDate: parseDateOnly(issuedDate),
@@ -1347,6 +1382,7 @@ export class MoiService {
       const notice: RecordCorrectedData = { version: updated.version, correctionType: a.type, legalBasis, changedFields };
       eventId = await this.publishSafe(EventType.RecordCorrected, kidc, notice);
       if (eventId) await this.db.recordRevision.update({ where: { id: revision.id }, data: { eventId } });
+      await this.flagCardIfPrintedChanged(kidc, changedFields);
     }
     return {
       dryRun: false,

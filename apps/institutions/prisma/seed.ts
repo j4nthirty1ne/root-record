@@ -16,7 +16,7 @@ import { allocateCertificateNo, reserveKidcs } from '../src/moi-registry/root-re
 import { PrismaClient as PassportClient } from '../src/passport/generated/prisma/client';
 import { PrismaClient as PortalClient } from '../src/portal/generated/prisma/client';
 import { loadAdminAreas, withSandboxAreas } from './admin-areas';
-import { CITIZENS, CitizenFixture, HOSPITALS, HOUSEHOLDS, REGISTRARS, SCHOOLS, scenarios, seedNotices, VILLAGES } from './fixtures';
+import { CITIZENS, CitizenFixture, HOSPITALS, HOUSEHOLDS, REGISTRARS, SCHOOLS, enrollmentForms, scenarios, seedNotices, VILLAGES } from './fixtures';
 
 const adapter = () => new PrismaPg({ connectionString: requireEnv('DATABASE_URL'), max: 2 });
 const moh = new MohClient({ adapter: adapter() });
@@ -32,6 +32,7 @@ async function wipe(): Promise<void> {
   await moh.noticeCorrectionRequest.deleteMany();
   await moh.birthNotification.deleteMany();
   await moh.hospital.deleteMany();
+  await moi.correctionRequest.deleteMany();
   await moi.recordRevision.deleteMany();
   await moi.rootRecord.deleteMany();
   await moi.registration.deleteMany();
@@ -51,6 +52,8 @@ async function wipe(): Promise<void> {
   await cdk.session.deleteMany();
   await cdk.user.deleteMany();
   await cdk.kycIdentity.deleteMany();
+  await moeys.enrollmentApplication.deleteMany();
+  await moeys.enrollmentForm.deleteMany();
   await moeys.accessRequest.deleteMany();
   await moeys.studentChangeLog.deleteMany();
   await moeys.student.deleteMany();
@@ -129,6 +132,7 @@ async function main(): Promise<void> {
       distinguishingMarks: c.distinguishingMarks,
       issuedDate: parseDateOnly(c.issuedDate),
       expiredDate: parseDateOnly(c.expiredDate),
+      rootRecordId: c.rootRecordId ?? null,
     })),
   });
 
@@ -216,7 +220,7 @@ async function main(): Promise<void> {
   const nameKh = (p: { lastNameKh: string; firstNameKh: string }) => `${p.lastNameKh} ${p.firstNameKh}`;
   const nameEn = (p: { lastNameEn: string; firstNameEn: string }) => `${p.lastNameEn} ${p.firstNameEn}`;
   await cdk.user.createMany({
-    data: CITIZENS.map((c) => ({ id: `U-${c.nid}`, nid: c.nid, nameKh: nameKh(c), nameLatin: nameEn(c), dateOfBirth: parseDateOnly(c.dob) })),
+    data: CITIZENS.map((c) => ({ id: `U-${c.nid}`, nid: c.nid, rootRecordId: c.rootRecordId ?? null, nameKh: nameKh(c), nameLatin: nameEn(c), dateOfBirth: parseDateOnly(c.dob) })),
   });
 
   // CamDigiKey KYC identity table (what info-v2.1 compares against): every adult with an ID card
@@ -236,6 +240,7 @@ async function main(): Promise<void> {
 
   // MOEYS schools
   await moeys.school.createMany({ data: SCHOOLS });
+  await moeys.enrollmentForm.createMany({ data: enrollmentForms(s.today) });
 
   // Commune police: households with their family book and residence book, written at the counter
   for (const h of HOUSEHOLDS) {

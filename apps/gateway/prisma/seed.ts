@@ -12,6 +12,7 @@ import {
   MEMBER_SUBSYSTEM,
   MemberCode,
   NATIONAL_ID_CARD_FIELDS,
+  NATIONAL_ID_CARD_STATUS_FIELDS,
   PARENT_NAME_PATHS,
   RecordField as F,
   ServiceCode,
@@ -204,6 +205,32 @@ async function main(): Promise<void> {
     ),
   );
 
+  // ── Flow 2 (enrolling at school from the school's QR form): MoEYS serves the form and takes the parent's application;
+  // the record itself still goes MoI → MoEYS through getRecord with the parent's consent.
+  const sis = subsystemId[MemberCode.MOEYS]!;
+  const getEnrollmentForm = await svc(sis, ServiceCode.getEnrollmentForm, 'GET', '/moeys/parent/forms/{path}', "The school's enrolment form behind its QR (school, year, grades, the fields it asks for)");
+  const submitEnrollmentApplication = await svc(sis, ServiceCode.submitEnrollmentApplication, 'POST', '/moeys/parent/applications', "A parent's application for one or more children, each with its consent request (the record comes from MoI with that consent)");
+  const listEnrollmentApplications = await svc(sis, ServiceCode.listEnrollmentApplications, 'GET', '/moeys/parent/applications', "These children's applications and places, with the school's answer");
+
+  // ── Flow 3 (first national ID card, applied for in the portal): GDI serves its form and takes the parent's
+  // application; the record still goes MoI → GDI through getRecord with the parent's consent.
+  const getIdApplicationForm = await svc(gdi, ServiceCode.getIdApplicationForm, 'GET', '/gdi/parent/form', 'The ID offices and the fields GDI receives with the consent');
+  const submitIdApplication = await svc(gdi, ServiceCode.submitIdApplication, 'POST', '/gdi/parent/applications', "A parent's application for a child's first national ID card (office, current address, consent request)");
+  const listIdApplications = await svc(gdi, ServiceCode.listIdApplications, 'GET', '/gdi/parent/applications', "These children's card applications and their status");
+
+  // ── Flow 4 (passport, applied for in the portal by the adult): the passport office serves its form and takes the
+  // application; the record still goes MoI → PASSPORT through getRecord with the person's own consent (18+).
+  const passportSub = subsystemId[MemberCode.PASSPORT]!;
+  const getPassportApplicationForm = await svc(passportSub, ServiceCode.getPassportApplicationForm, 'GET', '/passport/citizen/form', 'The passport offices and the fields the office receives with the consent');
+  const submitPassportApplication = await svc(passportSub, ServiceCode.submitPassportApplication, 'POST', '/passport/citizen/applications', "An adult's own passport application (office, ID number verified by CamDigiKey, consent request)");
+  const listPassportApplications = await svc(passportSub, ServiceCode.listPassportApplications, 'GET', '/passport/citizen/applications', "The person's own passport applications and their status");
+
+  // ── Flow 5 (a correction requested in the portal): MoI checks it with the commune's rules and keeps it for a clerk,
+  // who always decides; the applied correction reaches holders like any other (record.corrected, getRecordUpdate).
+  const previewCorrectionRequest = await svc(moi, ServiceCode.previewCorrectionRequest, 'POST', '/moi/correction-requests/preview', 'Check a correction asked for in the portal: old → new with the commune rules (clerical only), nothing stored');
+  const requestCorrection = await svc(moi, ServiceCode.requestCorrection, 'POST', '/moi/correction-requests', 'A correction asked for by whoever decides for the person (ID number from the portal session), kept for a commune clerk');
+  const listCorrectionRequests = await svc(moi, ServiceCode.listCorrectionRequests, 'GET', '/moi/correction-requests', 'The correctable details now and the correction requests of these records (?kidcs)');
+
   const requesters = [MemberCode.MOEYS, MemberCode.GDI, MemberCode.PASSPORT];
   const acl: Array<{ member: MemberCode; serviceId: number; fields: string[]; purposes?: string[] }> = [
     { member: MemberCode.MOH, serviceId: sendBirthSignal.id, fields: [] as string[] },
@@ -214,6 +241,16 @@ async function main(): Promise<void> {
     { member: MemberCode.MOI, serviceId: getParentIdentity.id, fields: [] as string[] },
     { member: MemberCode.MOH, serviceId: notifyCitizen.id, fields: [] as string[] },
     { member: MemberCode.MOI, serviceId: notifyCitizen.id, fields: [] as string[] },
+    // Flow 2: a school tells the family its answer (by child, never by a parent's ID number).
+    { member: MemberCode.MOEYS, serviceId: notifyCitizen.id, fields: [] as string[] },
+    // Flow 3: the ID office tells the family (by child, never by a parent's ID number).
+    { member: MemberCode.GDI, serviceId: notifyCitizen.id, fields: [] as string[] },
+    // Flow 4: the passport office tells the person (by KIDC; for an adult the portal tells the person, not the parents).
+    { member: MemberCode.PASSPORT, serviceId: notifyCitizen.id, fields: [] as string[] },
+    ...[getPassportApplicationForm, submitPassportApplication, listPassportApplications].map((svcRow) => ({ member: MemberCode.PORTAL, serviceId: svcRow.id, fields: [] as string[] })),
+    ...[previewCorrectionRequest, requestCorrection, listCorrectionRequests].map((svcRow) => ({ member: MemberCode.PORTAL, serviceId: svcRow.id, fields: [] as string[] })),
+    ...[getIdApplicationForm, submitIdApplication, listIdApplications].map((svcRow) => ({ member: MemberCode.PORTAL, serviceId: svcRow.id, fields: [] as string[] })),
+    ...[getEnrollmentForm, submitEnrollmentApplication, listEnrollmentApplications].map((svcRow) => ({ member: MemberCode.PORTAL, serviceId: svcRow.id, fields: [] as string[] })),
     ...[startBirthRequest, listBirthRequests, getBirthRequest, updateBirthRequest, submitBirthRequest, reconfirmBirthRequest, listConfirmations, ...consentStore].map(
       (svcRow) => ({ member: MemberCode.PORTAL, serviceId: svcRow.id, fields: [] as string[] }),
     ),
@@ -221,10 +258,10 @@ async function main(): Promise<void> {
     { member: MemberCode.PORTAL, serviceId: getGuardians.id, fields: [F.kidc, ...NAMES, F.dob, 'guardians', 'subjectNid'] as string[] },
     { member: MemberCode.PORTAL, serviceId: getChildren.id, fields: [] as string[] },
     { member: MemberCode.PORTAL, serviceId: confirmRegistration.id, fields: [] as string[] },
-    { member: MemberCode.GDI, serviceId: registerNationalId.id, fields: [...NATIONAL_ID_CARD_FIELDS] as string[] },
+    { member: MemberCode.GDI, serviceId: registerNationalId.id, fields: [...NATIONAL_ID_CARD_FIELDS, ...NATIONAL_ID_CARD_STATUS_FIELDS] as string[] },
     // CamDigiKey keeps the digital ID card in its app (identity only); the portal shows it too.
-    { member: MemberCode.CAMDIGIKEY, serviceId: getIdCard.id, fields: [...NATIONAL_ID_CARD_FIELDS] as string[] },
-    { member: MemberCode.PORTAL, serviceId: getIdCard.id, fields: [...NATIONAL_ID_CARD_FIELDS] as string[] },
+    { member: MemberCode.CAMDIGIKEY, serviceId: getIdCard.id, fields: [...NATIONAL_ID_CARD_FIELDS, ...NATIONAL_ID_CARD_STATUS_FIELDS] as string[] },
+    { member: MemberCode.PORTAL, serviceId: getIdCard.id, fields: [...NATIONAL_ID_CARD_FIELDS, ...NATIONAL_ID_CARD_STATUS_FIELDS] as string[] },
     { member: MemberCode.MOI, serviceId: familyBookMemberAdd.id, fields: [] as string[] },
     { member: MemberCode.PORTAL, serviceId: familyBookGet.id, fields: [] as string[] },
     ...requesters.map((member) => ({ member, serviceId: createConsentRequest.id, fields: [] as string[] })),

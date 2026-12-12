@@ -10,16 +10,30 @@ datasource db {
   schemas  = ["passport"]
 }
 
-/// Pre-filled from the root record via the gateway.
+/// Pre-filled from the root record via the gateway. Status: (SENT →) AWAITING_BIOMETRICS → ISSUED, or FAILED / WITHDRAWN.
 model PassportApplication {
   id           String   @id @default(uuid())
   rootRecordId String   @map("root_record_id")
   status       String
-  /// Fields received through the gateway (only what ACL ∩ consent allowed).
-  prefilled    Json
+  /// Fields received through the gateway (only what ACL ∩ consent allowed); null while SENT (waiting for the record).
+  prefilled    Json?
   /// [{ field, oldValue, newValue, correctionType, sourceEventId, at }]
   changeLog    Json     @default("[]") @map("change_log")
   consentId    String?  @map("consent_id")
+  /// Flow 4: OFFICE (API path, token already collected) or PORTAL (the adult applied in the citizen portal).
+  origin           String  @default("OFFICE")
+  officeId         String? @map("office_id")
+  /// The applicant's national ID number, verified by CamDigiKey (sent by the portal with the application).
+  nidNumber        String? @map("nid_number")
+  consentRequestId String? @unique @map("consent_request_id")
+  passportNumber   String? @unique @map("passport_number")
+  issuedAt         DateTime? @map("issued_at")
+  expiresAt        DateTime? @map("expires_at") @db.Date
+  /// Printed fields a later birth-record correction changed: the passport differs from the record (replacement needed).
+  outdatedFields   String[] @default([]) @map("outdated_fields")
+  outdatedAt       DateTime? @map("outdated_at")
+  errorCode        String? @map("error_code")
+  errorMessage     String? @map("error_message")
   createdAt    DateTime @default(now()) @map("created_at")
   updatedAt    DateTime @updatedAt @map("updated_at")
 

@@ -306,6 +306,19 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "checks",
+            "required": false,
+            "in": "query",
+            "description": "false: skip the automatic checks (they call MOH and GDI over CamDX); a screen that refreshes on every CamDX message asks for them only when the registration changed",
+            "schema": {
+              "enum": [
+                "true",
+                "false"
+              ],
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -1532,6 +1545,271 @@
         ]
       }
     },
+    "/moi/correction-requests/preview": {
+      "post": {
+        "operationId": "CorrectionRequests_preview",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CorrectionRequestInDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CorrectionResultDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
+        "summary": "[gateway only, citizen portal] previewCorrectionRequest: old → new with the commune’s own rules, nothing stored. Not a portal type → 422 NOT_IN_PORTAL; beyond a clerical fix → 422 COURT_ORDER_REQUIRED; not a parent on the record or the person → 403",
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
+    "/moi/correction-requests": {
+      "post": {
+        "operationId": "CorrectionRequests_request",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CorrectionRequestInDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordCorrectionRequestDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
+        "summary": "[gateway only, citizen portal] requestCorrection: the same checks, then kept for a commune clerk (one open request per record → 409 ALREADY_REQUESTED)",
+        "tags": [
+          "moi-registry"
+        ]
+      },
+      "get": {
+        "operationId": "CorrectionRequests_list",
+        "parameters": [
+          {
+            "name": "kidcs",
+            "required": true,
+            "in": "query",
+            "description": "Comma-separated KIDCs (the person’s own and their children’s)",
+            "schema": {
+              "example": "1938472610,1938472611"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordCorrectionRequestsDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
+        "summary": "[gateway only, citizen portal] listCorrectionRequests: the correctable details now and the requests of these records",
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
+    "/moi/clerk/correction-requests": {
+      "get": {
+        "operationId": "ClerkCorrectionRequests_list",
+        "parameters": [
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "description": "Comma-separated statuses (default: the open ones)",
+            "schema": {
+              "example": "PENDING,DOCUMENTS_REQUESTED",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClerkCorrectionRequestsDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "[clerk] Correction requests from the citizen portal: who asked, old → new, the family’s reason",
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
+    "/moi/clerk/correction-requests/{id}/approve": {
+      "post": {
+        "operationId": "ClerkCorrectionRequests_approve",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClerkCorrectionDecisionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordCorrectionAppliedDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "[clerk] Apply it: an ordinary correction (new version, holders told by field name, an issued ID card flagged); the family is told",
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
+    "/moi/clerk/correction-requests/{id}/ask-documents": {
+      "post": {
+        "operationId": "ClerkCorrectionRequests_askForDocuments",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClerkCorrectionNoteDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordCorrectionRequestDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "[clerk] Ask the family to bring documents to the commune office (uploading them is a future plan); the family is told",
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
+    "/moi/clerk/correction-requests/{id}/refuse": {
+      "post": {
+        "operationId": "ClerkCorrectionRequests_refuse",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClerkCorrectionNoteDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordCorrectionRequestDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "[clerk] Refuse it, with the reason; the family is told",
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
     "/moi/id-register/{nid}": {
       "get": {
         "operationId": "MoiPeople_idRegister",
@@ -2616,6 +2894,26 @@
           },
           "qrToken": {
             "type": "string"
+          },
+          "mother": {
+            "nullable": true,
+            "description": "Names only, as on the child’s record",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ParentNamesDto"
+              }
+            ]
+          },
+          "father": {
+            "nullable": true,
+            "description": "Names only, as on the child’s record",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ParentNamesDto"
+              }
+            ]
           }
         },
         "required": [
@@ -2629,7 +2927,9 @@
           "lunarDob",
           "relationship",
           "registeredAt",
-          "qrToken"
+          "qrToken",
+          "mother",
+          "father"
         ]
       },
       "ChildNameDto": {
@@ -2709,6 +3009,159 @@
           "lastNameEn",
           "firstNameEn",
           "residence"
+        ]
+      },
+      "ClerkCorrectionDecisionDto": {
+        "type": "object",
+        "properties": {
+          "clerk": {
+            "type": "string",
+            "example": "CLERK-01"
+          }
+        },
+        "required": [
+          "clerk"
+        ]
+      },
+      "ClerkCorrectionNoteDto": {
+        "type": "object",
+        "properties": {
+          "clerk": {
+            "type": "string",
+            "example": "CLERK-01"
+          },
+          "note": {
+            "type": "string",
+            "example": "Bring the hospital birth notice and your ID card to the commune office",
+            "maxLength": 300
+          }
+        },
+        "required": [
+          "clerk",
+          "note"
+        ]
+      },
+      "ClerkCorrectionRequestDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "rootRecordId": {
+            "type": "string"
+          },
+          "correctionType": {
+            "type": "string",
+            "example": "NAME_LATIN_SPELLING"
+          },
+          "changes": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "reason": {
+            "type": "string",
+            "description": "What the family wrote"
+          },
+          "requesterRole": {
+            "type": "string",
+            "enum": [
+              "GUARDIAN",
+              "SUBJECT"
+            ]
+          },
+          "baseVersion": {
+            "type": "number",
+            "description": "The record version the request was checked against"
+          },
+          "changedFields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "before": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "after": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "DOCUMENTS_REQUESTED",
+              "APPLIED",
+              "REFUSED"
+            ]
+          },
+          "clerkNote": {
+            "type": "string",
+            "nullable": true,
+            "description": "The clerk’s note: which documents to bring, or why it was refused"
+          },
+          "decidedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "appliedVersion": {
+            "type": "number",
+            "nullable": true,
+            "description": "The record version the applied correction created"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "person": {
+            "description": "The person on the record",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ChildNameDto"
+              }
+            ]
+          },
+          "requester": {
+            "$ref": "#/components/schemas/CorrectionRequesterDto"
+          },
+          "currentVersion": {
+            "type": "number",
+            "description": "The record version now (a later correction makes the clerk check again)"
+          }
+        },
+        "required": [
+          "id",
+          "rootRecordId",
+          "correctionType",
+          "changes",
+          "reason",
+          "requesterRole",
+          "baseVersion",
+          "changedFields",
+          "before",
+          "after",
+          "status",
+          "clerkNote",
+          "decidedAt",
+          "appliedVersion",
+          "createdAt",
+          "person",
+          "requester",
+          "currentVersion"
+        ]
+      },
+      "ClerkCorrectionRequestsDto": {
+        "type": "object",
+        "properties": {
+          "requests": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ClerkCorrectionRequestDto"
+            }
+          }
+        },
+        "required": [
+          "requests"
         ]
       },
       "ClerkRecordDto": {
@@ -3235,6 +3688,62 @@
           "revokedAt"
         ]
       },
+      "CorrectableDetailsDto": {
+        "type": "object",
+        "properties": {
+          "lastNameKh": {
+            "type": "string"
+          },
+          "firstNameKh": {
+            "type": "string"
+          },
+          "lastNameEn": {
+            "type": "string"
+          },
+          "firstNameEn": {
+            "type": "string"
+          },
+          "dob": {
+            "type": "string",
+            "example": "2010-05-04"
+          },
+          "placeOfBirthCode": {
+            "type": "string",
+            "description": "Village code of the place of birth"
+          },
+          "placeOfBirth": {
+            "$ref": "#/components/schemas/PlaceDto"
+          }
+        },
+        "required": [
+          "lastNameKh",
+          "firstNameKh",
+          "lastNameEn",
+          "firstNameEn",
+          "dob",
+          "placeOfBirthCode",
+          "placeOfBirth"
+        ]
+      },
+      "CorrectableRecordDto": {
+        "type": "object",
+        "properties": {
+          "kidc": {
+            "type": "string"
+          },
+          "version": {
+            "type": "number"
+          },
+          "current": {
+            "$ref": "#/components/schemas/CorrectableDetailsDto"
+          }
+        },
+        "required": [
+          "kidc",
+          "version",
+          "current"
+        ]
+      },
       "CorrectionDto": {
         "type": "object",
         "properties": {
@@ -3272,6 +3781,91 @@
           "type",
           "reason",
           "requestedBy"
+        ]
+      },
+      "CorrectionRequestInDto": {
+        "type": "object",
+        "properties": {
+          "rootRecordId": {
+            "type": "string",
+            "example": "1938472610"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "NAME_KH_SPELLING",
+              "NAME_LATIN_SPELLING",
+              "DATE_OF_BIRTH",
+              "PLACE_OF_BIRTH"
+            ],
+            "example": "NAME_LATIN_SPELLING",
+            "description": "Only the commune clerical fixes a family may ask for in the portal"
+          },
+          "changes": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string",
+              "nullable": true
+            },
+            "example": {
+              "firstNameEn": "CHANMONY"
+            }
+          },
+          "reason": {
+            "type": "string",
+            "example": "The Latin spelling on the certificate is wrong",
+            "maxLength": 300
+          },
+          "requesterNid": {
+            "type": "string",
+            "example": "100000008",
+            "description": "Who asks: from their portal session (CamDigiKey verified it at sign-in)"
+          },
+          "requesterRole": {
+            "type": "string",
+            "enum": [
+              "GUARDIAN",
+              "SUBJECT"
+            ],
+            "description": "GUARDIAN: a parent on the record; SUBJECT: the person themself (15+, with a portal account)"
+          }
+        },
+        "required": [
+          "rootRecordId",
+          "type",
+          "changes",
+          "reason",
+          "requesterNid",
+          "requesterRole"
+        ]
+      },
+      "CorrectionRequesterDto": {
+        "type": "object",
+        "properties": {
+          "nid": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "GUARDIAN",
+              "SUBJECT"
+            ]
+          },
+          "nameKh": {
+            "type": "string",
+            "nullable": true
+          },
+          "nameEn": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "nid",
+          "role",
+          "nameKh",
+          "nameEn"
         ]
       },
       "CorrectionResultDto": {
@@ -4003,6 +4597,18 @@
             "items": {
               "type": "string"
             }
+          },
+          "outdatedFields": {
+            "description": "Printed fields a later birth-record correction changed: the card differs from the record (replacement needed)",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "outdatedSince": {
+            "type": "string",
+            "nullable": true,
+            "description": "When the first such correction was made"
           }
         },
         "required": [
@@ -4342,6 +4948,29 @@
           "residence"
         ]
       },
+      "ParentNamesDto": {
+        "type": "object",
+        "properties": {
+          "lastNameKh": {
+            "type": "string"
+          },
+          "firstNameKh": {
+            "type": "string"
+          },
+          "lastNameEn": {
+            "type": "string"
+          },
+          "firstNameEn": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "lastNameKh",
+          "firstNameKh",
+          "lastNameEn",
+          "firstNameEn"
+        ]
+      },
       "ParentPatchDto": {
         "type": "object",
         "properties": {
@@ -4565,6 +5194,133 @@
           "at"
         ]
       },
+      "RecordCorrectionAppliedDto": {
+        "type": "object",
+        "properties": {
+          "request": {
+            "$ref": "#/components/schemas/RecordCorrectionRequestDto"
+          },
+          "result": {
+            "$ref": "#/components/schemas/CorrectionResultDto"
+          }
+        },
+        "required": [
+          "request",
+          "result"
+        ]
+      },
+      "RecordCorrectionRequestDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "rootRecordId": {
+            "type": "string"
+          },
+          "correctionType": {
+            "type": "string",
+            "example": "NAME_LATIN_SPELLING"
+          },
+          "changes": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "reason": {
+            "type": "string",
+            "description": "What the family wrote"
+          },
+          "requesterRole": {
+            "type": "string",
+            "enum": [
+              "GUARDIAN",
+              "SUBJECT"
+            ]
+          },
+          "baseVersion": {
+            "type": "number",
+            "description": "The record version the request was checked against"
+          },
+          "changedFields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "before": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "after": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "DOCUMENTS_REQUESTED",
+              "APPLIED",
+              "REFUSED"
+            ]
+          },
+          "clerkNote": {
+            "type": "string",
+            "nullable": true,
+            "description": "The clerk’s note: which documents to bring, or why it was refused"
+          },
+          "decidedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "appliedVersion": {
+            "type": "number",
+            "nullable": true,
+            "description": "The record version the applied correction created"
+          },
+          "createdAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "rootRecordId",
+          "correctionType",
+          "changes",
+          "reason",
+          "requesterRole",
+          "baseVersion",
+          "changedFields",
+          "before",
+          "after",
+          "status",
+          "clerkNote",
+          "decidedAt",
+          "appliedVersion",
+          "createdAt"
+        ]
+      },
+      "RecordCorrectionRequestsDto": {
+        "type": "object",
+        "properties": {
+          "records": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CorrectableRecordDto"
+            }
+          },
+          "requests": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecordCorrectionRequestDto"
+            }
+          }
+        },
+        "required": [
+          "records",
+          "requests"
+        ]
+      },
       "RecordSummaryDto": {
         "type": "object",
         "properties": {
@@ -4678,6 +5434,11 @@
             "example": "ប្រជ្រុយ ០,២ស.ម ក្រោមត្រចៀកស្តាំ",
             "maxLength": 120,
             "description": "ភិនភាគ: visible marks (mole, scar…), if any"
+          },
+          "residenceVillageCode": {
+            "type": "string",
+            "example": "12010103",
+            "description": "Assumed MoI change for Flow 3: the current address (village code) the family gave in the citizen portal and the ID office checked at the counter. Without it, the registered residence is printed"
           }
         },
         "required": [

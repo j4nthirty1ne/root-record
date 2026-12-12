@@ -1388,3 +1388,353 @@ describe('audit', () => {
     expect(JSON.stringify(d)).not.toContain(S.C.kidc);
   });
 });
+
+describe('Flow 2: enrolling at school from the school’s QR form', () => {
+  const FORM = 'EF-S-PP-003'; // Tonle Basak Primary School (grades 1–6)
+  const SCHOOL = 'S-PP-003';
+  type FeedRow = { service: string; clientMember: string; status: string; fieldsSent: string[] };
+  const feed = async () => (await request(GW).get('/exchange/feed').query({ limit: 500 }).expect(200)).body as FeedRow[];
+  const lane = async () => (await feed()).filter((r) => r.status === 'OK').map((r) => `${r.clientMember}→${r.service}`);
+  const motherC = CITIZENS.find((c) => c.nid === NID.C_MOTHER)!;
+  const clerkList = async () => (await request(INST).get('/moeys/enrollment-applications').query({ school: SCHOOL }).expect(200)).body as {
+    id: string;
+    rootRecordId: string;
+    status: string;
+    contactPhone: string | null;
+    preview: Record<string, unknown> | null;
+    fieldsReceived: string[];
+  }[];
+  const notes = async (auth: { authorization: string }) => (await request(INST).get('/portal/me/notifications').set(auth).expect(200)).body.notifications as { kind: string; link: string }[];
+
+  it('the form comes from the school over CamDX; the parent sees her children filled from MoI and which she may pick', async () => {
+    const auth = await portalLogin(NID.C_MOTHER);
+    const res = (await request(INST).get(`/portal/me/school-forms/${FORM}`).set(auth).expect(200)).body;
+    expect(res.form).toMatchObject({ id: FORM, school: { id: SCHOOL, level: 'PRIMARY' }, grades: [1, 2, 3, 4, 5, 6], extraFields: ['contactPhone'], status: 'OPEN' });
+    expect(res.form.fields).toEqual(expect.arrayContaining(['lastNameKh', 'dob', 'gender', 'mother.lastNameKh', 'father.firstNameEn']));
+    const byKidc = new Map((res.children as { kidc: string }[]).map((c) => [c.kidc, c]));
+    // Two children: DALIN (6 → grade 1) and DARA (8 → grade 3), each with the parents' names as on the record.
+    expect(byKidc.get(S.C.kidc)).toMatchObject({ firstNameEn: 'DALIN', age: 6, eligibility: { selectable: true, reason: null, suggestedGrade: 1 } });
+    expect(byKidc.get(S.C2.kidc)).toMatchObject({ firstNameEn: 'DARA', age: 8, eligibility: { selectable: true, suggestedGrade: 3 } });
+    expect(byKidc.get(S.C.kidc)).toMatchObject({ mother: { lastNameKh: motherC.lastNameKh, firstNameEn: motherC.firstNameEn } });
+    expect(JSON.stringify(res.children)).not.toMatch(/idNumber/);
+    // Someone with no children on record sees the form, and no one to pick.
+    expect((await request(INST).get(`/portal/me/school-forms/${FORM}`).set(await portalLogin(NID.STRANGER)).expect(200)).body.children).toEqual([]);
+    expect(await lane()).toEqual(expect.arrayContaining(['PORTAL→MOEYS/SIS/getEnrollmentForm', 'PORTAL→MOI/CIVIL_REGISTRY/getChildren', 'PORTAL→MOEYS/SIS/listEnrollmentApplications']));
+  });
+
+  it('one tap: one consent per child; the school gets each record from MoI (ACL ∩ consent) and answers; the parent sees it', async () => {
+    const auth = await portalLogin(NID.C_MOTHER);
+    const sent = (
+      await request(INST)
+        .post(`/portal/me/school-forms/${FORM}/apply`)
+        .set(auth)
+        .send({ children: [{ kidc: S.C.kidc, grade: 1 }, { kidc: S.C2.kidc, grade: 3 }], contactPhone: '012345678' })
+        .expect(201)
+    ).body.applications as { id: string; rootRecordId: string; status: string }[];
+    expect(sent.map((a) => [a.rootRecordId, a.status]).sort()).toEqual([[S.C2.kidc, 'SENT'], [S.C.kidc, 'SENT']].sort());
+
+    // The school pulls each record itself, with the token of its consent: it arrives filled, names of the parents only.
+    const arrived = await waitFor(async () => {
+      const rows = (await clerkList()).filter((r) => sent.some((a) => a.id === r.id));
+      return rows.length === 2 && rows.every((r) => r.status === 'RECEIVED') ? rows : null;
+    });
+    expect(arrived).toBeTruthy();
+    const dalin = (arrived as Awaited<ReturnType<typeof clerkList>>).find((r) => r.rootRecordId === S.C.kidc)!;
+    expect(dalin.preview).toMatchObject({ firstNameEn: 'DALIN', mother: { lastNameKh: motherC.lastNameKh } });
+    expect(dalin.contactPhone).toBe('012345678');
+    // Only what the form asked for (and the KIDC the school enrols the child under): ACL ∩ consent.
+    expect(dalin.fieldsReceived.sort()).toEqual(['dob', 'father', 'firstNameEn', 'firstNameKh', 'gender', 'kidc', 'lastNameEn', 'lastNameKh', 'mother']);
+    expect(JSON.stringify(dalin.preview)).not.toMatch(/idNumber|placeOfBirth/);
+    expect(await lane()).toEqual(
+      expect.arrayContaining(['PORTAL→MOEYS/SIS/submitEnrollmentApplication', 'MOEYS→PORTAL/CITIZEN_SERVICES/getConsentToken', 'MOEYS→MOI/CIVIL_REGISTRY/getRecord', 'MOEYS→PORTAL/CITIZEN_SERVICES/notifyCitizen']),
+    );
+    // The consents are hers to see (and withdraw): for MoEYS, purpose school enrolment.
+    const inbox = (await request(INST).get('/portal/me/inbox').set(auth).expect(200)).body;
+    const decisions = (inbox.recentDecisions as { requesterMember: string; purpose: string; status: string; subjectRootRecordId: string }[]).filter(
+      (d) => d.requesterMember === 'MOEYS' && d.status === 'APPROVED' && d.purpose === 'SCHOOL_ENROLLMENT',
+    );
+    expect(decisions.map((d) => d.subjectRootRecordId)).toEqual(expect.arrayContaining([S.C.kidc, S.C2.kidc]));
+
+    // The school accepts DALIN into 1A and refuses DARA; she is told in the portal and sees the answers.
+    const dara = sent.find((a) => a.rootRecordId === S.C2.kidc)!;
+    expect((await request(INST).post(`/moeys/enrollment-applications/${dalin.id}/accept`).send({ className: '1A' }).expect(200)).body).toMatchObject({ status: 'ACCEPTED', className: '1A' });
+    expect((await request(INST).post(`/moeys/enrollment-applications/${dara.id}/refuse`).send({ reason: 'No place left in grade 3' }).expect(200)).body).toMatchObject({ status: 'REFUSED' });
+    const students = (await request(INST).get('/moeys/students').query({ rootRecordId: S.C.kidc }).expect(200)).body as { schoolId: string; grade: number; className: string }[];
+    expect(students).toEqual(expect.arrayContaining([expect.objectContaining({ schoolId: SCHOOL, grade: 1, className: '1A' })]));
+    const mine = (await request(INST).get('/portal/me/school-applications').set(auth).expect(200)).body.applications as { id: string; status: string; className: string | null; refusedReason: string | null; child: { firstNameEn: string } }[];
+    expect(mine.find((a) => a.id === dalin.id)).toMatchObject({ status: 'ACCEPTED', className: '1A', child: { firstNameEn: 'DALIN' } });
+    expect(mine.find((a) => a.id === dara.id)).toMatchObject({ status: 'REFUSED', refusedReason: 'No place left in grade 3', child: { firstNameEn: 'DARA' } });
+    const kinds = (await notes(auth)).filter((n) => n.link === `/portal?school=${dalin.id}` || n.link === `/portal?school=${dara.id}`).map((n) => n.kind);
+    expect(kinds.sort()).toEqual(['SCHOOL_APPLICATION_ACCEPTED', 'SCHOOL_APPLICATION_RECEIVED', 'SCHOOL_APPLICATION_RECEIVED', 'SCHOOL_APPLICATION_REFUSED'].sort());
+
+    // Now DALIN cannot be picked again at this school; DARA (refused) can apply again.
+    const again = (await request(INST).get(`/portal/me/school-forms/${FORM}`).set(auth).expect(200)).body.children as { kidc: string; existing: string | null; eligibility: { selectable: boolean; reason: string | null } }[];
+    expect(again.find((c) => c.kidc === S.C.kidc)).toMatchObject({ existing: 'ACCEPTED', eligibility: { selectable: false, reason: 'ALREADY_APPLIED' } });
+    expect(again.find((c) => c.kidc === S.C2.kidc)).toMatchObject({ existing: 'REFUSED', eligibility: { selectable: true } });
+    const twice = await request(INST).post(`/portal/me/school-forms/${FORM}/apply`).set(auth).send({ children: [{ kidc: S.C.kidc, grade: 1 }] });
+    expect(twice.status).toBe(409);
+    expect(twice.body.error).toBe('ALREADY_APPLIED');
+  });
+
+  it('only for your own children, only through the portal, and a school never sends a parent’s ID number', async () => {
+    const stranger = await request(INST).post(`/portal/me/school-forms/${FORM}/apply`).set(await portalLogin(NID.STRANGER)).send({ children: [{ kidc: S.C2.kidc, grade: 3 }] });
+    expect(stranger.status).toBe(403);
+    expect(stranger.body.error).toBe('NOT_A_GUARDIAN');
+    const badGrade = await request(INST).post(`/portal/me/school-forms/${FORM}/apply`).set(await portalLogin(NID.C_MOTHER)).send({ children: [{ kidc: S.C2.kidc, grade: 9 }] });
+    expect(badGrade.status).toBe(422);
+    // MoEYS services for parents: the citizen portal only.
+    expect((await request(GW).get(route('MOEYS', 'SIS', 'getEnrollmentForm', FORM)).set(as('MOI', 'CIVIL_REGISTRY'))).status).toBe(403);
+    expect((await request(INST).post('/moeys/parent/applications').send({ formId: FORM, children: [] })).status).toBe(403); // no gateway signature
+    // A school notifies by child; naming a parent's ID number is refused.
+    const byNid = await request(GW).post(route('PORTAL', 'CITIZEN_SERVICES', 'notifyCitizen')).set(MOEYS).send({ nids: [NID.C_MOTHER], kind: 'SCHOOL_APPLICATION_RECEIVED', link: '/portal' });
+    expect(byNid.status).toBe(403);
+  });
+});
+
+describe('Flow 3: a first national ID card, applied for in the citizen portal', () => {
+  const OFFICE = 'GDI-PP-CKM';
+  const HOME = VILLAGES['120101']!; // the current address the mother types (Tonle Basak)
+  type FeedRow = { service: string; clientMember: string; status: string };
+  const lane = async () => ((await request(GW).get('/exchange/feed').query({ limit: 500 }).expect(200)).body as FeedRow[]).filter((r) => r.status === 'OK').map((r) => `${r.clientMember}→${r.service}`);
+  const cards = async (auth: { authorization: string }) => (await request(INST).get('/portal/me/id-cards').set(auth).expect(200)).body;
+  const notes = async (auth: { authorization: string }) => ((await request(INST).get('/portal/me/notifications').set(auth).expect(200)).body.notifications as { kind: string; link: string }[]).map((n) => n.kind);
+
+  it('from 15 the portal offers it; one confirm = the consent; GDI pulls the record; the office issues the card with the typed address', async () => {
+    const mother = await portalLogin(NID.A_MOTHER);
+    const before = await cards(mother);
+    expect(before.form.offices.map((o: { id: string }) => o.id)).toContain(OFFICE);
+    const teen = (before.children as { kidc: string; age: number; eligibility: { selectable: boolean; reason: string | null } }[]).find((c) => c.kidc === S.A2.kidc);
+    expect(teen).toMatchObject({ age: 15, eligibility: { selectable: true, reason: null } });
+    // Younger children are listed, not selectable.
+    expect((before.children as { age: number; eligibility: { reason: string | null } }[]).filter((c) => c.age < 15).every((c) => c.eligibility.reason === 'TOO_YOUNG')).toBe(true);
+
+    const sent = (await request(INST).post('/portal/me/id-cards').set(mother).send({ kidc: S.A2.kidc, officeId: OFFICE, residenceVillageCode: HOME }).expect(201)).body;
+    expect(sent).toMatchObject({ rootRecordId: S.A2.kidc, status: 'SENT', origin: 'PORTAL', office: { id: OFFICE } });
+
+    // GDI collects the consent and pulls the record from MoI itself: the teen can come to the office.
+    const ready = await waitFor(async () => {
+      const a = ((await cards(mother)).applications as { rootRecordId: string; status: string }[]).find((x) => x.rootRecordId === S.A2.kidc);
+      return a?.status === 'READY_FOR_COUNTER' ? a : null;
+    });
+    expect(ready).toBeTruthy();
+    expect(await notes(mother)).toContain('ID_APPLICATION_READY');
+    expect(await lane()).toEqual(
+      expect.arrayContaining(['PORTAL→GDI/ID_REGISTRY/getIdApplicationForm', 'PORTAL→GDI/ID_REGISTRY/submitIdApplication', 'GDI→MOI/CIVIL_REGISTRY/getRecord', 'GDI→PORTAL/CITIZEN_SERVICES/notifyCitizen']),
+    );
+
+    // At the counter: photo, fingerprints, height. The register gives the number and prints the address the mother typed.
+    const app = ((await request(INST).get('/gdi/id-applications').query({ rootRecordId: S.A2.kidc }).expect(200)).body as { id: string; status: string; officeId: string; residenceVillageCode: string }[])[0]!;
+    expect(app).toMatchObject({ status: 'AWAITING_BIOMETRICS', officeId: OFFICE, residenceVillageCode: HOME });
+    const issued = (await request(INST).post(`/gdi/id-applications/${app.id}/issue`).send({ heightCm: 158 }).expect(201)).body.application;
+    expect(issued.nid).toMatch(/^\d{9}$/);
+    expect(issued.card.address.code).toBe(HOME);
+
+    const after = await cards(mother);
+    expect((after.applications as { rootRecordId: string; status: string; nid: string }[]).find((x) => x.rootRecordId === S.A2.kidc)).toMatchObject({ status: 'ISSUED', nid: issued.nid });
+    expect((after.children as { kidc: string; eligibility: { reason: string } }[]).find((c) => c.kidc === S.A2.kidc)?.eligibility.reason).toBe('HAS_CARD');
+    expect(await notes(mother)).toContain('ID_CARD_ISSUED');
+    const twice = await request(INST).post('/portal/me/id-cards').set(mother).send({ kidc: S.A2.kidc, officeId: OFFICE, residenceVillageCode: HOME });
+    expect(twice.status).toBe(409);
+    expect(twice.body.error).toBe('HAS_CARD');
+  });
+
+  it('only a parent, only from 15, only through the portal; GDI notifies by child', async () => {
+    const stranger = await request(INST).post('/portal/me/id-cards').set(await portalLogin(NID.STRANGER)).send({ kidc: S.A2.kidc, officeId: OFFICE, residenceVillageCode: HOME });
+    expect(stranger.status).toBe(403);
+    expect(stranger.body.error).toBe('NOT_A_GUARDIAN');
+    const young = await request(INST).post('/portal/me/id-cards').set(await portalLogin(NID.C_MOTHER)).send({ kidc: S.C.kidc, officeId: OFFICE, residenceVillageCode: HOME });
+    expect(young.status).toBe(422);
+    expect(young.body.error).toBe('TOO_YOUNG');
+    expect((await request(GW).post(route('GDI', 'ID_REGISTRY', 'submitIdApplication')).set(MOEYS).send({})).status).toBe(403);
+    expect((await request(INST).post('/gdi/parent/applications').send({})).status).toBe(403); // no gateway signature
+    const byNid = await request(GW).post(route('PORTAL', 'CITIZEN_SERVICES', 'notifyCitizen')).set(as('GDI', 'ID_REGISTRY')).send({ nids: [NID.A_MOTHER], kind: 'ID_CARD_ISSUED', link: '/portal' });
+    expect(byNid.status).toBe(403);
+  });
+});
+
+describe('Flow 4: a passport, applied for in the portal by the adult themself', () => {
+  const OFFICE = 'PP-PNH';
+  type FeedRow = { service: string; clientMember: string; status: string };
+  const lane = async () => ((await request(GW).get('/exchange/feed').query({ limit: 500 }).expect(200)).body as FeedRow[]).filter((r) => r.status === 'OK').map((r) => `${r.clientMember}→${r.service}`);
+  const passport = async (auth: { authorization: string }) => (await request(INST).get('/portal/me/passport').set(auth).expect(200)).body;
+  const kinds = async (auth: { authorization: string }) => ((await request(INST).get('/portal/me/notifications').set(auth).expect(200)).body.notifications as { kind: string }[]).map((n) => n.kind);
+
+  it('an adult applies once; the office pulls the record from MoI; at the counter the passport is issued; only the person is told', async () => {
+    const mother = await portalLogin(NID.E_MOTHER); // his mother has a portal account too: she must not hear about his passport
+    const me = await portalLogin(NID.E_SON);
+    const before = await passport(me);
+    expect(before.form.offices.map((o: { id: string }) => o.id)).toContain(OFFICE);
+    expect(before.me).toMatchObject({ nid: NID.E_SON, rootRecordId: S.E2.kidc, card: { nid: NID.E_SON, lastNameEn: 'TEP', firstNameEn: 'CHANTHA' } });
+    expect(before.me.age).toBeGreaterThanOrEqual(18);
+    expect(before.eligibility).toEqual({ selectable: true, reason: null });
+
+    const sent = (await request(INST).post('/portal/me/passport').set(me).send({ officeId: OFFICE }).expect(201)).body;
+    expect(sent).toMatchObject({ rootRecordId: S.E2.kidc, status: 'SENT', origin: 'PORTAL', office: { id: OFFICE } });
+    const ready = await waitFor(async () => ((await passport(me)).applications[0]?.status === 'READY_FOR_COUNTER' ? true : null));
+    expect(ready).toBe(true);
+    expect(await lane()).toEqual(expect.arrayContaining(['PORTAL→PASSPORT/PASSPORT_REGISTRY/submitPassportApplication', 'PASSPORT→MOI/CIVIL_REGISTRY/getRecord', 'PASSPORT→PORTAL/CITIZEN_SERVICES/notifyCitizen']));
+
+    // The office has the record (its ACL: no parents' ID numbers) and his own ID number, verified by CamDigiKey.
+    const app = ((await request(INST).get('/passport/office/applications').expect(200)).body as { id: string; rootRecordId: string; nidNumber: string; prefilled: Record<string, unknown> }[]).find((a) => a.rootRecordId === S.E2.kidc)!;
+    expect(app.nidNumber).toBe(NID.E_SON);
+    expect(app.prefilled).toMatchObject({ lastNameEn: 'TEP', firstNameEn: 'CHANTHA', mother: { lastNameEn: 'NOU' } });
+    expect(JSON.stringify(app.prefilled)).not.toMatch(/idNumber/);
+
+    const issued = (await request(INST).post(`/passport/office/applications/${app.id}/issue`).expect(200)).body;
+    expect(issued.passportNumber).toMatch(/^N\d{7}$/);
+    expect(Number(issued.expiresAt.slice(0, 4)) - Number(todayIct().slice(0, 4))).toBe(10);
+    const after = await passport(me);
+    expect(after.applications[0]).toMatchObject({ status: 'ISSUED', passportNumber: issued.passportNumber });
+    expect(after.eligibility.reason).toBe('HAS_PASSPORT');
+    const again = await request(INST).post('/portal/me/passport').set(me).send({ officeId: OFFICE });
+    expect(again.status).toBe(409);
+    expect(again.body.error).toBe('HAS_PASSPORT');
+
+    expect(await kinds(me)).toEqual(expect.arrayContaining(['PASSPORT_APPLICATION_READY', 'PASSPORT_ISSUED']));
+    expect((await kinds(mother)).filter((k) => k.startsWith('PASSPORT_'))).toEqual([]);
+  });
+
+  it('a correction after the card and passport were issued: both differ from the record, the person is told (not the parents)', async () => {
+    const mother = await portalLogin(NID.E_MOTHER);
+    const me = await portalLogin(NID.E_SON);
+    const corr = await request(INST)
+      .post(`/moi/records/${S.E2.kidc}/corrections`)
+      .send({ type: 'NAME_LATIN_SPELLING', changes: { firstNameEn: 'CHANTHEA' }, reason: 'Latin spelling as in the family book', requestedBy: 'clerk' })
+      .expect(201);
+    expect(corr.body.changedFields).toEqual(['firstNameEn']);
+    // The card is not reprinted: it still shows CHANTHA, and now says it differs from the record.
+    const card = (await request(INST).get('/portal/me/id-card').set(me).expect(200)).body.card;
+    expect(card).toMatchObject({ firstNameEn: 'CHANTHA', outdatedFields: ['firstNameEn'] });
+    const flagged = await waitFor(async () => ((await passport(me)).applications[0]?.outdatedFields ?? []).includes('firstNameEn') || null);
+    expect(flagged).toBe(true);
+    expect(await kinds(me)).toEqual(expect.arrayContaining(['PASSPORT_REPLACEMENT_NEEDED']));
+    expect((await request(INST).get('/portal/me/notifications').set(me).expect(200)).body.notifications.map((n: { kind: string }) => n.kind)).toContain('ID_CARD_REPLACEMENT_NEEDED');
+    const hers = ((await request(INST).get('/portal/me/notifications').set(mother).expect(200)).body.notifications as { kind: string }[]).map((n) => n.kind);
+    expect(hers.filter((k) => k.endsWith('_REPLACEMENT_NEEDED'))).toEqual([]);
+  });
+
+  it('no digital birth record → not yet; only through the portal; the passport office notifies by person only', async () => {
+    // LIM SOPHAL has an ID card but no digital birth record: the commune first registers her paper certificate.
+    const adult = await portalLogin(NID.C_MOTHER);
+    expect((await passport(adult)).eligibility).toEqual({ selectable: false, reason: 'NO_BIRTH_RECORD' });
+    const refused = await request(INST).post('/portal/me/passport').set(adult).send({ officeId: OFFICE });
+    expect(refused.status).toBe(422);
+    expect(refused.body.error).toBe('NO_BIRTH_RECORD');
+    expect((await request(GW).post(route('PASSPORT', 'PASSPORT_REGISTRY', 'submitPassportApplication')).set(MOEYS).send({})).status).toBe(403);
+    expect((await request(INST).post('/passport/citizen/applications').send({})).status).toBe(403); // no gateway signature
+    const byNid = await request(GW).post(route('PORTAL', 'CITIZEN_SERVICES', 'notifyCitizen')).set(as('PASSPORT', 'PASSPORT_REGISTRY')).send({ nids: [NID.E_SON], kind: 'PASSPORT_ISSUED', link: '/portal' });
+    expect(byNid.status).toBe(403);
+  });
+});
+
+describe('Flow 5: a correction requested in the citizen portal', () => {
+  type FeedRow = { service: string; clientMember: string; status: string };
+  type Req = { id: string; rootRecordId: string; status: string; appliedVersion: number | null };
+  type Person = { kidc: string; role: string | null; eligibility: { selectable: boolean; reason: string | null }; current: Record<string, unknown> };
+  const lane = async () => ((await request(GW).get('/exchange/feed').query({ limit: 500 }).expect(200)).body as FeedRow[]).filter((r) => r.status === 'OK').map((r) => `${r.clientMember}→${r.service}`);
+  const view = async (auth: { authorization: string }) => (await request(INST).get('/portal/me/corrections').set(auth).expect(200)).body as { types: string[]; people: Person[]; requests: Req[] };
+  const kinds = async (auth: { authorization: string }) => ((await request(INST).get('/portal/me/notifications').set(auth).expect(200)).body.notifications as { kind: string }[]).map((n) => n.kind);
+  const FIX = { type: 'NAME_LATIN_SPELLING', changes: { firstNameEn: 'SOVANN' }, reason: 'The hospital notice says SOVANN' };
+  const MOI_AS_PORTAL = (service: string) => request(GW).post(route('MOI', 'CIVIL_REGISTRY', service)).set(as('PORTAL', 'CITIZEN_SERVICES'));
+
+  it('a parent asks and checks it first; the clerk asks for documents, then applies it: a new version, both parents told', async () => {
+    const { kidc } = await registerBirth(S.births.A, NID.A_MOTHER, { ...S.childNames.A, firstNameEn: 'SOVAN' });
+    const mother = await portalLogin(NID.A_MOTHER);
+    const father = await portalLogin(NID.A_FATHER);
+    const before = await view(mother);
+    expect([...before.types].sort()).toEqual(['DATE_OF_BIRTH', 'NAME_KH_SPELLING', 'NAME_LATIN_SPELLING', 'PLACE_OF_BIRTH']);
+    expect(before.people.find((p) => p.kidc === kidc)).toMatchObject({ role: 'GUARDIAN', eligibility: { selectable: true, reason: null }, current: { lastNameEn: 'KEO', firstNameEn: 'SOVAN' } });
+
+    // Check first: old → new with the commune's own rules; nothing is stored or applied.
+    const checked = (await request(INST).post('/portal/me/corrections/preview').set(mother).send({ kidc, ...FIX }).expect(200)).body;
+    expect(checked).toEqual({ version: 2, correctionType: 'NAME_LATIN_SPELLING', changedFields: ['firstNameEn'], before: { firstNameEn: 'SOVAN' }, after: { firstNameEn: 'SOVANN' } });
+    expect((await request(INST).get(`/moi/records/${kidc}/corrections`).expect(200)).body.currentVersion).toBe(1);
+
+    const sent = (await request(INST).post('/portal/me/corrections').set(mother).send({ kidc, ...FIX }).expect(201)).body;
+    expect(sent).toMatchObject({ rootRecordId: kidc, status: 'PENDING', requesterRole: 'GUARDIAN', baseVersion: 1, changedFields: ['firstNameEn'] });
+    // One open request per record, whichever parent asks.
+    const again = await request(INST).post('/portal/me/corrections').set(father).send({ kidc, ...FIX });
+    expect([again.status, again.body.error]).toEqual([409, 'ALREADY_REQUESTED']);
+    expect((await view(father)).people.find((p) => p.kidc === kidc)!.eligibility.reason).toBe('ALREADY_REQUESTED');
+
+    // The clerk sees who asked (ID verified by CamDigiKey at portal sign-in), old → new and the family's reason.
+    const inbox = ((await request(INST).get('/moi/clerk/correction-requests').expect(200)).body.requests as (Req & Record<string, unknown>)[]).find((r) => r.id === sent.id);
+    expect(inbox).toMatchObject({ reason: FIX.reason, currentVersion: 1, person: { firstNameEn: 'SOVAN' }, requester: { nid: NID.A_MOTHER, role: 'GUARDIAN' }, before: { firstNameEn: 'SOVAN' }, after: { firstNameEn: 'SOVANN' } });
+
+    const asked = (await request(INST).post(`/moi/clerk/correction-requests/${sent.id}/ask-documents`).send({ clerk: 'CLERK-01', note: 'Bring the hospital birth notice' }).expect(200)).body;
+    expect(asked).toMatchObject({ status: 'DOCUMENTS_REQUESTED', clerkNote: 'Bring the hospital birth notice' });
+    expect((await request(INST).get(`/moi/records/${kidc}/corrections`).expect(200)).body.currentVersion).toBe(1); // nothing applied yet
+
+    const applied = (await request(INST).post(`/moi/clerk/correction-requests/${sent.id}/approve`).send({ clerk: 'CLERK-01' }).expect(200)).body;
+    expect(applied.request).toMatchObject({ status: 'APPLIED', appliedVersion: 2 });
+    expect(applied.result).toMatchObject({ version: 2, legalBasis: 'ADMINISTRATIVE', changedFields: ['firstNameEn'], after: { firstNameEn: 'SOVANN' } });
+    const twice = await request(INST).post(`/moi/clerk/correction-requests/${sent.id}/approve`).send({ clerk: 'CLERK-01' });
+    expect([twice.status, twice.body.error]).toEqual([409, 'ALREADY_DECIDED']);
+    // An ordinary correction: the revision says who applied it and that the family asked in the portal.
+    const hist = (await request(INST).get(`/moi/records/${kidc}/corrections`).expect(200)).body;
+    expect(hist.revisions.at(-1)).toMatchObject({ version: 2, correctionType: 'NAME_LATIN_SPELLING', requestedBy: 'CLERK-01', reason: expect.stringContaining('citizen portal') });
+
+    const after = await view(mother);
+    expect(after.requests.find((r) => r.id === sent.id)).toMatchObject({ status: 'APPLIED', appliedVersion: 2 });
+    expect(after.people.find((p) => p.kidc === kidc)).toMatchObject({ current: { firstNameEn: 'SOVANN' }, eligibility: { selectable: true } });
+    // A baby: both parents decide, both are told (a kind and a link only).
+    for (const auth of [mother, father]) expect(await kinds(auth)).toEqual(expect.arrayContaining(['CORRECTION_DOCUMENTS_REQUESTED', 'CORRECTION_APPLIED']));
+    expect(await lane()).toEqual(
+      expect.arrayContaining([
+        'PORTAL→MOI/CIVIL_REGISTRY/listCorrectionRequests',
+        'PORTAL→MOI/CIVIL_REGISTRY/previewCorrectionRequest',
+        'PORTAL→MOI/CIVIL_REGISTRY/requestCorrection',
+        'MOI→PORTAL/CITIZEN_SERVICES/notifyCitizen',
+      ]),
+    );
+  });
+
+  it('beyond a clerical fix, another kind of correction, or not the one who decides: refused; the clerk may refuse too', async () => {
+    const { kidc } = await registerBirth(S.births.B, NID.B_MOTHER, { ...S.childNames.B, firstNameKh: 'សុភ័ក្រ', firstNameEn: 'SOPHEAK' });
+    const mother = await portalLogin(NID.B_MOTHER);
+    const ask = (auth: { authorization: string }, body: object, path = '') => request(INST).post(`/portal/me/corrections${path}`).set(auth).send({ kidc, reason: 'Wrong on the certificate', ...body });
+
+    const court = await ask(mother, { type: 'NAME_LATIN_SPELLING', changes: { lastNameEn: 'SAO', firstNameEn: 'VICHEKA' } }, '/preview');
+    expect([court.status, court.body.error]).toEqual([422, 'COURT_ORDER_REQUIRED']);
+    const notHere = await ask(mother, { type: 'GENDER', changes: { gender: 'M' } });
+    expect(notHere.status).toBe(400); // not a portal correction: made at the commune office
+    const stranger = await ask(await portalLogin(NID.STRANGER), { type: 'NAME_LATIN_SPELLING', changes: { firstNameEn: 'SOPHEAKK' } });
+    expect([stranger.status, stranger.body.error]).toEqual([403, 'NOT_A_GUARDIAN']);
+
+    // MoI checks it again itself: the type, and that the ID number is a parent on the record.
+    const body = { rootRecordId: kidc, reason: 'x', requesterRole: 'GUARDIAN' };
+    const gender = await MOI_AS_PORTAL('requestCorrection').send({ ...body, type: 'GENDER', changes: { gender: 'M' }, requesterNid: NID.B_MOTHER });
+    expect([gender.status, gender.body.error]).toEqual([422, 'NOT_IN_PORTAL']);
+    const notParent = await MOI_AS_PORTAL('requestCorrection').send({ ...body, type: 'NAME_LATIN_SPELLING', changes: { firstNameEn: 'SOPHEAKK' }, requesterNid: NID.STRANGER });
+    expect([notParent.status, notParent.body.error]).toEqual([403, 'NOT_A_GUARDIAN']);
+    // Only the portal, only through CamDX.
+    expect((await request(GW).post(route('MOI', 'CIVIL_REGISTRY', 'requestCorrection')).set(MOEYS).send({})).status).toBe(403);
+    expect((await request(INST).post('/moi/correction-requests').send({})).status).toBe(403);
+
+    const sent = (await ask(mother, { type: 'NAME_LATIN_SPELLING', changes: { firstNameEn: 'SOPHEAKK' } }).expect(201)).body;
+    const noNote = await request(INST).post(`/moi/clerk/correction-requests/${sent.id}/refuse`).send({ clerk: 'CLERK-01' });
+    expect(noNote.status).toBe(400);
+    const refused = (await request(INST).post(`/moi/clerk/correction-requests/${sent.id}/refuse`).send({ clerk: 'CLERK-01', note: 'The certificate matches the hospital notice' }).expect(200)).body;
+    expect(refused).toMatchObject({ status: 'REFUSED', clerkNote: 'The certificate matches the hospital notice' });
+    expect((await request(INST).get(`/moi/records/${kidc}/corrections`).expect(200)).body.currentVersion).toBe(1);
+    expect(await kinds(mother)).toContain('CORRECTION_REFUSED');
+    expect((await view(mother)).people.find((p) => p.kidc === kidc)!.eligibility).toEqual({ selectable: true, reason: null }); // may ask again
+  });
+
+  it('from 15 with a portal account the young person asks themself, not the parent', async () => {
+    const son = await portalLogin(NID.E_SON);
+    const mother = await portalLogin(NID.E_MOTHER);
+    const his = (await view(mother)).people.find((p) => p.kidc === S.E2.kidc)!;
+    expect(his.eligibility.reason).toBe('SUBJECT_MUST_APPROVE');
+    const byMother = await request(INST).post('/portal/me/corrections').set(mother).send({ kidc: S.E2.kidc, type: 'NAME_LATIN_SPELLING', changes: { firstNameEn: 'CHANTHA' }, reason: 'x' });
+    expect([byMother.status, byMother.body.error]).toEqual([403, 'SUBJECT_MUST_APPROVE']);
+
+    const me = (await view(son)).people.find((p) => p.kidc === S.E2.kidc)!;
+    expect(me).toMatchObject({ role: 'SUBJECT', eligibility: { selectable: true } });
+    const checked = (await request(INST).post('/portal/me/corrections/preview').set(son).send({ kidc: S.E2.kidc, type: 'NAME_LATIN_SPELLING', changes: { firstNameEn: 'CHANTHA' }, reason: 'As on my ID card' }).expect(200)).body;
+    expect(checked).toMatchObject({ changedFields: ['firstNameEn'], before: { firstNameEn: 'CHANTHEA' }, after: { firstNameEn: 'CHANTHA' } });
+    // MoI: as SUBJECT, the ID number must be the one on the card linked to the record.
+    const wrong = await MOI_AS_PORTAL('previewCorrectionRequest').send({ rootRecordId: S.E2.kidc, type: 'NAME_LATIN_SPELLING', changes: { firstNameEn: 'CHANTHA' }, reason: 'x', requesterNid: NID.E_MOTHER, requesterRole: 'SUBJECT' });
+    expect(wrong.status).toBe(403);
+  });
+});

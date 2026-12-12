@@ -17,7 +17,12 @@ how the prototype works. See the [README](../README.md) for the data model and A
    - [Who confirms in the portal](#who-confirms-in-the-portal)
    - [Family book after birth (future plan)](#family-book-after-birth-future-plan)
 3. [Reusing the record (school, ID office, passport)](#3-reusing-the-record-school-id-office-passport)
+   - [Enrolling at school from the school's QR form (Flow 2)](#enrolling-at-school-from-the-schools-qr-form-flow-2)
+   - [First national ID card, applied for in the portal (Flow 3)](#first-national-id-card-applied-for-in-the-portal-flow-3)
+   - [A passport, applied for in the portal (Flow 4)](#a-passport-applied-for-in-the-portal-flow-4)
 4. [Corrections](#4-corrections)
+   - [A correction asked for in the portal (Flow 5)](#a-correction-asked-for-in-the-portal-flow-5)
+   - [After a correction: ID cards and passports already issued](#after-a-correction-id-cards-and-passports-already-issued)
 5. [CamDigiKey KYC](#5-camdigikey-kyc)
 
 ## 1. System overview
@@ -392,6 +397,68 @@ What each institution can receive:
 | ID office (15+) | The whole record, both parents in full |
 | Passport (18+) | Names, date of birth, gender, place of birth, nationality, the parents' names and nationality |
 
+### Enrolling at school from the school's QR form (Flow 2)
+
+Here the parent starts, not the school. The school publishes its enrolment form as a QR. The parent scans it with the
+citizen portal and ticks one or more children. The form fills itself from the birth record. The parent confirms once,
+and the application is sent to the school. That one tap in the portal is the consent: one consent per child, for this
+school, these fields and the purpose "school enrolment". The school then pulls each record from MoI itself, exactly as
+when it asks on its own (above), so the record never passes through the portal or the phone.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant S as School (MoEYS)
+  participant P as Parent
+  participant W as Citizen portal
+  participant G as CamDX gateway
+  participant M as Commune registry (MoI)
+
+  S->>S: Enrolment form EF-… (year, grades, the fields it asks for) as a QR
+  P->>W: Scan the QR → /portal?enrol=EF-… → Login with CamDigiKey
+  W->>G: getEnrollmentForm
+  G->>S: the school's own form → "verified school"
+  W->>G: getChildren (her children, with the parents' names)
+  G->>M: signed request
+  W->>G: listEnrollmentApplications (applications already made)
+  G->>S: signed request
+  W-->>P: children filled from the record (not stored); already applied or 15+ with own account → greyed out
+  P->>W: Tick children, grade, contact phone → Confirm (= consent)
+  W->>G: storeConsentRequest per child (requester MOEYS, SCHOOL_ENROLLMENT, the form's fields)
+  W->>G: submitEnrollmentApplication { formId, children + consent request ids, contact phone }
+  G->>S: application(s): SENT
+  W->>G: approve each consent (portal-signed token) → event consent.decided
+  G->>S: consent.decided
+  S->>G: getConsentToken (once) → getRecord with the token
+  G->>M: ACL ∩ consent: names, date of birth, sex, parents' names (no ID numbers)
+  M-->>S: the record → application RECEIVED
+  S->>G: notifyCitizen { subjects: [KIDC], kind, link } (never a parent's ID number)
+  G->>W: the portal finds the child's parents at MoI → notification to those with an account
+  S->>S: Accept (class) → student record, or Refuse (reason)
+  S->>G: notifyCitizen ACCEPTED / REFUSED
+  P->>W: My school applications (listEnrollmentApplications, fetched each time)
+```
+
+**Who builds what.** The team owns only the citizen portal. The other parts are what we assume the ministries
+provide (mocked in the prototype, to confirm with them):
+
+| Owner | What | New or existing |
+|---|---|---|
+| **Citizen portal** (ours) | The QR landing page, the children picker (greyed out when not allowed), the auto-filled preview, one-tap Confirm (= one consent per child), "My school applications" | New |
+| **MoEYS must** | Serve the enrolment form (`getEnrollmentForm`); take a parent's application (`submitEnrollmentApplication`); report status (`listEnrollmentApplications`); notify the family by child (`notifyCitizen`) | New |
+| | Pull each record from MoI with the consent token (`getConsentToken`, `getRecord`) | Existing |
+| **MoI must** | List a parent's children (`getChildren`), now with the parents' names (names only) | Small change |
+| | Send the record to the school (ACL ∩ consent); store the consent | Existing |
+| **CamDX** | Register the three MoEYS services for the portal; let MoEYS use `notifyCitizen` | New entries |
+
+**Rules.**
+- Only a parent named on the child's birth record can apply.
+- A child of 15 or older with their own portal account applies themself.
+- A child already applied or enrolled at that school can't be picked again; after a refusal they can.
+- Younger than usual for the grades is only a warning: the school decides.
+- A parent without a phone gives the school the child's KIDC, and the school asks itself (the flow above). That still
+  needs a parent to approve in the portal: see [known issue 4](known-issues.md).
+
 ### First national ID card
 
 The teen has no ID card yet, so no CamDigiKey account and no portal sign-in: a parent approves the application. The teen comes in person;
@@ -425,6 +492,96 @@ sequenceDiagram
   Note over W: The teen has a portal account:<br/>from now on only the teen approves
 ```
 
+### First national ID card, applied for in the portal (Flow 3)
+
+From 15 the parent's portal shows a reminder ("Makara can get his first national ID card"). The parent opens the
+application, sees the child's details from the birth record (read-only), picks an ID office, types the current
+address, and confirms once: that is the consent for GDI. GDI pulls the record from MoI itself, the teen goes to the
+office for the photo and fingerprints, and the register gives the number and prints the address the office checked.
+With the card, the teen opens CamDigiKey and signs in; from then on the teen decides (the hand-over above).
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant P as Parent
+  participant W as Citizen portal
+  participant G as CamDX gateway
+  participant D as ID office (GDI)
+  participant M as Commune registry (MoI)
+
+  W->>G: getChildren · getIdApplicationForm · listIdApplications
+  W-->>P: "Makara is 15: apply for his first card" (under 15: not yet; applied or issued: status)
+  P->>W: ID office, current address → Confirm (= consent)
+  W->>G: storeConsentRequest (requester GDI, NATIONAL_ID_APPLICATION)
+  W->>G: submitIdApplication { office, current address, consent request }
+  G->>D: application SENT
+  W->>G: approve (portal-signed token) → consent.decided
+  G->>D: consent.decided
+  D->>G: getConsentToken (once) → getRecord
+  G->>M: the record (GDI's ACL ∩ consent)
+  D->>G: notifyCitizen { subjects: [KIDC], ID_APPLICATION_READY }
+  Note over D: The teen comes in: photo, fingerprints, height
+  D->>G: registerNationalId { height, marks, current address }
+  G->>M: new 9-digit number, card filled from the record, address as checked
+  D->>G: notifyCitizen ID_CARD_ISSUED
+```
+
+| Owner | What | New or existing |
+|---|---|---|
+| **Citizen portal** (ours) | Reminder from 15, the application (child read-only from MoI, office, current address), one Confirm = consent, status up to the hand-over | New |
+| **GDI must** | Serve its offices and fields (`getIdApplicationForm`); take a parent's application (`submitIdApplication`); report status (`listIdApplications`); notify the family by child | New |
+| | Pull the record with the consent; counter biometrics; issue the card | Existing |
+| **MoI must** | Register the card with the current address GDI checked (`registerNationalId` takes `residenceVillageCode`) | Small change |
+| **CamDX** | Register the three GDI services for the portal; let GDI use `notifyCitizen` | New entries |
+
+Today's office-starts flow (the ID office types the KIDC and asks for consent) stays as the fallback. Fees, lost or
+renewed cards, time slots and a teen with no parent on the birth record are a future plan (see
+[known-issues.md](known-issues.md#future-plan)).
+
+### A passport, applied for in the portal (Flow 4)
+
+The adult applies for themself: from 18 they have an ID card, so CamDigiKey and a portal account. Their details come
+from their ID card (the register at MoI) and their ID number was verified by CamDigiKey at sign-in; they pick a
+passport office and confirm once (their own consent). The passport office pulls the birth record from MoI (CamDX
+releases it only for 18+), the person comes in for the photo and fingerprints, and the office issues the passport
+(valid 10 years). Notifications go to the person only: for an adult, never to the parents.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant A as Adult (18+)
+  participant W as Citizen portal
+  participant G as CamDX gateway
+  participant P as Passport office
+  participant M as Commune registry (MoI)
+
+  A->>W: Login with CamDigiKey (ID number verified)
+  W->>G: getPassportApplicationForm · listPassportApplications · getIdCard
+  W-->>A: My details (from my ID card), may I apply (18+, a birth record, once)
+  A->>W: Passport office → Confirm (= my consent)
+  W->>G: storeConsentRequest (requester PASSPORT, PASSPORT_APPLICATION)
+  W->>G: submitPassportApplication { office, my ID number, consent request }
+  G->>P: application SENT
+  W->>G: approve → consent.decided
+  P->>G: getConsentToken (once) → getRecord
+  G->>M: the record (PASSPORT's ACL ∩ consent, 18+ only)
+  P->>G: notifyCitizen { subjects: [KIDC], PASSPORT_APPLICATION_READY }
+  Note over P: Photo, fingerprints at the counter
+  P->>P: Issue: number, valid 10 years
+  P->>G: notifyCitizen PASSPORT_ISSUED (the person, not the parents)
+```
+
+| Owner | What | New or existing |
+|---|---|---|
+| **Citizen portal** (ours) | Passport section (my details from my ID card, office, one confirm = my consent, status) | New |
+| **Passport office must** | Serve its offices (`getPassportApplicationForm`); take the person's application (`submitPassportApplication`); report status (`listPassportApplications`); notify the person; issue at the counter | New |
+| | Pull the record with the consent (18+) | Existing |
+| **MoI must** | Send the record with consent; the person's own ID card to the portal | Existing |
+| **CamDX** | Register the passport office's three services; let it notify by person | New entries |
+| **Web** | A minimal passport office screen (`/passport`) | New |
+
+Minors' passports, fees, express service, other passport types, renewal, lost passports and delivery are a future plan.
+
 ## 4. Corrections
 
 The commune corrects a record once. Only institutions that already hold the record are told, and only about the fields
@@ -451,6 +608,74 @@ flowchart TD
   Gd --> P
   P --> U[Update the copy + change log]
 ```
+
+### A correction asked for in the portal (Flow 5)
+
+The family no longer has to go to the commune to report a mistake. Whoever decides for the person asks in the portal:
+a parent on the record for a child, or the person themself from 15 once they have a portal account (the same rule as
+consent). Only the commune's clerical fixes can be asked for there: the spelling of the name (Khmer or Latin), the date
+of birth and the place of birth. The portal checks it first with MoI, using the same rules as the commune's own
+corrections, and shows old → new. A change only a court may order is refused at that point. A commune clerk always
+decides: applies it (an ordinary correction, so holders are told and pull as above), asks the family to bring documents
+to the office, or refuses it. The family is told each answer. Families without a phone still ask at the commune office,
+and the clerk starts the correction there.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant F as Parent (or the person, 15+)
+  participant W as Citizen portal
+  participant G as CamDX gateway
+  participant M as Commune registry (MoI)
+  participant K as Commune clerk
+  participant H as Holders (school, GDI…)
+
+  F->>W: Login with CamDigiKey (ID number verified)
+  W->>G: getChildren · listCorrectionRequests · getGuardians
+  W-->>F: The records I decide for, with the details I may ask to correct
+  F->>W: What is wrong, the right value, why → Check
+  W->>G: previewCorrectionRequest { record, change, my ID number, my role }
+  G->>M: Parent on the record (or the card holder)? Clerical? (commune rules)
+  M-->>W: old → new (or 422 COURT_ORDER_REQUIRED)
+  F->>W: Send to the commune
+  W->>G: requestCorrection → kept at MoI (PENDING)
+  K->>M: Requests from the portal: who asked, old → new, why
+  alt Proof needed
+    K->>M: Ask for documents (brought to the office)
+    M->>G: notifyCitizen CORRECTION_DOCUMENTS_REQUESTED
+  end
+  K->>M: Apply (or refuse, with the reason)
+  M->>M: Version N+1 + history (an ordinary correction)
+  M->>G: record.corrected (field names) → holders pull (getRecordUpdate)
+  G->>H: notice, then the values they hold
+  M->>G: notifyCitizen { subjects: [KIDC], CORRECTION_APPLIED }
+  G->>W: tell whoever decides for the person
+```
+
+| Owner | What | New or existing |
+|---|---|---|
+| **Citizen portal** (ours) | "Fix a mistake on a birth record": the records I decide for, what may be asked for, check (old → new), send, status and the commune's answer | New |
+| **MoI must** | Accept a correction request from the portal (`previewCorrectionRequest`, `requestCorrection`); check the requester against the record; keep it for a clerk; report status (`listCorrectionRequests`); let the clerk apply, ask for documents or refuse; notify the family | New |
+| | Clerical vs court rules, new version, holders told and pulling, the issued card flagged | Existing |
+| **CamDX** | Register MoI's three new services for the portal | New entries |
+| **Web** | Requests from the citizen portal in the commune's Corrections tab | New |
+
+Uploading documents, court-ordered changes in the portal, other kinds of correction (sex, parents, the address at
+birth) and withdrawing a request are a future plan.
+
+### After a correction: ID cards and passports already issued
+
+A printed ID card or passport cannot change itself. When a correction changes a field printed on it (names, sex, date
+or place of birth, nationality), it stays valid but now differs from the birth record:
+
+- **The national ID register (MoI)** marks the person's card ("differs from the birth record: replacement needed") and
+  tells whoever decides for the person in the portal (`ID_CARD_REPLACEMENT_NEEDED`).
+- **The passport office** (a holder, told by the usual `record.corrected` notice) marks an issued passport and tells
+  the person (`PASSPORT_REPLACEMENT_NEEDED`).
+- **The portal** shows the warning on "My national ID card" and on the passport.
+- **CamDigiKey** keeps checking against the card as printed, which still matches the card in the person's pocket.
+
+Replacing the card or passport is a future plan (with lost and renewed cards).
 
 ## 5. CamDigiKey KYC
 

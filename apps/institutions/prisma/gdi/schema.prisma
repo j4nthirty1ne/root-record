@@ -20,6 +20,10 @@ model IdApplication {
   /// [{ field, oldValue, newValue, correctionType, sourceEventId, at }]
   changeLog    Json     @default("[]") @map("change_log")
   consentId    String?  @map("consent_id")
+  /// Flow 3 (applied for in the citizen portal): the ID office the family chose, and the current address the parent
+  /// typed (a village code); the office checks it at the counter and the register prints it on the card.
+  officeId             String? @map("office_id")
+  residenceVillageCode String? @map("residence_village_code")
   /// Taken at the counter with the photo and fingerprints; printed on the card.
   heightCm            Int?      @map("height_cm")
   distinguishingMarks String?   @map("distinguishing_marks")
@@ -49,6 +53,10 @@ model AccessRequest {
   errorMessage     String?   @map("error_message")
   consentId        String?   @map("consent_id")
   applicationId    String?   @map("application_id")
+  /// OFFICE: the ID office asked (the teen at the counter); PORTAL: a parent applied in the citizen portal (Flow 3).
+  origin               String  @default("OFFICE")
+  officeId             String? @map("office_id")
+  residenceVillageCode String? @map("residence_village_code")
   createdAt        DateTime  @default(now()) @map("created_at")
   updatedAt        DateTime  @updatedAt @map("updated_at")
 

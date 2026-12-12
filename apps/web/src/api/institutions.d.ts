@@ -777,6 +777,109 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/moi/correction-requests/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** [gateway only, citizen portal] previewCorrectionRequest: old → new with the commune’s own rules, nothing stored. Not a portal type → 422 NOT_IN_PORTAL; beyond a clerical fix → 422 COURT_ORDER_REQUIRED; not a parent on the record or the person → 403 */
+        post: operations["CorrectionRequests_preview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/moi/correction-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** [gateway only, citizen portal] listCorrectionRequests: the correctable details now and the requests of these records */
+        get: operations["CorrectionRequests_list"];
+        put?: never;
+        /** [gateway only, citizen portal] requestCorrection: the same checks, then kept for a commune clerk (one open request per record → 409 ALREADY_REQUESTED) */
+        post: operations["CorrectionRequests_request"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/moi/clerk/correction-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** [clerk] Correction requests from the citizen portal: who asked, old → new, the family’s reason */
+        get: operations["ClerkCorrectionRequests_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/moi/clerk/correction-requests/{id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** [clerk] Apply it: an ordinary correction (new version, holders told by field name, an issued ID card flagged); the family is told */
+        post: operations["ClerkCorrectionRequests_approve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/moi/clerk/correction-requests/{id}/ask-documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** [clerk] Ask the family to bring documents to the commune office (uploading them is a future plan); the family is told */
+        post: operations["ClerkCorrectionRequests_askForDocuments"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/moi/clerk/correction-requests/{id}/refuse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** [clerk] Refuse it, with the reason; the family is told */
+        post: operations["ClerkCorrectionRequests_refuse"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/moi/id-register/{nid}": {
         parameters: {
             query?: never;
@@ -1436,8 +1539,130 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** [Root Record assumption] [gateway only, MOH or MOI] notifyCitizen: notify these people if they have a portal account (a kind and a link: never personal data) */
+        /** [Root Record assumption] [gateway only, MOH, MOI, MOEYS, GDI or PASSPORT] notifyCitizen: notify these people if they have a portal account (a kind and a link: never personal data) */
         post: operations["Portal_notify"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/portal/me/passport": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** [Root Record assumption] Flow 4: passport: the passport offices, my own details (my ID card), whether I may apply now (18+, a birth record, once) and my applications */
+        get: operations["Portal_passport"];
+        put?: never;
+        /** [Root Record assumption] Flow 4: apply for my passport. Confirm = my consent (requester PASSPORT); my ID number (verified by CamDigiKey) goes with it; the office pulls the record from MoI */
+        post: operations["Portal_applyForPassport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/portal/me/corrections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** [Root Record assumption] Flow 5: my record and my children’s, with the details I may ask to correct (MoI), whether I decide for each, and my correction requests */
+        get: operations["Portal_corrections"];
+        put?: never;
+        /** [Root Record assumption] Flow 5: send it to the commune (MoI requestCorrection with my ID number from my session); a clerk decides and I am told */
+        post: operations["Portal_requestCorrection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/portal/me/corrections/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** [Root Record assumption] Flow 5: check a correction first (old → new, with the commune’s rules; MoI previewCorrectionRequest). Beyond a clerical fix → 422 COURT_ORDER_REQUIRED */
+        post: operations["Portal_previewCorrection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/portal/me/id-cards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** [Root Record assumption] Flow 3: first national ID card: the ID offices (GDI), my children (MoI) with whether a card can be applied for now, and their applications (GDI) */
+        get: operations["Portal_idCards"];
+        put?: never;
+        /** [Root Record assumption] Flow 3: apply for a child’s first card. Confirm = the consent (requester GDI); GDI pulls the record from MoI; the teen goes to the office for the photo */
+        post: operations["Portal_applyForIdCard"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/portal/me/school-forms/{formId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** [Root Record assumption] Flow 2: the school's enrolment form behind its QR (getEnrollmentForm from MoEYS), with my children from MoI and whether each may be picked */
+        get: operations["Portal_schoolEnrolment"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/portal/me/school-forms/{formId}/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** [Root Record assumption] Flow 2: confirm = the consent (one per child, for this school, these fields). MoEYS gets the application and pulls each record from MoI */
+        post: operations["Portal_applyToSchool"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/portal/me/school-applications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** [Root Record assumption] Flow 2: my children's school applications with the school's answer (listEnrollmentApplications from MoEYS, never stored) */
+        get: operations["Portal_schoolApplications"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1711,6 +1936,109 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/moeys/enrollment-forms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** [school] The school's enrolment forms (each shown as a QR that opens it in the citizen portal) */
+        get: operations["Moeys_forms"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/moeys/enrollment-applications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** [school] Applications parents sent from the citizen portal, with the record from MoI once it arrived */
+        get: operations["Moeys_clerkApplications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/moeys/enrollment-applications/{id}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** [school] Accept: the student record is made from the record received; the family is told in the portal */
+        post: operations["Moeys_accept"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/moeys/enrollment-applications/{id}/refuse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** [school] Refuse with a reason; the family is told in the portal */
+        post: operations["Moeys_refuse"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/moeys/parent/forms/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** [gateway only, citizen portal] getEnrollmentForm: the form behind the school’s QR */
+        get: operations["Moeys_parentForm"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/moeys/parent/applications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** [gateway only, citizen portal] listEnrollmentApplications: these children's applications and places */
+        get: operations["Moeys_parentApplications"];
+        put?: never;
+        /** [gateway only, citizen portal] submitEnrollmentApplication: a parent applies for one or more children */
+        post: operations["Moeys_parentApply"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/moeys/_probe/direct-moi/{rootRecordId}": {
         parameters: {
             query?: never;
@@ -1828,6 +2156,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/gdi/parent/form": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** [gateway only, citizen portal] getIdApplicationForm: the ID offices and what GDI receives */
+        get: operations["Gdi_parentForm"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/gdi/parent/applications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** [gateway only, citizen portal] listIdApplications: these children's card applications and their status */
+        get: operations["Gdi_parentApplications"];
+        put?: never;
+        /** [gateway only, citizen portal] submitIdApplication: a parent applies for a child’s first card (office, current address, consent request) */
+        post: operations["Gdi_parentApply"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/gdi/events": {
         parameters: {
             query?: never;
@@ -1854,8 +2217,77 @@ export interface paths {
         };
         get: operations["Passport_list"];
         put?: never;
-        /** Passport application (18+), pre-filled via CamDX */
+        /** Passport application (18+), pre-filled via CamDX (API path: a consent token already collected) */
         post: operations["Passport_apply"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/passport/office/applications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** [passport office] Applications, with the record from MoI once it arrived */
+        get: operations["Passport_clerkList"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/passport/office/applications/{id}/issue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** [passport office] Photo and fingerprints taken: issue the passport (number, valid 10 years); the person is told in the portal */
+        post: operations["Passport_issue"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/passport/citizen/form": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** [gateway only, citizen portal] getPassportApplicationForm: the passport offices and what the office receives */
+        get: operations["Passport_citizenForm"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/passport/citizen/applications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** [gateway only, citizen portal] listPassportApplications: the person's own applications and their status */
+        get: operations["Passport_citizenApplications"];
+        put?: never;
+        /** [gateway only, citizen portal] submitPassportApplication: the adult's own application (office, ID number, consent request) */
+        post: operations["Passport_citizenApply"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1871,7 +2303,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** [gateway only] Event delivery (record.corrected) */
+        /** [gateway only] Event delivery (consent.decided, consent.revoked, record.corrected) */
         post: operations["Passport_onEvent"];
         delete?: never;
         options?: never;
@@ -3153,6 +3585,11 @@ export interface components {
              * @example ប្រជ្រុយ ០,២ស.ម ក្រោមត្រចៀកស្តាំ
              */
             distinguishingMarks?: string;
+            /**
+             * @description Assumed MoI change for Flow 3: the current address (village code) the family gave in the citizen portal and the ID office checked at the counter. Without it, the registered residence is printed
+             * @example 12010103
+             */
+            residenceVillageCode?: string;
         };
         NationalIdCardDto: {
             /**
@@ -3207,6 +3644,10 @@ export interface components {
              *     ]
              */
             mrz: string[];
+            /** @description Printed fields a later birth-record correction changed: the card differs from the record (replacement needed) */
+            outdatedFields?: string[];
+            /** @description When the first such correction was made */
+            outdatedSince?: string | null;
         };
         CorrectionDto: {
             /**
@@ -3338,6 +3779,145 @@ export interface components {
             qrToken: string;
             verifyUrl: string;
         };
+        CorrectionRequestInDto: {
+            /** @example 1938472610 */
+            rootRecordId: string;
+            /**
+             * @description Only the commune clerical fixes a family may ask for in the portal
+             * @example NAME_LATIN_SPELLING
+             * @enum {string}
+             */
+            type: "NAME_KH_SPELLING" | "NAME_LATIN_SPELLING" | "DATE_OF_BIRTH" | "PLACE_OF_BIRTH";
+            /**
+             * @example {
+             *       "firstNameEn": "CHANMONY"
+             *     }
+             */
+            changes: {
+                [key: string]: string | null;
+            };
+            /** @example The Latin spelling on the certificate is wrong */
+            reason: string;
+            /**
+             * @description Who asks: from their portal session (CamDigiKey verified it at sign-in)
+             * @example 100000008
+             */
+            requesterNid: string;
+            /**
+             * @description GUARDIAN: a parent on the record; SUBJECT: the person themself (15+, with a portal account)
+             * @enum {string}
+             */
+            requesterRole: "GUARDIAN" | "SUBJECT";
+        };
+        RecordCorrectionRequestDto: {
+            id: string;
+            rootRecordId: string;
+            /** @example NAME_LATIN_SPELLING */
+            correctionType: string;
+            changes: {
+                [key: string]: unknown;
+            };
+            /** @description What the family wrote */
+            reason: string;
+            /** @enum {string} */
+            requesterRole: "GUARDIAN" | "SUBJECT";
+            /** @description The record version the request was checked against */
+            baseVersion: number;
+            changedFields: string[];
+            before: {
+                [key: string]: unknown;
+            };
+            after: {
+                [key: string]: unknown;
+            };
+            /** @enum {string} */
+            status: "PENDING" | "DOCUMENTS_REQUESTED" | "APPLIED" | "REFUSED";
+            /** @description The clerk’s note: which documents to bring, or why it was refused */
+            clerkNote: string | null;
+            decidedAt: string | null;
+            /** @description The record version the applied correction created */
+            appliedVersion: number | null;
+            createdAt: string;
+        };
+        CorrectableDetailsDto: {
+            lastNameKh: string;
+            firstNameKh: string;
+            lastNameEn: string;
+            firstNameEn: string;
+            /** @example 2010-05-04 */
+            dob: string;
+            /** @description Village code of the place of birth */
+            placeOfBirthCode: string;
+            placeOfBirth: components["schemas"]["PlaceDto"];
+        };
+        CorrectableRecordDto: {
+            kidc: string;
+            version: number;
+            current: components["schemas"]["CorrectableDetailsDto"];
+        };
+        RecordCorrectionRequestsDto: {
+            records: components["schemas"]["CorrectableRecordDto"][];
+            requests: components["schemas"]["RecordCorrectionRequestDto"][];
+        };
+        CorrectionRequesterDto: {
+            nid: string;
+            /** @enum {string} */
+            role: "GUARDIAN" | "SUBJECT";
+            nameKh: string | null;
+            nameEn: string | null;
+        };
+        ClerkCorrectionRequestDto: {
+            id: string;
+            rootRecordId: string;
+            /** @example NAME_LATIN_SPELLING */
+            correctionType: string;
+            changes: {
+                [key: string]: unknown;
+            };
+            /** @description What the family wrote */
+            reason: string;
+            /** @enum {string} */
+            requesterRole: "GUARDIAN" | "SUBJECT";
+            /** @description The record version the request was checked against */
+            baseVersion: number;
+            changedFields: string[];
+            before: {
+                [key: string]: unknown;
+            };
+            after: {
+                [key: string]: unknown;
+            };
+            /** @enum {string} */
+            status: "PENDING" | "DOCUMENTS_REQUESTED" | "APPLIED" | "REFUSED";
+            /** @description The clerk’s note: which documents to bring, or why it was refused */
+            clerkNote: string | null;
+            decidedAt: string | null;
+            /** @description The record version the applied correction created */
+            appliedVersion: number | null;
+            createdAt: string;
+            /** @description The person on the record */
+            person: components["schemas"]["ChildNameDto"];
+            requester: components["schemas"]["CorrectionRequesterDto"];
+            /** @description The record version now (a later correction makes the clerk check again) */
+            currentVersion: number;
+        };
+        ClerkCorrectionRequestsDto: {
+            requests: components["schemas"]["ClerkCorrectionRequestDto"][];
+        };
+        ClerkCorrectionDecisionDto: {
+            /** @example CLERK-01 */
+            clerk: string;
+        };
+        RecordCorrectionAppliedDto: {
+            request: components["schemas"]["RecordCorrectionRequestDto"];
+            result: components["schemas"]["CorrectionResultDto"];
+        };
+        ClerkCorrectionNoteDto: {
+            /** @example CLERK-01 */
+            clerk: string;
+            /** @example Bring the hospital birth notice and your ID card to the commune office */
+            note: string;
+        };
         GdiIdentityDto: {
             nid: string;
             lastNameKh: string;
@@ -3376,6 +3956,12 @@ export interface components {
             /** @description Registered residence (null when not in the admin-area list) */
             residence: components["schemas"]["AdminCodesDto"] | null;
         };
+        ParentNamesDto: {
+            lastNameKh: string;
+            firstNameKh: string;
+            lastNameEn: string;
+            firstNameEn: string;
+        };
         ChildDto: {
             kidc: string;
             lastNameKh: string;
@@ -3389,6 +3975,10 @@ export interface components {
             relationship: "MOTHER" | "FATHER";
             registeredAt: string;
             qrToken: string;
+            /** @description Names only, as on the child’s record */
+            mother: components["schemas"]["ParentNamesDto"] | null;
+            /** @description Names only, as on the child’s record */
+            father: components["schemas"]["ParentNamesDto"] | null;
         };
         ChildrenDto: {
             parentNid: string;
@@ -3941,9 +4531,12 @@ export interface components {
             notifications: components["schemas"]["PortalNotificationDto"][];
         };
         NotifyInDto: {
-            nids: string[];
+            /** @description ID numbers (MOH, MOI) */
+            nids?: string[];
+            /** @description The children concerned (KIDC): their parents are notified, as on the birth record at MoI (MoEYS: it never learns the parents' ID numbers) */
+            subjects?: string[];
             /** @enum {string} */
-            kind: "BIRTH_NOTICE_REMINDER" | "BIRTH_REQUEST_RECONFIRM" | "BIRTH_REGISTERED" | "REGISTRATION_TO_CONFIRM";
+            kind: "BIRTH_NOTICE_REMINDER" | "BIRTH_REQUEST_RECONFIRM" | "BIRTH_REGISTERED" | "REGISTRATION_TO_CONFIRM" | "SCHOOL_APPLICATION_RECEIVED" | "SCHOOL_APPLICATION_ACCEPTED" | "SCHOOL_APPLICATION_REFUSED" | "ID_APPLICATION_READY" | "ID_CARD_ISSUED" | "PASSPORT_APPLICATION_READY" | "PASSPORT_ISSUED" | "ID_CARD_REPLACEMENT_NEEDED" | "PASSPORT_REPLACEMENT_NEEDED" | "CORRECTION_APPLIED" | "CORRECTION_DOCUMENTS_REQUESTED" | "CORRECTION_REFUSED";
             /**
              * @description A portal page with at most one reference: never personal data
              * @example /portal?notice=BN-1A2B3C4D
@@ -3953,6 +4546,306 @@ export interface components {
         NotifyResultDto: {
             /** @description People with a portal account who got it */
             delivered: number;
+        };
+        PortalPassportOfficeDto: {
+            id: string;
+            name: string;
+            nameKh: string;
+        };
+        PortalPassportFormDto: {
+            offices: components["schemas"]["PortalPassportOfficeDto"][];
+            fields: string[];
+            minAge: number;
+        };
+        PortalPassportMeDto: {
+            /** @description Verified by CamDigiKey at sign-in */
+            nid: string | null;
+            rootRecordId: string | null;
+            age: number;
+            /** @description The person’s own ID card, from the register at MoI */
+            card: components["schemas"]["NationalIdCardDto"] | null;
+        };
+        PortalPassportEligibilityDto: {
+            selectable: boolean;
+            /** @enum {string|null} */
+            reason: "TOO_YOUNG" | "NO_BIRTH_RECORD" | "ALREADY_APPLIED" | "HAS_PASSPORT" | null;
+        };
+        PortalPassportApplicationDto: {
+            id: string;
+            rootRecordId: string;
+            office: components["schemas"]["PortalPassportOfficeDto"] | null;
+            /** @enum {string} */
+            origin: "OFFICE" | "PORTAL";
+            /** @enum {string} */
+            status: "SENT" | "READY_FOR_COUNTER" | "ISSUED" | "FAILED" | "WITHDRAWN";
+            passportNumber: string | null;
+            issuedAt: string | null;
+            expiresAt: string | null;
+            /** @description Printed fields a later birth-record correction changed (replacement needed) */
+            outdatedFields: string[];
+            createdAt: string;
+        };
+        PortalPassportDto: {
+            form: components["schemas"]["PortalPassportFormDto"];
+            me: components["schemas"]["PortalPassportMeDto"];
+            eligibility: components["schemas"]["PortalPassportEligibilityDto"];
+            applications: components["schemas"]["PortalPassportApplicationDto"][];
+        };
+        ApplyForPassportInDto: {
+            /** @example PP-PNH */
+            officeId: string;
+        };
+        PortalCorrectableDto: {
+            lastNameKh: string;
+            firstNameKh: string;
+            lastNameEn: string;
+            firstNameEn: string;
+            dob: string;
+            /** @description Village code of the place of birth */
+            placeOfBirthCode: string;
+            placeOfBirth: components["schemas"]["PlaceDto"];
+        };
+        PortalCorrectionEligibilityDto: {
+            selectable: boolean;
+            /** @enum {string|null} */
+            reason: "SUBJECT_MUST_APPROVE" | "NOT_A_GUARDIAN" | "ALREADY_REQUESTED" | null;
+        };
+        PortalCorrectionPersonDto: {
+            /** @example 1760895687 */
+            kidc: string;
+            /** @description The signed-in person’s own record */
+            self: boolean;
+            age: number;
+            version: number;
+            /** @description The details a family may ask to correct, as on the record now (from MoI) */
+            current: components["schemas"]["PortalCorrectableDto"];
+            /**
+             * @description How this person decides for the record (null: they do not)
+             * @enum {string|null}
+             */
+            role: "GUARDIAN" | "SUBJECT" | null;
+            eligibility: components["schemas"]["PortalCorrectionEligibilityDto"];
+        };
+        PortalCorrectionRequestDto: {
+            id: string;
+            rootRecordId: string;
+            correctionType: string;
+            changes: {
+                [key: string]: unknown;
+            };
+            reason: string;
+            /** @enum {string} */
+            requesterRole: "GUARDIAN" | "SUBJECT";
+            baseVersion: number;
+            changedFields: string[];
+            before: {
+                [key: string]: unknown;
+            };
+            after: {
+                [key: string]: unknown;
+            };
+            /** @enum {string} */
+            status: "PENDING" | "DOCUMENTS_REQUESTED" | "APPLIED" | "REFUSED";
+            /** @description The commune clerk’s note: which documents to bring, or why it was refused */
+            clerkNote: string | null;
+            decidedAt: string | null;
+            appliedVersion: number | null;
+            createdAt: string;
+        };
+        PortalCorrectionsDto: {
+            /** @description What a family may ask for in the portal */
+            types: ("NAME_KH_SPELLING" | "NAME_LATIN_SPELLING" | "DATE_OF_BIRTH" | "PLACE_OF_BIRTH")[];
+            people: components["schemas"]["PortalCorrectionPersonDto"][];
+            requests: components["schemas"]["PortalCorrectionRequestDto"][];
+        };
+        PortalCorrectionInDto: {
+            /**
+             * @description KIDC (prototype, NSPI 2017–2026): 10 digits, reserved digit 1 or 9, 8 random digits, Mod 11 check digit
+             * @example 1760895687
+             */
+            kidc: string;
+            /**
+             * @example NAME_LATIN_SPELLING
+             * @enum {string}
+             */
+            type: "NAME_KH_SPELLING" | "NAME_LATIN_SPELLING" | "DATE_OF_BIRTH" | "PLACE_OF_BIRTH";
+            /**
+             * @example {
+             *       "firstNameEn": "CHANMONY"
+             *     }
+             */
+            changes: {
+                [key: string]: string;
+            };
+            /** @example The Latin spelling on the certificate is wrong */
+            reason: string;
+        };
+        PortalCorrectionPreviewDto: {
+            /** @description The record version the correction would create */
+            version: number;
+            correctionType: string;
+            changedFields: string[];
+            before: {
+                [key: string]: unknown;
+            };
+            after: {
+                [key: string]: unknown;
+            };
+        };
+        PortalIdOfficeDto: {
+            id: string;
+            name: string;
+            nameKh: string;
+            provinceCode: string;
+        };
+        PortalIdFormDto: {
+            offices: components["schemas"]["PortalIdOfficeDto"][];
+            fields: string[];
+            minAge: number;
+        };
+        PortalParentNamesDto: {
+            lastNameKh: string;
+            firstNameKh: string;
+            lastNameEn: string;
+            firstNameEn: string;
+        };
+        PortalIdEligibilityDto: {
+            selectable: boolean;
+            /** @enum {string|null} */
+            reason: "TOO_YOUNG" | "ALREADY_APPLIED" | "HAS_CARD" | "SUBJECT_MUST_APPROVE" | null;
+        };
+        PortalIdChildDto: {
+            lastNameKh: string;
+            firstNameKh: string;
+            lastNameEn: string;
+            firstNameEn: string;
+            kidc: string;
+            gender: string;
+            dob: string;
+            age: number;
+            mother: components["schemas"]["PortalParentNamesDto"] | null;
+            father: components["schemas"]["PortalParentNamesDto"] | null;
+            eligibility: components["schemas"]["PortalIdEligibilityDto"];
+        };
+        PortalIdApplicationDto: {
+            id: string;
+            rootRecordId: string;
+            office: components["schemas"]["PortalIdOfficeDto"] | null;
+            /** @enum {string} */
+            origin: "OFFICE" | "PORTAL";
+            /** @enum {string} */
+            status: "SENT" | "READY_FOR_COUNTER" | "ISSUED" | "FAILED" | "WITHDRAWN";
+            nid: string | null;
+            issuedAt: string | null;
+            createdAt: string;
+            /** @description The child's names (from MoI) */
+            child: components["schemas"]["PortalParentNamesDto"] | null;
+        };
+        PortalIdCardsDto: {
+            form: components["schemas"]["PortalIdFormDto"];
+            /** @description Your children, from MoI (pulled for this view, never stored) */
+            children: components["schemas"]["PortalIdChildDto"][];
+            applications: components["schemas"]["PortalIdApplicationDto"][];
+        };
+        ApplyForIdCardInDto: {
+            /**
+             * @description KIDC (prototype, NSPI 2017–2026): 10 digits, reserved digit 1 or 9, 8 random digits, Mod 11 check digit
+             * @example 1582736499
+             */
+            kidc: string;
+            /** @example GDI-PP-CKM */
+            officeId: string;
+            /**
+             * @description The current address (village code); the ID office checks it at the counter
+             * @example 12010103
+             */
+            residenceVillageCode: string;
+        };
+        PortalSchoolDto: {
+            id: string;
+            name: string;
+            nameKh: string;
+            level: string;
+            communeCode: string;
+        };
+        PortalSchoolFormDto: {
+            /** @example EF-S-PP-001-2026 */
+            id: string;
+            school: components["schemas"]["PortalSchoolDto"];
+            /** @example 2026-2027 */
+            schoolYear: string;
+            grades: number[];
+            /** @description Birth-record fields the school asks for */
+            fields: string[];
+            /** @description What the parent types, e.g. contactPhone */
+            extraFields: string[];
+            /** @enum {string} */
+            status: "OPEN" | "CLOSED";
+        };
+        PortalEnrolmentEligibilityDto: {
+            selectable: boolean;
+            /** @enum {string|null} */
+            reason: "ALREADY_APPLIED" | "SUBJECT_MUST_APPROVE" | null;
+            /** @enum {string|null} */
+            warning: "YOUNGER_THAN_USUAL" | null;
+            suggestedGrade: number;
+        };
+        PortalEnrolmentChildDto: {
+            lastNameKh: string;
+            firstNameKh: string;
+            lastNameEn: string;
+            firstNameEn: string;
+            /** @example 1760895687 */
+            kidc: string;
+            gender: string;
+            dob: string;
+            age: number;
+            mother: components["schemas"]["PortalParentNamesDto"] | null;
+            father: components["schemas"]["PortalParentNamesDto"] | null;
+            /** @description An application or a place at this school already */
+            existing: string | null;
+            eligibility: components["schemas"]["PortalEnrolmentEligibilityDto"];
+        };
+        PortalEnrolmentDto: {
+            form: components["schemas"]["PortalSchoolFormDto"];
+            /** @description Your children, from MoI (pulled for this view, never stored) */
+            children: components["schemas"]["PortalEnrolmentChildDto"][];
+        };
+        ApplyChildInDto: {
+            /**
+             * @description KIDC (prototype, NSPI 2017–2026): 10 digits, reserved digit 1 or 9, 8 random digits, Mod 11 check digit
+             * @example 1760895687
+             */
+            kidc: string;
+            /** @example 1 */
+            grade: number;
+        };
+        ApplyToSchoolInDto: {
+            children: components["schemas"]["ApplyChildInDto"][];
+            /**
+             * @description Goes straight to the school; the portal does not keep it
+             * @example 012345678
+             */
+            contactPhone?: string;
+        };
+        PortalSchoolApplicationDto: {
+            id: string;
+            formId: string;
+            school: components["schemas"]["PortalSchoolDto"];
+            schoolYear: string;
+            rootRecordId: string;
+            grade: number;
+            /** @enum {string} */
+            status: "SENT" | "RECEIVED" | "ACCEPTED" | "REFUSED" | "FAILED" | "WITHDRAWN";
+            className: string | null;
+            refusedReason: string | null;
+            createdAt: string;
+            decidedAt: string | null;
+            /** @description The child's names (from MoI) */
+            child: components["schemas"]["PortalParentNamesDto"] | null;
+        };
+        PortalSchoolApplicationsDto: {
+            applications: components["schemas"]["PortalSchoolApplicationDto"][];
         };
         ConfirmedDto: {
             registrationId: string;
@@ -4150,6 +5043,114 @@ export interface components {
             fieldsReceived: string[];
             gatewayRequestId?: string;
         };
+        EnrollmentSchoolDto: {
+            id: string;
+            name: string;
+            nameKh: string;
+            level: string;
+            communeCode: string;
+        };
+        EnrollmentFormDto: {
+            /** @example EF-S-PP-001-2026 */
+            id: string;
+            school: components["schemas"]["EnrollmentSchoolDto"];
+            /** @example 2026-2027 */
+            schoolYear: string;
+            /**
+             * @example [
+             *       1,
+             *       2,
+             *       3,
+             *       4,
+             *       5,
+             *       6
+             *     ]
+             */
+            grades: number[];
+            /** @description Birth-record fields the school asks for (its CamDX ACL allows no more) */
+            fields: string[];
+            /**
+             * @description What the parent types: no ministry holds it
+             * @example [
+             *       "contactPhone"
+             *     ]
+             */
+            extraFields: string[];
+            /** @enum {string} */
+            status: "OPEN" | "CLOSED";
+        };
+        ClerkSchoolApplicationDto: {
+            id: string;
+            formId: string;
+            school: components["schemas"]["EnrollmentSchoolDto"];
+            schoolYear: string;
+            rootRecordId: string;
+            grade: number;
+            /** @enum {string} */
+            status: "SENT" | "RECEIVED" | "ACCEPTED" | "REFUSED" | "FAILED" | "WITHDRAWN";
+            className: string | null;
+            refusedReason: string | null;
+            createdAt: string;
+            decidedAt: string | null;
+            contactPhone: string | null;
+            /** @description The record from MoI (ACL ∩ consent), once RECEIVED */
+            preview: components["schemas"]["PartialRecordDto"] | null;
+            fieldsReceived: string[];
+            studentId: string | null;
+        };
+        AcceptApplicationDto: {
+            /** @example 1A */
+            className: string;
+        };
+        SchoolApplicationDto: {
+            id: string;
+            formId: string;
+            school: components["schemas"]["EnrollmentSchoolDto"];
+            schoolYear: string;
+            rootRecordId: string;
+            grade: number;
+            /** @enum {string} */
+            status: "SENT" | "RECEIVED" | "ACCEPTED" | "REFUSED" | "FAILED" | "WITHDRAWN";
+            className: string | null;
+            refusedReason: string | null;
+            createdAt: string;
+            decidedAt: string | null;
+        };
+        RefuseApplicationDto: {
+            /** @example No place left in grade 1 this year */
+            reason: string;
+        };
+        SchoolApplicationChildInDto: {
+            /**
+             * @description KIDC (prototype, NSPI 2017–2026): 10 digits, reserved digit 1 or 9, 8 random digits, Mod 11 check digit
+             * @example 1760895687
+             */
+            rootRecordId: string;
+            /** @example 1 */
+            grade: number;
+            /** @description The consent request the portal created for this child (requester MOEYS, purpose SCHOOL_ENROLLMENT) */
+            consentRequestId: string;
+        };
+        SchoolApplicationInDto: {
+            /** @example EF-S-PP-001-2026 */
+            formId: string;
+            children: components["schemas"]["SchoolApplicationChildInDto"][];
+            /**
+             * @description Typed by the parent; the portal does not keep it
+             * @example 012345678
+             */
+            contactPhone?: string;
+        };
+        SchoolPlaceDto: {
+            rootRecordId: string;
+            schoolId: string;
+            grade: number | null;
+        };
+        SchoolApplicationsDto: {
+            applications: components["schemas"]["SchoolApplicationDto"][];
+            /** @description Places these children already have (also those the school requested itself) */
+            places: components["schemas"]["SchoolPlaceDto"][];
+        };
         ProbeDto: {
             attempted: string;
             status: number;
@@ -4225,6 +5226,54 @@ export interface components {
             application: components["schemas"]["IdApplicationDto"];
             gatewayRequestId: string;
         };
+        IdOfficeDto: {
+            /** @example GDI-PP-CKM */
+            id: string;
+            name: string;
+            nameKh: string;
+            /** @example 12 */
+            provinceCode: string;
+        };
+        IdApplicationFormDto: {
+            offices: components["schemas"]["IdOfficeDto"][];
+            /** @description Birth-record fields GDI receives with the consent (its CamDX ACL) */
+            fields: string[];
+            /** @example 15 */
+            minAge: number;
+        };
+        SubmitIdApplicationInDto: {
+            /**
+             * @description KIDC (prototype, NSPI 2017–2026): 10 digits, reserved digit 1 or 9, 8 random digits, Mod 11 check digit
+             * @example 1582736499
+             */
+            rootRecordId: string;
+            /** @example GDI-PP-CKM */
+            officeId: string;
+            /**
+             * @description The current address the parent typed (village code); the office checks it at the counter
+             * @example 12010103
+             */
+            residenceVillageCode: string;
+            /** @description The consent request the portal created (requester GDI, purpose NATIONAL_ID_APPLICATION) */
+            consentRequestId: string;
+        };
+        IdApplicationStatusDto: {
+            /** @description The GDI request id */
+            id: string;
+            rootRecordId: string;
+            office: components["schemas"]["IdOfficeDto"] | null;
+            /** @enum {string} */
+            origin: "OFFICE" | "PORTAL";
+            /** @enum {string} */
+            status: "SENT" | "READY_FOR_COUNTER" | "ISSUED" | "FAILED" | "WITHDRAWN";
+            /** @description The national ID number, once issued */
+            nid: string | null;
+            issuedAt: string | null;
+            createdAt: string;
+        };
+        IdApplicationsStatusDto: {
+            applications: components["schemas"]["IdApplicationStatusDto"][];
+        };
         PassportApplicationDto: {
             /**
              * @description KIDC (prototype, NSPI 2017–2026): 10 digits, reserved digit 1 or 9, 8 random digits, Mod 11 check digit
@@ -4232,6 +5281,74 @@ export interface components {
              */
             rootRecordId: string;
             consentToken: string;
+        };
+        PassportOfficeDto: {
+            /** @example PP-PNH */
+            id: string;
+            name: string;
+            nameKh: string;
+        };
+        ClerkPassportApplicationDto: {
+            id: string;
+            rootRecordId: string;
+            office: components["schemas"]["PassportOfficeDto"] | null;
+            /** @enum {string} */
+            origin: "OFFICE" | "PORTAL";
+            /** @enum {string} */
+            status: "SENT" | "READY_FOR_COUNTER" | "ISSUED" | "FAILED" | "WITHDRAWN";
+            passportNumber: string | null;
+            issuedAt: string | null;
+            expiresAt: string | null;
+            /** @description Printed fields a later birth-record correction changed (replacement needed) */
+            outdatedFields: string[];
+            createdAt: string;
+            /** @description From the birth record (MoI), once it arrived */
+            prefilled: components["schemas"]["PartialRecordDto"] | null;
+            /** @description The applicant's ID number (verified by CamDigiKey, sent by the portal) */
+            nidNumber: string | null;
+            errorCode: string | null;
+            errorMessage: string | null;
+        };
+        PassportFormDto: {
+            offices: components["schemas"]["PassportOfficeDto"][];
+            /** @description Birth-record fields the passport office receives with the consent */
+            fields: string[];
+            /** @example 18 */
+            minAge: number;
+        };
+        SubmitPassportApplicationInDto: {
+            /**
+             * @description KIDC (prototype, NSPI 2017–2026): 10 digits, reserved digit 1 or 9, 8 random digits, Mod 11 check digit
+             * @example 1938472616
+             */
+            rootRecordId: string;
+            /**
+             * @description The applicant's national ID number, verified by CamDigiKey
+             * @example 100000011
+             */
+            nidNumber: string;
+            /** @example PP-PNH */
+            officeId: string;
+            /** @description The consent request the portal created (requester PASSPORT, purpose PASSPORT_APPLICATION) */
+            consentRequestId: string;
+        };
+        PassportStatusDto: {
+            id: string;
+            rootRecordId: string;
+            office: components["schemas"]["PassportOfficeDto"] | null;
+            /** @enum {string} */
+            origin: "OFFICE" | "PORTAL";
+            /** @enum {string} */
+            status: "SENT" | "READY_FOR_COUNTER" | "ISSUED" | "FAILED" | "WITHDRAWN";
+            passportNumber: string | null;
+            issuedAt: string | null;
+            expiresAt: string | null;
+            /** @description Printed fields a later birth-record correction changed (replacement needed) */
+            outdatedFields: string[];
+            createdAt: string;
+        };
+        PassportStatusesDto: {
+            applications: components["schemas"]["PassportStatusDto"][];
         };
         BirthRecordRefInDto: {
             /** @example 120101 */
@@ -4812,7 +5929,10 @@ export interface operations {
     };
     Registrations_get: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description false: skip the automatic checks (they call MOH and GDI over CamDX); a screen that refreshes on every CamDX message asks for them only when the registration changed */
+                checks?: "true" | "false";
+            };
             header?: never;
             path: {
                 id: string;
@@ -5544,6 +6664,171 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CertificateDto"];
+                };
+            };
+        };
+    };
+    CorrectionRequests_preview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CorrectionRequestInDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CorrectionResultDto"];
+                };
+            };
+        };
+    };
+    CorrectionRequests_list: {
+        parameters: {
+            query: {
+                /** @description Comma-separated KIDCs (the person’s own and their children’s) */
+                kidcs: unknown;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordCorrectionRequestsDto"];
+                };
+            };
+        };
+    };
+    CorrectionRequests_request: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CorrectionRequestInDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordCorrectionRequestDto"];
+                };
+            };
+        };
+    };
+    ClerkCorrectionRequests_list: {
+        parameters: {
+            query?: {
+                /** @description Comma-separated statuses (default: the open ones) */
+                status?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClerkCorrectionRequestsDto"];
+                };
+            };
+        };
+    };
+    ClerkCorrectionRequests_approve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClerkCorrectionDecisionDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordCorrectionAppliedDto"];
+                };
+            };
+        };
+    };
+    ClerkCorrectionRequests_askForDocuments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClerkCorrectionNoteDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordCorrectionRequestDto"];
+                };
+            };
+        };
+    };
+    ClerkCorrectionRequests_refuse: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClerkCorrectionNoteDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordCorrectionRequestDto"];
                 };
             };
         };
@@ -6459,6 +7744,240 @@ export interface operations {
             };
         };
     };
+    Portal_passport: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortalPassportDto"];
+                };
+            };
+        };
+    };
+    Portal_applyForPassport: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApplyForPassportInDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortalPassportApplicationDto"];
+                };
+            };
+        };
+    };
+    Portal_corrections: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortalCorrectionsDto"];
+                };
+            };
+        };
+    };
+    Portal_requestCorrection: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PortalCorrectionInDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortalCorrectionRequestDto"];
+                };
+            };
+        };
+    };
+    Portal_previewCorrection: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PortalCorrectionInDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortalCorrectionPreviewDto"];
+                };
+            };
+        };
+    };
+    Portal_idCards: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortalIdCardsDto"];
+                };
+            };
+        };
+    };
+    Portal_applyForIdCard: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApplyForIdCardInDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortalIdApplicationDto"];
+                };
+            };
+        };
+    };
+    Portal_schoolEnrolment: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path: {
+                formId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortalEnrolmentDto"];
+                };
+            };
+        };
+    };
+    Portal_applyToSchool: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path: {
+                formId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApplyToSchoolInDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortalSchoolApplicationsDto"];
+                };
+            };
+        };
+    };
+    Portal_schoolApplications: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortalSchoolApplicationsDto"];
+                };
+            };
+        };
+    };
     Portal_confirm: {
         parameters: {
             query?: never;
@@ -6826,6 +8345,164 @@ export interface operations {
             };
         };
     };
+    Moeys_forms: {
+        parameters: {
+            query?: {
+                school?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnrollmentFormDto"][];
+                };
+            };
+        };
+    };
+    Moeys_clerkApplications: {
+        parameters: {
+            query?: {
+                school?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClerkSchoolApplicationDto"][];
+                };
+            };
+        };
+    };
+    Moeys_accept: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AcceptApplicationDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SchoolApplicationDto"];
+                };
+            };
+        };
+    };
+    Moeys_refuse: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RefuseApplicationDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SchoolApplicationDto"];
+                };
+            };
+        };
+    };
+    Moeys_parentForm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnrollmentFormDto"];
+                };
+            };
+        };
+    };
+    Moeys_parentApplications: {
+        parameters: {
+            query: {
+                /** @description KIDCs of the signed-in parent’s own children (the portal got them from MoI) */
+                kidcs: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SchoolApplicationsDto"];
+                };
+            };
+        };
+    };
+    Moeys_parentApply: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SchoolApplicationInDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SchoolApplicationsDto"];
+                };
+            };
+        };
+    };
     Moeys_probeDirect: {
         parameters: {
             query?: never;
@@ -7021,6 +8698,70 @@ export interface operations {
             };
         };
     };
+    Gdi_parentForm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IdApplicationFormDto"];
+                };
+            };
+        };
+    };
+    Gdi_parentApplications: {
+        parameters: {
+            query: {
+                /** @description KIDCs of the signed-in parent’s own children (the portal got them from MoI) */
+                kidcs: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IdApplicationsStatusDto"];
+                };
+            };
+        };
+    };
+    Gdi_parentApply: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SubmitIdApplicationInDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IdApplicationStatusDto"];
+                };
+            };
+        };
+    };
     Gdi_onEvent: {
         parameters: {
             query?: never;
@@ -7079,6 +8820,110 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    Passport_clerkList: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClerkPassportApplicationDto"][];
+                };
+            };
+        };
+    };
+    Passport_issue: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClerkPassportApplicationDto"];
+                };
+            };
+        };
+    };
+    Passport_citizenForm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PassportFormDto"];
+                };
+            };
+        };
+    };
+    Passport_citizenApplications: {
+        parameters: {
+            query: {
+                /** @description The signed-in person's own KIDC */
+                kidc: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PassportStatusesDto"];
+                };
+            };
+        };
+    };
+    Passport_citizenApply: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SubmitPassportApplicationInDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PassportStatusDto"];
+                };
             };
         };
     };

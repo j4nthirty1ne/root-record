@@ -767,6 +767,19 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "checks",
+            "required": false,
+            "in": "query",
+            "description": "false: skip the automatic checks (they call MOH and GDI over CamDX); a screen that refreshes on every CamDX message asks for them only when the registration changed",
+            "schema": {
+              "enum": [
+                "true",
+                "false"
+              ],
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -1988,6 +2001,271 @@
           }
         },
         "summary": "[clerk] Data for the printable certificate copy (សេចក្តីចម្លងសំបុត្រកំណើត) incl. signed QR",
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
+    "/moi/correction-requests/preview": {
+      "post": {
+        "operationId": "CorrectionRequests_preview",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CorrectionRequestInDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CorrectionResultDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
+        "summary": "[gateway only, citizen portal] previewCorrectionRequest: old → new with the commune’s own rules, nothing stored. Not a portal type → 422 NOT_IN_PORTAL; beyond a clerical fix → 422 COURT_ORDER_REQUIRED; not a parent on the record or the person → 403",
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
+    "/moi/correction-requests": {
+      "post": {
+        "operationId": "CorrectionRequests_request",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CorrectionRequestInDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordCorrectionRequestDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
+        "summary": "[gateway only, citizen portal] requestCorrection: the same checks, then kept for a commune clerk (one open request per record → 409 ALREADY_REQUESTED)",
+        "tags": [
+          "moi-registry"
+        ]
+      },
+      "get": {
+        "operationId": "CorrectionRequests_list",
+        "parameters": [
+          {
+            "name": "kidcs",
+            "required": true,
+            "in": "query",
+            "description": "Comma-separated KIDCs (the person’s own and their children’s)",
+            "schema": {
+              "example": "1938472610,1938472611"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordCorrectionRequestsDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
+        "summary": "[gateway only, citizen portal] listCorrectionRequests: the correctable details now and the requests of these records",
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
+    "/moi/clerk/correction-requests": {
+      "get": {
+        "operationId": "ClerkCorrectionRequests_list",
+        "parameters": [
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "description": "Comma-separated statuses (default: the open ones)",
+            "schema": {
+              "example": "PENDING,DOCUMENTS_REQUESTED",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClerkCorrectionRequestsDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "[clerk] Correction requests from the citizen portal: who asked, old → new, the family’s reason",
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
+    "/moi/clerk/correction-requests/{id}/approve": {
+      "post": {
+        "operationId": "ClerkCorrectionRequests_approve",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClerkCorrectionDecisionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordCorrectionAppliedDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "[clerk] Apply it: an ordinary correction (new version, holders told by field name, an issued ID card flagged); the family is told",
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
+    "/moi/clerk/correction-requests/{id}/ask-documents": {
+      "post": {
+        "operationId": "ClerkCorrectionRequests_askForDocuments",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClerkCorrectionNoteDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordCorrectionRequestDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "[clerk] Ask the family to bring documents to the commune office (uploading them is a future plan); the family is told",
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
+    "/moi/clerk/correction-requests/{id}/refuse": {
+      "post": {
+        "operationId": "ClerkCorrectionRequests_refuse",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClerkCorrectionNoteDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordCorrectionRequestDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "[clerk] Refuse it, with the reason; the family is told",
         "tags": [
           "moi-registry"
         ]
@@ -3563,7 +3841,437 @@
             "gateway-signature": []
           }
         ],
-        "summary": "[Root Record assumption] [gateway only, MOH or MOI] notifyCitizen: notify these people if they have a portal account (a kind and a link: never personal data)",
+        "summary": "[Root Record assumption] [gateway only, MOH, MOI, MOEYS, GDI or PASSPORT] notifyCitizen: notify these people if they have a portal account (a kind and a link: never personal data)",
+        "tags": [
+          "Portal",
+          "portal"
+        ]
+      }
+    },
+    "/portal/me/passport": {
+      "get": {
+        "operationId": "Portal_passport",
+        "parameters": [
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortalPassportDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "[Root Record assumption] Flow 4: passport: the passport offices, my own details (my ID card), whether I may apply now (18+, a birth record, once) and my applications",
+        "tags": [
+          "Portal",
+          "portal"
+        ]
+      },
+      "post": {
+        "operationId": "Portal_applyForPassport",
+        "parameters": [
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyForPassportInDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortalPassportApplicationDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "[Root Record assumption] Flow 4: apply for my passport. Confirm = my consent (requester PASSPORT); my ID number (verified by CamDigiKey) goes with it; the office pulls the record from MoI",
+        "tags": [
+          "Portal",
+          "portal"
+        ]
+      }
+    },
+    "/portal/me/corrections": {
+      "get": {
+        "operationId": "Portal_corrections",
+        "parameters": [
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortalCorrectionsDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "[Root Record assumption] Flow 5: my record and my children’s, with the details I may ask to correct (MoI), whether I decide for each, and my correction requests",
+        "tags": [
+          "Portal",
+          "portal"
+        ]
+      },
+      "post": {
+        "operationId": "Portal_requestCorrection",
+        "parameters": [
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PortalCorrectionInDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortalCorrectionRequestDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "[Root Record assumption] Flow 5: send it to the commune (MoI requestCorrection with my ID number from my session); a clerk decides and I am told",
+        "tags": [
+          "Portal",
+          "portal"
+        ]
+      }
+    },
+    "/portal/me/corrections/preview": {
+      "post": {
+        "operationId": "Portal_previewCorrection",
+        "parameters": [
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PortalCorrectionInDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortalCorrectionPreviewDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "[Root Record assumption] Flow 5: check a correction first (old → new, with the commune’s rules; MoI previewCorrectionRequest). Beyond a clerical fix → 422 COURT_ORDER_REQUIRED",
+        "tags": [
+          "Portal",
+          "portal"
+        ]
+      }
+    },
+    "/portal/me/id-cards": {
+      "get": {
+        "operationId": "Portal_idCards",
+        "parameters": [
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortalIdCardsDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "[Root Record assumption] Flow 3: first national ID card: the ID offices (GDI), my children (MoI) with whether a card can be applied for now, and their applications (GDI)",
+        "tags": [
+          "Portal",
+          "portal"
+        ]
+      },
+      "post": {
+        "operationId": "Portal_applyForIdCard",
+        "parameters": [
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyForIdCardInDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortalIdApplicationDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "[Root Record assumption] Flow 3: apply for a child’s first card. Confirm = the consent (requester GDI); GDI pulls the record from MoI; the teen goes to the office for the photo",
+        "tags": [
+          "Portal",
+          "portal"
+        ]
+      }
+    },
+    "/portal/me/school-forms/{formId}": {
+      "get": {
+        "operationId": "Portal_schoolEnrolment",
+        "parameters": [
+          {
+            "name": "formId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortalEnrolmentDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "[Root Record assumption] Flow 2: the school's enrolment form behind its QR (getEnrollmentForm from MoEYS), with my children from MoI and whether each may be picked",
+        "tags": [
+          "Portal",
+          "portal"
+        ]
+      }
+    },
+    "/portal/me/school-forms/{formId}/apply": {
+      "post": {
+        "operationId": "Portal_applyToSchool",
+        "parameters": [
+          {
+            "name": "formId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyToSchoolInDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortalSchoolApplicationsDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "[Root Record assumption] Flow 2: confirm = the consent (one per child, for this school, these fields). MoEYS gets the application and pulls each record from MoI",
+        "tags": [
+          "Portal",
+          "portal"
+        ]
+      }
+    },
+    "/portal/me/school-applications": {
+      "get": {
+        "operationId": "Portal_schoolApplications",
+        "parameters": [
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortalSchoolApplicationsDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "[Root Record assumption] Flow 2: my children's school applications with the school's answer (listEnrollmentApplications from MoEYS, never stored)",
         "tags": [
           "Portal",
           "portal"
@@ -4146,6 +4854,267 @@
         ]
       }
     },
+    "/moeys/enrollment-forms": {
+      "get": {
+        "operationId": "Moeys_forms",
+        "parameters": [
+          {
+            "name": "school",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "S-PP-001",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/EnrollmentFormDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "summary": "[school] The school's enrolment forms (each shown as a QR that opens it in the citizen portal)",
+        "tags": [
+          "moeys-school"
+        ]
+      }
+    },
+    "/moeys/enrollment-applications": {
+      "get": {
+        "operationId": "Moeys_clerkApplications",
+        "parameters": [
+          {
+            "name": "school",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "S-PP-001",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ClerkSchoolApplicationDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "summary": "[school] Applications parents sent from the citizen portal, with the record from MoI once it arrived",
+        "tags": [
+          "moeys-school"
+        ]
+      }
+    },
+    "/moeys/enrollment-applications/{id}/accept": {
+      "post": {
+        "operationId": "Moeys_accept",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AcceptApplicationDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SchoolApplicationDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "[school] Accept: the student record is made from the record received; the family is told in the portal",
+        "tags": [
+          "moeys-school"
+        ]
+      }
+    },
+    "/moeys/enrollment-applications/{id}/refuse": {
+      "post": {
+        "operationId": "Moeys_refuse",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefuseApplicationDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SchoolApplicationDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "[school] Refuse with a reason; the family is told in the portal",
+        "tags": [
+          "moeys-school"
+        ]
+      }
+    },
+    "/moeys/parent/forms/{id}": {
+      "get": {
+        "operationId": "Moeys_parentForm",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnrollmentFormDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
+        "summary": "[gateway only, citizen portal] getEnrollmentForm: the form behind the school’s QR",
+        "tags": [
+          "moeys-school"
+        ]
+      }
+    },
+    "/moeys/parent/applications": {
+      "post": {
+        "operationId": "Moeys_parentApply",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SchoolApplicationInDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SchoolApplicationsDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
+        "summary": "[gateway only, citizen portal] submitEnrollmentApplication: a parent applies for one or more children",
+        "tags": [
+          "moeys-school"
+        ]
+      },
+      "get": {
+        "operationId": "Moeys_parentApplications",
+        "parameters": [
+          {
+            "name": "kidcs",
+            "required": true,
+            "in": "query",
+            "description": "KIDCs of the signed-in parent’s own children (the portal got them from MoI)",
+            "schema": {
+              "example": "1760895687,1324687908",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SchoolApplicationsDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
+        "summary": "[gateway only, citizen portal] listEnrollmentApplications: these children's applications and places",
+        "tags": [
+          "moeys-school"
+        ]
+      }
+    },
     "/moeys/_probe/direct-moi/{rootRecordId}": {
       "get": {
         "operationId": "Moeys_probeDirect",
@@ -4426,6 +5395,106 @@
         ]
       }
     },
+    "/gdi/parent/form": {
+      "get": {
+        "operationId": "Gdi_parentForm",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdApplicationFormDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
+        "summary": "[gateway only, citizen portal] getIdApplicationForm: the ID offices and what GDI receives",
+        "tags": [
+          "gdi-id"
+        ]
+      }
+    },
+    "/gdi/parent/applications": {
+      "post": {
+        "operationId": "Gdi_parentApply",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubmitIdApplicationInDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdApplicationStatusDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
+        "summary": "[gateway only, citizen portal] submitIdApplication: a parent applies for a child’s first card (office, current address, consent request)",
+        "tags": [
+          "gdi-id"
+        ]
+      },
+      "get": {
+        "operationId": "Gdi_parentApplications",
+        "parameters": [
+          {
+            "name": "kidcs",
+            "required": true,
+            "in": "query",
+            "description": "KIDCs of the signed-in parent’s own children (the portal got them from MoI)",
+            "schema": {
+              "example": "1582736499",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdApplicationsStatusDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
+        "summary": "[gateway only, citizen portal] listIdApplications: these children's card applications and their status",
+        "tags": [
+          "gdi-id"
+        ]
+      }
+    },
     "/gdi/events": {
       "post": {
         "operationId": "Gdi_onEvent",
@@ -4470,7 +5539,7 @@
             "description": ""
           }
         },
-        "summary": "Passport application (18+), pre-filled via CamDX",
+        "summary": "Passport application (18+), pre-filled via CamDX (API path: a consent token already collected)",
         "tags": [
           "passport"
         ]
@@ -4497,6 +5566,162 @@
         ]
       }
     },
+    "/passport/office/applications": {
+      "get": {
+        "operationId": "Passport_clerkList",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ClerkPassportApplicationDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "summary": "[passport office] Applications, with the record from MoI once it arrived",
+        "tags": [
+          "passport"
+        ]
+      }
+    },
+    "/passport/office/applications/{id}/issue": {
+      "post": {
+        "operationId": "Passport_issue",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClerkPassportApplicationDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "[passport office] Photo and fingerprints taken: issue the passport (number, valid 10 years); the person is told in the portal",
+        "tags": [
+          "passport"
+        ]
+      }
+    },
+    "/passport/citizen/form": {
+      "get": {
+        "operationId": "Passport_citizenForm",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PassportFormDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
+        "summary": "[gateway only, citizen portal] getPassportApplicationForm: the passport offices and what the office receives",
+        "tags": [
+          "passport"
+        ]
+      }
+    },
+    "/passport/citizen/applications": {
+      "post": {
+        "operationId": "Passport_citizenApply",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubmitPassportApplicationInDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PassportStatusDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
+        "summary": "[gateway only, citizen portal] submitPassportApplication: the adult's own application (office, ID number, consent request)",
+        "tags": [
+          "passport"
+        ]
+      },
+      "get": {
+        "operationId": "Passport_citizenApplications",
+        "parameters": [
+          {
+            "name": "kidc",
+            "required": true,
+            "in": "query",
+            "description": "The signed-in person's own KIDC",
+            "schema": {
+              "example": "1938472616",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PassportStatusesDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
+        "summary": "[gateway only, citizen portal] listPassportApplications: the person's own applications and their status",
+        "tags": [
+          "passport"
+        ]
+      }
+    },
     "/passport/events": {
       "post": {
         "operationId": "Passport_onEvent",
@@ -4516,7 +5741,7 @@
             "description": ""
           }
         },
-        "summary": "[gateway only] Event delivery (record.corrected)",
+        "summary": "[gateway only] Event delivery (consent.decided, consent.revoked, record.corrected)",
         "tags": [
           "passport"
         ]
@@ -8366,6 +9591,11 @@
             "example": "ប្រជ្រុយ ០,២ស.ម ក្រោមត្រចៀកស្តាំ",
             "maxLength": 120,
             "description": "ភិនភាគ: visible marks (mole, scar…), if any"
+          },
+          "residenceVillageCode": {
+            "type": "string",
+            "example": "12010103",
+            "description": "Assumed MoI change for Flow 3: the current address (village code) the family gave in the citizen portal and the ID office checked at the counter. Without it, the registered residence is printed"
           }
         },
         "required": [
@@ -8462,6 +9692,18 @@
             "items": {
               "type": "string"
             }
+          },
+          "outdatedFields": {
+            "description": "Printed fields a later birth-record correction changed: the card differs from the record (replacement needed)",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "outdatedSince": {
+            "type": "string",
+            "nullable": true,
+            "description": "When the first such correction was made"
           }
         },
         "required": [
@@ -8853,6 +10095,427 @@
           "verifyUrl"
         ]
       },
+      "CorrectionRequestInDto": {
+        "type": "object",
+        "properties": {
+          "rootRecordId": {
+            "type": "string",
+            "example": "1938472610"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "NAME_KH_SPELLING",
+              "NAME_LATIN_SPELLING",
+              "DATE_OF_BIRTH",
+              "PLACE_OF_BIRTH"
+            ],
+            "example": "NAME_LATIN_SPELLING",
+            "description": "Only the commune clerical fixes a family may ask for in the portal"
+          },
+          "changes": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string",
+              "nullable": true
+            },
+            "example": {
+              "firstNameEn": "CHANMONY"
+            }
+          },
+          "reason": {
+            "type": "string",
+            "example": "The Latin spelling on the certificate is wrong",
+            "maxLength": 300
+          },
+          "requesterNid": {
+            "type": "string",
+            "example": "100000008",
+            "description": "Who asks: from their portal session (CamDigiKey verified it at sign-in)"
+          },
+          "requesterRole": {
+            "type": "string",
+            "enum": [
+              "GUARDIAN",
+              "SUBJECT"
+            ],
+            "description": "GUARDIAN: a parent on the record; SUBJECT: the person themself (15+, with a portal account)"
+          }
+        },
+        "required": [
+          "rootRecordId",
+          "type",
+          "changes",
+          "reason",
+          "requesterNid",
+          "requesterRole"
+        ]
+      },
+      "RecordCorrectionRequestDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "rootRecordId": {
+            "type": "string"
+          },
+          "correctionType": {
+            "type": "string",
+            "example": "NAME_LATIN_SPELLING"
+          },
+          "changes": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "reason": {
+            "type": "string",
+            "description": "What the family wrote"
+          },
+          "requesterRole": {
+            "type": "string",
+            "enum": [
+              "GUARDIAN",
+              "SUBJECT"
+            ]
+          },
+          "baseVersion": {
+            "type": "number",
+            "description": "The record version the request was checked against"
+          },
+          "changedFields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "before": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "after": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "DOCUMENTS_REQUESTED",
+              "APPLIED",
+              "REFUSED"
+            ]
+          },
+          "clerkNote": {
+            "type": "string",
+            "nullable": true,
+            "description": "The clerk’s note: which documents to bring, or why it was refused"
+          },
+          "decidedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "appliedVersion": {
+            "type": "number",
+            "nullable": true,
+            "description": "The record version the applied correction created"
+          },
+          "createdAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "rootRecordId",
+          "correctionType",
+          "changes",
+          "reason",
+          "requesterRole",
+          "baseVersion",
+          "changedFields",
+          "before",
+          "after",
+          "status",
+          "clerkNote",
+          "decidedAt",
+          "appliedVersion",
+          "createdAt"
+        ]
+      },
+      "CorrectableDetailsDto": {
+        "type": "object",
+        "properties": {
+          "lastNameKh": {
+            "type": "string"
+          },
+          "firstNameKh": {
+            "type": "string"
+          },
+          "lastNameEn": {
+            "type": "string"
+          },
+          "firstNameEn": {
+            "type": "string"
+          },
+          "dob": {
+            "type": "string",
+            "example": "2010-05-04"
+          },
+          "placeOfBirthCode": {
+            "type": "string",
+            "description": "Village code of the place of birth"
+          },
+          "placeOfBirth": {
+            "$ref": "#/components/schemas/PlaceDto"
+          }
+        },
+        "required": [
+          "lastNameKh",
+          "firstNameKh",
+          "lastNameEn",
+          "firstNameEn",
+          "dob",
+          "placeOfBirthCode",
+          "placeOfBirth"
+        ]
+      },
+      "CorrectableRecordDto": {
+        "type": "object",
+        "properties": {
+          "kidc": {
+            "type": "string"
+          },
+          "version": {
+            "type": "number"
+          },
+          "current": {
+            "$ref": "#/components/schemas/CorrectableDetailsDto"
+          }
+        },
+        "required": [
+          "kidc",
+          "version",
+          "current"
+        ]
+      },
+      "RecordCorrectionRequestsDto": {
+        "type": "object",
+        "properties": {
+          "records": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CorrectableRecordDto"
+            }
+          },
+          "requests": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecordCorrectionRequestDto"
+            }
+          }
+        },
+        "required": [
+          "records",
+          "requests"
+        ]
+      },
+      "CorrectionRequesterDto": {
+        "type": "object",
+        "properties": {
+          "nid": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "GUARDIAN",
+              "SUBJECT"
+            ]
+          },
+          "nameKh": {
+            "type": "string",
+            "nullable": true
+          },
+          "nameEn": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "nid",
+          "role",
+          "nameKh",
+          "nameEn"
+        ]
+      },
+      "ClerkCorrectionRequestDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "rootRecordId": {
+            "type": "string"
+          },
+          "correctionType": {
+            "type": "string",
+            "example": "NAME_LATIN_SPELLING"
+          },
+          "changes": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "reason": {
+            "type": "string",
+            "description": "What the family wrote"
+          },
+          "requesterRole": {
+            "type": "string",
+            "enum": [
+              "GUARDIAN",
+              "SUBJECT"
+            ]
+          },
+          "baseVersion": {
+            "type": "number",
+            "description": "The record version the request was checked against"
+          },
+          "changedFields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "before": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "after": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "DOCUMENTS_REQUESTED",
+              "APPLIED",
+              "REFUSED"
+            ]
+          },
+          "clerkNote": {
+            "type": "string",
+            "nullable": true,
+            "description": "The clerk’s note: which documents to bring, or why it was refused"
+          },
+          "decidedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "appliedVersion": {
+            "type": "number",
+            "nullable": true,
+            "description": "The record version the applied correction created"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "person": {
+            "description": "The person on the record",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ChildNameDto"
+              }
+            ]
+          },
+          "requester": {
+            "$ref": "#/components/schemas/CorrectionRequesterDto"
+          },
+          "currentVersion": {
+            "type": "number",
+            "description": "The record version now (a later correction makes the clerk check again)"
+          }
+        },
+        "required": [
+          "id",
+          "rootRecordId",
+          "correctionType",
+          "changes",
+          "reason",
+          "requesterRole",
+          "baseVersion",
+          "changedFields",
+          "before",
+          "after",
+          "status",
+          "clerkNote",
+          "decidedAt",
+          "appliedVersion",
+          "createdAt",
+          "person",
+          "requester",
+          "currentVersion"
+        ]
+      },
+      "ClerkCorrectionRequestsDto": {
+        "type": "object",
+        "properties": {
+          "requests": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ClerkCorrectionRequestDto"
+            }
+          }
+        },
+        "required": [
+          "requests"
+        ]
+      },
+      "ClerkCorrectionDecisionDto": {
+        "type": "object",
+        "properties": {
+          "clerk": {
+            "type": "string",
+            "example": "CLERK-01"
+          }
+        },
+        "required": [
+          "clerk"
+        ]
+      },
+      "RecordCorrectionAppliedDto": {
+        "type": "object",
+        "properties": {
+          "request": {
+            "$ref": "#/components/schemas/RecordCorrectionRequestDto"
+          },
+          "result": {
+            "$ref": "#/components/schemas/CorrectionResultDto"
+          }
+        },
+        "required": [
+          "request",
+          "result"
+        ]
+      },
+      "ClerkCorrectionNoteDto": {
+        "type": "object",
+        "properties": {
+          "clerk": {
+            "type": "string",
+            "example": "CLERK-01"
+          },
+          "note": {
+            "type": "string",
+            "example": "Bring the hospital birth notice and your ID card to the commune office",
+            "maxLength": 300
+          }
+        },
+        "required": [
+          "clerk",
+          "note"
+        ]
+      },
       "GdiIdentityDto": {
         "type": "object",
         "properties": {
@@ -9015,6 +10678,29 @@
           "residence"
         ]
       },
+      "ParentNamesDto": {
+        "type": "object",
+        "properties": {
+          "lastNameKh": {
+            "type": "string"
+          },
+          "firstNameKh": {
+            "type": "string"
+          },
+          "lastNameEn": {
+            "type": "string"
+          },
+          "firstNameEn": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "lastNameKh",
+          "firstNameKh",
+          "lastNameEn",
+          "firstNameEn"
+        ]
+      },
       "ChildDto": {
         "type": "object",
         "properties": {
@@ -9055,6 +10741,26 @@
           },
           "qrToken": {
             "type": "string"
+          },
+          "mother": {
+            "nullable": true,
+            "description": "Names only, as on the child’s record",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ParentNamesDto"
+              }
+            ]
+          },
+          "father": {
+            "nullable": true,
+            "description": "Names only, as on the child’s record",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ParentNamesDto"
+              }
+            ]
           }
         },
         "required": [
@@ -9068,7 +10774,9 @@
           "lunarDob",
           "relationship",
           "registeredAt",
-          "qrToken"
+          "qrToken",
+          "mother",
+          "father"
         ]
       },
       "ChildrenDto": {
@@ -10789,6 +12497,14 @@
         "type": "object",
         "properties": {
           "nids": {
+            "description": "ID numbers (MOH, MOI)",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "subjects": {
+            "description": "The children concerned (KIDC): their parents are notified, as on the birth record at MoI (MoEYS: it never learns the parents' ID numbers)",
             "type": "array",
             "items": {
               "type": "string"
@@ -10800,7 +12516,19 @@
               "BIRTH_NOTICE_REMINDER",
               "BIRTH_REQUEST_RECONFIRM",
               "BIRTH_REGISTERED",
-              "REGISTRATION_TO_CONFIRM"
+              "REGISTRATION_TO_CONFIRM",
+              "SCHOOL_APPLICATION_RECEIVED",
+              "SCHOOL_APPLICATION_ACCEPTED",
+              "SCHOOL_APPLICATION_REFUSED",
+              "ID_APPLICATION_READY",
+              "ID_CARD_ISSUED",
+              "PASSPORT_APPLICATION_READY",
+              "PASSPORT_ISSUED",
+              "ID_CARD_REPLACEMENT_NEEDED",
+              "PASSPORT_REPLACEMENT_NEEDED",
+              "CORRECTION_APPLIED",
+              "CORRECTION_DOCUMENTS_REQUESTED",
+              "CORRECTION_REFUSED"
             ]
           },
           "link": {
@@ -10810,7 +12538,6 @@
           }
         },
         "required": [
-          "nids",
           "kind",
           "link"
         ]
@@ -10825,6 +12552,1113 @@
         },
         "required": [
           "delivered"
+        ]
+      },
+      "PortalPassportOfficeDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "nameKh": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "nameKh"
+        ]
+      },
+      "PortalPassportFormDto": {
+        "type": "object",
+        "properties": {
+          "offices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PortalPassportOfficeDto"
+            }
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "minAge": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "offices",
+          "fields",
+          "minAge"
+        ]
+      },
+      "PortalPassportMeDto": {
+        "type": "object",
+        "properties": {
+          "nid": {
+            "type": "string",
+            "nullable": true,
+            "description": "Verified by CamDigiKey at sign-in"
+          },
+          "rootRecordId": {
+            "type": "string",
+            "nullable": true
+          },
+          "age": {
+            "type": "number"
+          },
+          "card": {
+            "nullable": true,
+            "description": "The person’s own ID card, from the register at MoI",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/NationalIdCardDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "nid",
+          "rootRecordId",
+          "age",
+          "card"
+        ]
+      },
+      "PortalPassportEligibilityDto": {
+        "type": "object",
+        "properties": {
+          "selectable": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "TOO_YOUNG",
+              "NO_BIRTH_RECORD",
+              "ALREADY_APPLIED",
+              "HAS_PASSPORT"
+            ]
+          }
+        },
+        "required": [
+          "selectable",
+          "reason"
+        ]
+      },
+      "PortalPassportApplicationDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "rootRecordId": {
+            "type": "string"
+          },
+          "office": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PortalPassportOfficeDto"
+              }
+            ]
+          },
+          "origin": {
+            "type": "string",
+            "enum": [
+              "OFFICE",
+              "PORTAL"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "SENT",
+              "READY_FOR_COUNTER",
+              "ISSUED",
+              "FAILED",
+              "WITHDRAWN"
+            ]
+          },
+          "passportNumber": {
+            "type": "string",
+            "nullable": true
+          },
+          "issuedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "expiresAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "outdatedFields": {
+            "description": "Printed fields a later birth-record correction changed (replacement needed)",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "createdAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "rootRecordId",
+          "office",
+          "origin",
+          "status",
+          "passportNumber",
+          "issuedAt",
+          "expiresAt",
+          "outdatedFields",
+          "createdAt"
+        ]
+      },
+      "PortalPassportDto": {
+        "type": "object",
+        "properties": {
+          "form": {
+            "$ref": "#/components/schemas/PortalPassportFormDto"
+          },
+          "me": {
+            "$ref": "#/components/schemas/PortalPassportMeDto"
+          },
+          "eligibility": {
+            "$ref": "#/components/schemas/PortalPassportEligibilityDto"
+          },
+          "applications": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PortalPassportApplicationDto"
+            }
+          }
+        },
+        "required": [
+          "form",
+          "me",
+          "eligibility",
+          "applications"
+        ]
+      },
+      "ApplyForPassportInDto": {
+        "type": "object",
+        "properties": {
+          "officeId": {
+            "type": "string",
+            "example": "PP-PNH"
+          }
+        },
+        "required": [
+          "officeId"
+        ]
+      },
+      "PortalCorrectableDto": {
+        "type": "object",
+        "properties": {
+          "lastNameKh": {
+            "type": "string"
+          },
+          "firstNameKh": {
+            "type": "string"
+          },
+          "lastNameEn": {
+            "type": "string"
+          },
+          "firstNameEn": {
+            "type": "string"
+          },
+          "dob": {
+            "type": "string"
+          },
+          "placeOfBirthCode": {
+            "type": "string",
+            "description": "Village code of the place of birth"
+          },
+          "placeOfBirth": {
+            "$ref": "#/components/schemas/PlaceDto"
+          }
+        },
+        "required": [
+          "lastNameKh",
+          "firstNameKh",
+          "lastNameEn",
+          "firstNameEn",
+          "dob",
+          "placeOfBirthCode",
+          "placeOfBirth"
+        ]
+      },
+      "PortalCorrectionEligibilityDto": {
+        "type": "object",
+        "properties": {
+          "selectable": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "SUBJECT_MUST_APPROVE",
+              "NOT_A_GUARDIAN",
+              "ALREADY_REQUESTED"
+            ]
+          }
+        },
+        "required": [
+          "selectable",
+          "reason"
+        ]
+      },
+      "PortalCorrectionPersonDto": {
+        "type": "object",
+        "properties": {
+          "kidc": {
+            "type": "string",
+            "example": "1760895687"
+          },
+          "self": {
+            "type": "boolean",
+            "description": "The signed-in person’s own record"
+          },
+          "age": {
+            "type": "number"
+          },
+          "version": {
+            "type": "number"
+          },
+          "current": {
+            "description": "The details a family may ask to correct, as on the record now (from MoI)",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PortalCorrectableDto"
+              }
+            ]
+          },
+          "role": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "GUARDIAN",
+              "SUBJECT"
+            ],
+            "description": "How this person decides for the record (null: they do not)"
+          },
+          "eligibility": {
+            "$ref": "#/components/schemas/PortalCorrectionEligibilityDto"
+          }
+        },
+        "required": [
+          "kidc",
+          "self",
+          "age",
+          "version",
+          "current",
+          "role",
+          "eligibility"
+        ]
+      },
+      "PortalCorrectionRequestDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "rootRecordId": {
+            "type": "string"
+          },
+          "correctionType": {
+            "type": "string"
+          },
+          "changes": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "reason": {
+            "type": "string"
+          },
+          "requesterRole": {
+            "type": "string",
+            "enum": [
+              "GUARDIAN",
+              "SUBJECT"
+            ]
+          },
+          "baseVersion": {
+            "type": "number"
+          },
+          "changedFields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "before": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "after": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "DOCUMENTS_REQUESTED",
+              "APPLIED",
+              "REFUSED"
+            ]
+          },
+          "clerkNote": {
+            "type": "string",
+            "nullable": true,
+            "description": "The commune clerk’s note: which documents to bring, or why it was refused"
+          },
+          "decidedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "appliedVersion": {
+            "type": "number",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "rootRecordId",
+          "correctionType",
+          "changes",
+          "reason",
+          "requesterRole",
+          "baseVersion",
+          "changedFields",
+          "before",
+          "after",
+          "status",
+          "clerkNote",
+          "decidedAt",
+          "appliedVersion",
+          "createdAt"
+        ]
+      },
+      "PortalCorrectionsDto": {
+        "type": "object",
+        "properties": {
+          "types": {
+            "type": "array",
+            "description": "What a family may ask for in the portal",
+            "items": {
+              "type": "string",
+              "enum": [
+                "NAME_KH_SPELLING",
+                "NAME_LATIN_SPELLING",
+                "DATE_OF_BIRTH",
+                "PLACE_OF_BIRTH"
+              ]
+            }
+          },
+          "people": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PortalCorrectionPersonDto"
+            }
+          },
+          "requests": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PortalCorrectionRequestDto"
+            }
+          }
+        },
+        "required": [
+          "types",
+          "people",
+          "requests"
+        ]
+      },
+      "PortalCorrectionInDto": {
+        "type": "object",
+        "properties": {
+          "kidc": {
+            "type": "string",
+            "description": "KIDC (prototype, NSPI 2017–2026): 10 digits, reserved digit 1 or 9, 8 random digits, Mod 11 check digit",
+            "example": "1760895687"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "NAME_KH_SPELLING",
+              "NAME_LATIN_SPELLING",
+              "DATE_OF_BIRTH",
+              "PLACE_OF_BIRTH"
+            ],
+            "example": "NAME_LATIN_SPELLING"
+          },
+          "changes": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "example": {
+              "firstNameEn": "CHANMONY"
+            }
+          },
+          "reason": {
+            "type": "string",
+            "example": "The Latin spelling on the certificate is wrong",
+            "maxLength": 300
+          }
+        },
+        "required": [
+          "kidc",
+          "type",
+          "changes",
+          "reason"
+        ]
+      },
+      "PortalCorrectionPreviewDto": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "number",
+            "description": "The record version the correction would create"
+          },
+          "correctionType": {
+            "type": "string"
+          },
+          "changedFields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "before": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "after": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "version",
+          "correctionType",
+          "changedFields",
+          "before",
+          "after"
+        ]
+      },
+      "PortalIdOfficeDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "nameKh": {
+            "type": "string"
+          },
+          "provinceCode": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "nameKh",
+          "provinceCode"
+        ]
+      },
+      "PortalIdFormDto": {
+        "type": "object",
+        "properties": {
+          "offices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PortalIdOfficeDto"
+            }
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "minAge": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "offices",
+          "fields",
+          "minAge"
+        ]
+      },
+      "PortalParentNamesDto": {
+        "type": "object",
+        "properties": {
+          "lastNameKh": {
+            "type": "string"
+          },
+          "firstNameKh": {
+            "type": "string"
+          },
+          "lastNameEn": {
+            "type": "string"
+          },
+          "firstNameEn": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "lastNameKh",
+          "firstNameKh",
+          "lastNameEn",
+          "firstNameEn"
+        ]
+      },
+      "PortalIdEligibilityDto": {
+        "type": "object",
+        "properties": {
+          "selectable": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "TOO_YOUNG",
+              "ALREADY_APPLIED",
+              "HAS_CARD",
+              "SUBJECT_MUST_APPROVE"
+            ]
+          }
+        },
+        "required": [
+          "selectable",
+          "reason"
+        ]
+      },
+      "PortalIdChildDto": {
+        "type": "object",
+        "properties": {
+          "lastNameKh": {
+            "type": "string"
+          },
+          "firstNameKh": {
+            "type": "string"
+          },
+          "lastNameEn": {
+            "type": "string"
+          },
+          "firstNameEn": {
+            "type": "string"
+          },
+          "kidc": {
+            "type": "string"
+          },
+          "gender": {
+            "type": "string"
+          },
+          "dob": {
+            "type": "string"
+          },
+          "age": {
+            "type": "number"
+          },
+          "mother": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PortalParentNamesDto"
+              }
+            ]
+          },
+          "father": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PortalParentNamesDto"
+              }
+            ]
+          },
+          "eligibility": {
+            "$ref": "#/components/schemas/PortalIdEligibilityDto"
+          }
+        },
+        "required": [
+          "lastNameKh",
+          "firstNameKh",
+          "lastNameEn",
+          "firstNameEn",
+          "kidc",
+          "gender",
+          "dob",
+          "age",
+          "mother",
+          "father",
+          "eligibility"
+        ]
+      },
+      "PortalIdApplicationDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "rootRecordId": {
+            "type": "string"
+          },
+          "office": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PortalIdOfficeDto"
+              }
+            ]
+          },
+          "origin": {
+            "type": "string",
+            "enum": [
+              "OFFICE",
+              "PORTAL"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "SENT",
+              "READY_FOR_COUNTER",
+              "ISSUED",
+              "FAILED",
+              "WITHDRAWN"
+            ]
+          },
+          "nid": {
+            "type": "string",
+            "nullable": true
+          },
+          "issuedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "child": {
+            "nullable": true,
+            "description": "The child's names (from MoI)",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PortalParentNamesDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "rootRecordId",
+          "office",
+          "origin",
+          "status",
+          "nid",
+          "issuedAt",
+          "createdAt",
+          "child"
+        ]
+      },
+      "PortalIdCardsDto": {
+        "type": "object",
+        "properties": {
+          "form": {
+            "$ref": "#/components/schemas/PortalIdFormDto"
+          },
+          "children": {
+            "description": "Your children, from MoI (pulled for this view, never stored)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PortalIdChildDto"
+            }
+          },
+          "applications": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PortalIdApplicationDto"
+            }
+          }
+        },
+        "required": [
+          "form",
+          "children",
+          "applications"
+        ]
+      },
+      "ApplyForIdCardInDto": {
+        "type": "object",
+        "properties": {
+          "kidc": {
+            "type": "string",
+            "example": "1582736499",
+            "description": "KIDC (prototype, NSPI 2017–2026): 10 digits, reserved digit 1 or 9, 8 random digits, Mod 11 check digit"
+          },
+          "officeId": {
+            "type": "string",
+            "example": "GDI-PP-CKM"
+          },
+          "residenceVillageCode": {
+            "type": "string",
+            "example": "12010103",
+            "description": "The current address (village code); the ID office checks it at the counter"
+          }
+        },
+        "required": [
+          "kidc",
+          "officeId",
+          "residenceVillageCode"
+        ]
+      },
+      "PortalSchoolDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "nameKh": {
+            "type": "string"
+          },
+          "level": {
+            "type": "string"
+          },
+          "communeCode": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "nameKh",
+          "level",
+          "communeCode"
+        ]
+      },
+      "PortalSchoolFormDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "EF-S-PP-001-2026"
+          },
+          "school": {
+            "$ref": "#/components/schemas/PortalSchoolDto"
+          },
+          "schoolYear": {
+            "type": "string",
+            "example": "2026-2027"
+          },
+          "grades": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "fields": {
+            "description": "Birth-record fields the school asks for",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "extraFields": {
+            "description": "What the parent types, e.g. contactPhone",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "OPEN",
+              "CLOSED"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "school",
+          "schoolYear",
+          "grades",
+          "fields",
+          "extraFields",
+          "status"
+        ]
+      },
+      "PortalEnrolmentEligibilityDto": {
+        "type": "object",
+        "properties": {
+          "selectable": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "ALREADY_APPLIED",
+              "SUBJECT_MUST_APPROVE"
+            ]
+          },
+          "warning": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "YOUNGER_THAN_USUAL"
+            ]
+          },
+          "suggestedGrade": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "selectable",
+          "reason",
+          "warning",
+          "suggestedGrade"
+        ]
+      },
+      "PortalEnrolmentChildDto": {
+        "type": "object",
+        "properties": {
+          "lastNameKh": {
+            "type": "string"
+          },
+          "firstNameKh": {
+            "type": "string"
+          },
+          "lastNameEn": {
+            "type": "string"
+          },
+          "firstNameEn": {
+            "type": "string"
+          },
+          "kidc": {
+            "type": "string",
+            "example": "1760895687"
+          },
+          "gender": {
+            "type": "string"
+          },
+          "dob": {
+            "type": "string"
+          },
+          "age": {
+            "type": "number"
+          },
+          "mother": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PortalParentNamesDto"
+              }
+            ]
+          },
+          "father": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PortalParentNamesDto"
+              }
+            ]
+          },
+          "existing": {
+            "type": "string",
+            "nullable": true,
+            "description": "An application or a place at this school already"
+          },
+          "eligibility": {
+            "$ref": "#/components/schemas/PortalEnrolmentEligibilityDto"
+          }
+        },
+        "required": [
+          "lastNameKh",
+          "firstNameKh",
+          "lastNameEn",
+          "firstNameEn",
+          "kidc",
+          "gender",
+          "dob",
+          "age",
+          "mother",
+          "father",
+          "existing",
+          "eligibility"
+        ]
+      },
+      "PortalEnrolmentDto": {
+        "type": "object",
+        "properties": {
+          "form": {
+            "$ref": "#/components/schemas/PortalSchoolFormDto"
+          },
+          "children": {
+            "description": "Your children, from MoI (pulled for this view, never stored)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PortalEnrolmentChildDto"
+            }
+          }
+        },
+        "required": [
+          "form",
+          "children"
+        ]
+      },
+      "ApplyChildInDto": {
+        "type": "object",
+        "properties": {
+          "kidc": {
+            "type": "string",
+            "example": "1760895687",
+            "description": "KIDC (prototype, NSPI 2017–2026): 10 digits, reserved digit 1 or 9, 8 random digits, Mod 11 check digit"
+          },
+          "grade": {
+            "type": "number",
+            "example": 1
+          }
+        },
+        "required": [
+          "kidc",
+          "grade"
+        ]
+      },
+      "ApplyToSchoolInDto": {
+        "type": "object",
+        "properties": {
+          "children": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ApplyChildInDto"
+            }
+          },
+          "contactPhone": {
+            "type": "string",
+            "example": "012345678",
+            "description": "Goes straight to the school; the portal does not keep it"
+          }
+        },
+        "required": [
+          "children"
+        ]
+      },
+      "PortalSchoolApplicationDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "formId": {
+            "type": "string"
+          },
+          "school": {
+            "$ref": "#/components/schemas/PortalSchoolDto"
+          },
+          "schoolYear": {
+            "type": "string"
+          },
+          "rootRecordId": {
+            "type": "string"
+          },
+          "grade": {
+            "type": "number"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "SENT",
+              "RECEIVED",
+              "ACCEPTED",
+              "REFUSED",
+              "FAILED",
+              "WITHDRAWN"
+            ]
+          },
+          "className": {
+            "type": "string",
+            "nullable": true
+          },
+          "refusedReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "decidedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "child": {
+            "nullable": true,
+            "description": "The child's names (from MoI)",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PortalParentNamesDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "formId",
+          "school",
+          "schoolYear",
+          "rootRecordId",
+          "grade",
+          "status",
+          "className",
+          "refusedReason",
+          "createdAt",
+          "decidedAt",
+          "child"
+        ]
+      },
+      "PortalSchoolApplicationsDto": {
+        "type": "object",
+        "properties": {
+          "applications": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PortalSchoolApplicationDto"
+            }
+          }
+        },
+        "required": [
+          "applications"
         ]
       },
       "ConfirmedDto": {
@@ -11537,6 +14371,361 @@
           "fieldsReceived"
         ]
       },
+      "EnrollmentSchoolDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "nameKh": {
+            "type": "string"
+          },
+          "level": {
+            "type": "string"
+          },
+          "communeCode": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "nameKh",
+          "level",
+          "communeCode"
+        ]
+      },
+      "EnrollmentFormDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "EF-S-PP-001-2026"
+          },
+          "school": {
+            "$ref": "#/components/schemas/EnrollmentSchoolDto"
+          },
+          "schoolYear": {
+            "type": "string",
+            "example": "2026-2027"
+          },
+          "grades": {
+            "example": [
+              1,
+              2,
+              3,
+              4,
+              5,
+              6
+            ],
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "fields": {
+            "description": "Birth-record fields the school asks for (its CamDX ACL allows no more)",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "extraFields": {
+            "example": [
+              "contactPhone"
+            ],
+            "description": "What the parent types: no ministry holds it",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "OPEN",
+              "CLOSED"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "school",
+          "schoolYear",
+          "grades",
+          "fields",
+          "extraFields",
+          "status"
+        ]
+      },
+      "ClerkSchoolApplicationDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "formId": {
+            "type": "string"
+          },
+          "school": {
+            "$ref": "#/components/schemas/EnrollmentSchoolDto"
+          },
+          "schoolYear": {
+            "type": "string"
+          },
+          "rootRecordId": {
+            "type": "string"
+          },
+          "grade": {
+            "type": "number"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "SENT",
+              "RECEIVED",
+              "ACCEPTED",
+              "REFUSED",
+              "FAILED",
+              "WITHDRAWN"
+            ]
+          },
+          "className": {
+            "type": "string",
+            "nullable": true
+          },
+          "refusedReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "decidedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "contactPhone": {
+            "type": "string",
+            "nullable": true
+          },
+          "preview": {
+            "nullable": true,
+            "description": "The record from MoI (ACL ∩ consent), once RECEIVED",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PartialRecordDto"
+              }
+            ]
+          },
+          "fieldsReceived": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "studentId": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "formId",
+          "school",
+          "schoolYear",
+          "rootRecordId",
+          "grade",
+          "status",
+          "className",
+          "refusedReason",
+          "createdAt",
+          "decidedAt",
+          "contactPhone",
+          "preview",
+          "fieldsReceived",
+          "studentId"
+        ]
+      },
+      "AcceptApplicationDto": {
+        "type": "object",
+        "properties": {
+          "className": {
+            "type": "string",
+            "example": "1A"
+          }
+        },
+        "required": [
+          "className"
+        ]
+      },
+      "SchoolApplicationDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "formId": {
+            "type": "string"
+          },
+          "school": {
+            "$ref": "#/components/schemas/EnrollmentSchoolDto"
+          },
+          "schoolYear": {
+            "type": "string"
+          },
+          "rootRecordId": {
+            "type": "string"
+          },
+          "grade": {
+            "type": "number"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "SENT",
+              "RECEIVED",
+              "ACCEPTED",
+              "REFUSED",
+              "FAILED",
+              "WITHDRAWN"
+            ]
+          },
+          "className": {
+            "type": "string",
+            "nullable": true
+          },
+          "refusedReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "decidedAt": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "formId",
+          "school",
+          "schoolYear",
+          "rootRecordId",
+          "grade",
+          "status",
+          "className",
+          "refusedReason",
+          "createdAt",
+          "decidedAt"
+        ]
+      },
+      "RefuseApplicationDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "example": "No place left in grade 1 this year"
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      },
+      "SchoolApplicationChildInDto": {
+        "type": "object",
+        "properties": {
+          "rootRecordId": {
+            "type": "string",
+            "example": "1760895687",
+            "description": "KIDC (prototype, NSPI 2017–2026): 10 digits, reserved digit 1 or 9, 8 random digits, Mod 11 check digit"
+          },
+          "grade": {
+            "type": "number",
+            "example": 1
+          },
+          "consentRequestId": {
+            "type": "string",
+            "description": "The consent request the portal created for this child (requester MOEYS, purpose SCHOOL_ENROLLMENT)"
+          }
+        },
+        "required": [
+          "rootRecordId",
+          "grade",
+          "consentRequestId"
+        ]
+      },
+      "SchoolApplicationInDto": {
+        "type": "object",
+        "properties": {
+          "formId": {
+            "type": "string",
+            "example": "EF-S-PP-001-2026"
+          },
+          "children": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SchoolApplicationChildInDto"
+            }
+          },
+          "contactPhone": {
+            "type": "string",
+            "example": "012345678",
+            "description": "Typed by the parent; the portal does not keep it"
+          }
+        },
+        "required": [
+          "formId",
+          "children"
+        ]
+      },
+      "SchoolPlaceDto": {
+        "type": "object",
+        "properties": {
+          "rootRecordId": {
+            "type": "string"
+          },
+          "schoolId": {
+            "type": "string"
+          },
+          "grade": {
+            "type": "number",
+            "nullable": true
+          }
+        },
+        "required": [
+          "rootRecordId",
+          "schoolId",
+          "grade"
+        ]
+      },
+      "SchoolApplicationsDto": {
+        "type": "object",
+        "properties": {
+          "applications": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SchoolApplicationDto"
+            }
+          },
+          "places": {
+            "description": "Places these children already have (also those the school requested itself)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SchoolPlaceDto"
+            }
+          }
+        },
+        "required": [
+          "applications",
+          "places"
+        ]
+      },
       "ProbeDto": {
         "type": "object",
         "properties": {
@@ -11801,6 +14990,161 @@
           "gatewayRequestId"
         ]
       },
+      "IdOfficeDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "GDI-PP-CKM"
+          },
+          "name": {
+            "type": "string"
+          },
+          "nameKh": {
+            "type": "string"
+          },
+          "provinceCode": {
+            "type": "string",
+            "example": "12"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "nameKh",
+          "provinceCode"
+        ]
+      },
+      "IdApplicationFormDto": {
+        "type": "object",
+        "properties": {
+          "offices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IdOfficeDto"
+            }
+          },
+          "fields": {
+            "description": "Birth-record fields GDI receives with the consent (its CamDX ACL)",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "minAge": {
+            "type": "number",
+            "example": 15
+          }
+        },
+        "required": [
+          "offices",
+          "fields",
+          "minAge"
+        ]
+      },
+      "SubmitIdApplicationInDto": {
+        "type": "object",
+        "properties": {
+          "rootRecordId": {
+            "type": "string",
+            "example": "1582736499",
+            "description": "KIDC (prototype, NSPI 2017–2026): 10 digits, reserved digit 1 or 9, 8 random digits, Mod 11 check digit"
+          },
+          "officeId": {
+            "type": "string",
+            "example": "GDI-PP-CKM"
+          },
+          "residenceVillageCode": {
+            "type": "string",
+            "example": "12010103",
+            "description": "The current address the parent typed (village code); the office checks it at the counter"
+          },
+          "consentRequestId": {
+            "type": "string",
+            "description": "The consent request the portal created (requester GDI, purpose NATIONAL_ID_APPLICATION)"
+          }
+        },
+        "required": [
+          "rootRecordId",
+          "officeId",
+          "residenceVillageCode",
+          "consentRequestId"
+        ]
+      },
+      "IdApplicationStatusDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The GDI request id"
+          },
+          "rootRecordId": {
+            "type": "string"
+          },
+          "office": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/IdOfficeDto"
+              }
+            ]
+          },
+          "origin": {
+            "type": "string",
+            "enum": [
+              "OFFICE",
+              "PORTAL"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "SENT",
+              "READY_FOR_COUNTER",
+              "ISSUED",
+              "FAILED",
+              "WITHDRAWN"
+            ]
+          },
+          "nid": {
+            "type": "string",
+            "nullable": true,
+            "description": "The national ID number, once issued"
+          },
+          "issuedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "rootRecordId",
+          "office",
+          "origin",
+          "status",
+          "nid",
+          "issuedAt",
+          "createdAt"
+        ]
+      },
+      "IdApplicationsStatusDto": {
+        "type": "object",
+        "properties": {
+          "applications": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IdApplicationStatusDto"
+            }
+          }
+        },
+        "required": [
+          "applications"
+        ]
+      },
       "PassportApplicationDto": {
         "type": "object",
         "properties": {
@@ -11816,6 +15160,265 @@
         "required": [
           "rootRecordId",
           "consentToken"
+        ]
+      },
+      "PassportOfficeDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "PP-PNH"
+          },
+          "name": {
+            "type": "string"
+          },
+          "nameKh": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "nameKh"
+        ]
+      },
+      "ClerkPassportApplicationDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "rootRecordId": {
+            "type": "string"
+          },
+          "office": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PassportOfficeDto"
+              }
+            ]
+          },
+          "origin": {
+            "type": "string",
+            "enum": [
+              "OFFICE",
+              "PORTAL"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "SENT",
+              "READY_FOR_COUNTER",
+              "ISSUED",
+              "FAILED",
+              "WITHDRAWN"
+            ]
+          },
+          "passportNumber": {
+            "type": "string",
+            "nullable": true
+          },
+          "issuedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "expiresAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "outdatedFields": {
+            "description": "Printed fields a later birth-record correction changed (replacement needed)",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "prefilled": {
+            "nullable": true,
+            "description": "From the birth record (MoI), once it arrived",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PartialRecordDto"
+              }
+            ]
+          },
+          "nidNumber": {
+            "type": "string",
+            "nullable": true,
+            "description": "The applicant's ID number (verified by CamDigiKey, sent by the portal)"
+          },
+          "errorCode": {
+            "type": "string",
+            "nullable": true
+          },
+          "errorMessage": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "rootRecordId",
+          "office",
+          "origin",
+          "status",
+          "passportNumber",
+          "issuedAt",
+          "expiresAt",
+          "outdatedFields",
+          "createdAt",
+          "prefilled",
+          "nidNumber",
+          "errorCode",
+          "errorMessage"
+        ]
+      },
+      "PassportFormDto": {
+        "type": "object",
+        "properties": {
+          "offices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PassportOfficeDto"
+            }
+          },
+          "fields": {
+            "description": "Birth-record fields the passport office receives with the consent",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "minAge": {
+            "type": "number",
+            "example": 18
+          }
+        },
+        "required": [
+          "offices",
+          "fields",
+          "minAge"
+        ]
+      },
+      "SubmitPassportApplicationInDto": {
+        "type": "object",
+        "properties": {
+          "rootRecordId": {
+            "type": "string",
+            "example": "1938472616",
+            "description": "KIDC (prototype, NSPI 2017–2026): 10 digits, reserved digit 1 or 9, 8 random digits, Mod 11 check digit"
+          },
+          "nidNumber": {
+            "type": "string",
+            "example": "100000011",
+            "description": "The applicant's national ID number, verified by CamDigiKey"
+          },
+          "officeId": {
+            "type": "string",
+            "example": "PP-PNH"
+          },
+          "consentRequestId": {
+            "type": "string",
+            "description": "The consent request the portal created (requester PASSPORT, purpose PASSPORT_APPLICATION)"
+          }
+        },
+        "required": [
+          "rootRecordId",
+          "nidNumber",
+          "officeId",
+          "consentRequestId"
+        ]
+      },
+      "PassportStatusDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "rootRecordId": {
+            "type": "string"
+          },
+          "office": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PassportOfficeDto"
+              }
+            ]
+          },
+          "origin": {
+            "type": "string",
+            "enum": [
+              "OFFICE",
+              "PORTAL"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "SENT",
+              "READY_FOR_COUNTER",
+              "ISSUED",
+              "FAILED",
+              "WITHDRAWN"
+            ]
+          },
+          "passportNumber": {
+            "type": "string",
+            "nullable": true
+          },
+          "issuedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "expiresAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "outdatedFields": {
+            "description": "Printed fields a later birth-record correction changed (replacement needed)",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "createdAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "rootRecordId",
+          "office",
+          "origin",
+          "status",
+          "passportNumber",
+          "issuedAt",
+          "expiresAt",
+          "outdatedFields",
+          "createdAt"
+        ]
+      },
+      "PassportStatusesDto": {
+        "type": "object",
+        "properties": {
+          "applications": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PassportStatusDto"
+            }
+          }
+        },
+        "required": [
+          "applications"
         ]
       },
       "BirthRecordRefInDto": {

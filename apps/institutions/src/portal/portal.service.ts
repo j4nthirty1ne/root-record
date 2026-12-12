@@ -1,21 +1,35 @@
 import { HttpException, Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import {
   AGE_OF_SELF_CONSENT,
+  CONSENT_PURPOSE,
   CONSENT_TTL_SECONDS,
   ConsentApproverRole,
   ConsentClaims,
   ConsentRevokedData,
   ErrorCode,
+  ID_CARD_MIN_AGE,
+  PASSPORT_MIN_AGE,
+  type PassportApplicationStatus,
+  type IdApplicationStatus,
   EventType,
   GuardiansView,
   IdentityAssertionClaims,
   MemberCode,
   NationalIdCard,
+  NOTIFICATION_KINDS,
   NotificationKind,
+  SchoolApplicationStatus,
   RegistrationAwaitingParentData,
   ServiceCode,
+  PORTAL_CORRECTION_TYPES,
   ageInYears,
+  correctionRequestEligibility,
+  enrolmentEligibility,
+  idCardEligibility,
+  passportEligibility,
   familyBookEnabled,
+  isOpenCorrectionRequest,
+  isPortalCorrectionType,
   requireEnv,
   sha256Hex,
   signJwt,
@@ -141,9 +155,121 @@ interface StoredConsent {
   consentId: string | null;
 }
 
-const NOTIFICATION_KINDS: NotificationKind[] = ['BIRTH_NOTICE_REMINDER', 'BIRTH_REQUEST_RECONFIRM', 'BIRTH_REGISTERED', 'REGISTRATION_TO_CONFIRM'];
 /** A notification link: a portal page and at most one reference (a notice ref or a request id), never personal data. */
-const LINK = /^\/portal(\?(notice|request|confirm)=[A-Za-z0-9-]{1,64})?$/;
+const LINK = /^\/portal(\?(notice|request|confirm|school|idcard|passport|correction)=[A-Za-z0-9-]{1,64})?$/;
+
+/** Flow 2: the school's enrolment form, as MoEYS serves it over CamDX. */
+interface SchoolForm {
+  id: string;
+  school: { id: string; name: string; nameKh: string; level: string; communeCode: string };
+  schoolYear: string;
+  grades: number[];
+  fields: string[];
+  extraFields: string[];
+  status: string;
+}
+
+interface SchoolApplication {
+  id: string;
+  formId: string;
+  school: SchoolForm['school'];
+  schoolYear: string;
+  rootRecordId: string;
+  grade: number;
+  status: SchoolApplicationStatus;
+  className: string | null;
+  refusedReason: string | null;
+  createdAt: string;
+  decidedAt: string | null;
+}
+
+interface SchoolStatus {
+  applications: SchoolApplication[];
+  places: { rootRecordId: string; schoolId: string; grade: number | null }[];
+}
+
+/** An open application or a place at this school (a place counts as accepted). */
+function existingAt(schoolId: string, kidc: string, s: SchoolStatus): SchoolApplicationStatus | null {
+  if (s.places.some((p) => p.schoolId === schoolId && p.rootRecordId === kidc)) return 'ACCEPTED';
+  return s.applications.find((a) => a.school.id === schoolId && a.rootRecordId === kidc)?.status ?? null;
+}
+
+/** Flow 3: GDI's application form (offices and the fields it receives) and the status of card applications. */
+interface IdApplicationForm {
+  offices: { id: string; name: string; nameKh: string; provinceCode: string }[];
+  fields: string[];
+  minAge: number;
+}
+interface IdApplicationsStatus {
+  applications: {
+    id: string;
+    rootRecordId: string;
+    office: IdApplicationForm['offices'][number] | null;
+    origin: string;
+    status: IdApplicationStatus;
+    nid: string | null;
+    issuedAt: string | null;
+    createdAt: string;
+  }[];
+}
+
+/** Flow 4: the passport office's form and the status of a person's applications. */
+interface PassportForm {
+  offices: { id: string; name: string; nameKh: string }[];
+  fields: string[];
+  minAge: number;
+}
+/** Flow 5: a correction request as MoI keeps it (listCorrectionRequests / requestCorrection). */
+interface CorrectionRequestView {
+  id: string;
+  rootRecordId: string;
+  correctionType: string;
+  changes: Record<string, unknown>;
+  reason: string;
+  requesterRole: 'GUARDIAN' | 'SUBJECT';
+  baseVersion: number;
+  changedFields: string[];
+  before: Record<string, unknown>;
+  after: Record<string, unknown>;
+  status: string;
+  clerkNote: string | null;
+  decidedAt: string | null;
+  appliedVersion: number | null;
+  createdAt: string;
+}
+
+interface CorrectionList {
+  records: { kidc: string; version: number; current: Record<string, unknown> }[];
+  requests: CorrectionRequestView[];
+}
+
+interface CorrectionPreview {
+  version: number;
+  correctionType: string;
+  changedFields: string[];
+  before: Record<string, unknown>;
+  after: Record<string, unknown>;
+}
+
+export interface CorrectionRequestIn {
+  kidc: string;
+  type: string;
+  changes: Record<string, unknown>;
+  reason: string;
+}
+
+interface PassportStatus {
+  id: string;
+  rootRecordId: string;
+  office: PassportForm['offices'][number] | null;
+  origin: string;
+  status: PassportApplicationStatus;
+  passportNumber: string | null;
+  issuedAt: string | null;
+  expiresAt: string | null;
+  outdatedFields: string[];
+  createdAt: string;
+}
 
 /**
  * The citizen portal: a CamDX member of its own, and the citizens' front door. People sign in with CamDigiKey
@@ -456,6 +582,321 @@ export class PortalService {
     };
   }
 
+  // ── Flow 2: enrolling at school from the school's QR form ────────────────
+  /** The school's form, fetched from MoEYS over CamDX: it is the school's own, so the portal can show "verified school". */
+  private async schoolForm(formId: string) {
+    const res = await this.gateway.call<SchoolForm>({ method: 'GET', member: MemberCode.MOEYS, service: ServiceCode.getEnrollmentForm, path: formId });
+    return res.body;
+  }
+
+  /** These children's applications and places at every school (the parent's own children only: they came from MoI). */
+  private async schoolStatus(kidcs: string[]): Promise<SchoolStatus> {
+    if (!kidcs.length) return { applications: [], places: [] };
+    const res = await this.gateway.call<SchoolStatus>({ method: 'GET', member: MemberCode.MOEYS, service: ServiceCode.listEnrollmentApplications, query: { kidcs: kidcs.join(',') } });
+    return res.body;
+  }
+
+  /**
+   * The form behind a school's QR, with the signed-in parent's children: each one filled from the birth record (MoI),
+   * and whether it may be picked. Nothing is stored: it is pulled again for each view.
+   */
+  async schoolEnrolment(formId: string, authorization: string | undefined) {
+    const user = await this.userFromSession(authorization);
+    const form = await this.schoolForm(formId);
+    const children = await this.childrenOf(user);
+    const status = await this.schoolStatus(children.map((c) => c.kidc));
+    const rows = await Promise.all(
+      children.map(async (c) => {
+        const age = ageInYears(c.dob);
+        const existing = existingAt(form.school.id, c.kidc, status);
+        const eligibility = enrolmentEligibility({ age, grades: form.grades, existing, subjectMustApprove: await this.subjectMustApprove(user, c.kidc) });
+        return { ...c, age, existing, eligibility };
+      }),
+    );
+    return { form, children: rows };
+  }
+
+  /** Only the young person decides from 15, once they have a portal account (the same rule as any consent). */
+  private async subjectMustApprove(user: SessionUser, kidc: string): Promise<boolean> {
+    const g = await this.guardians(kidc);
+    const decision = decideApprover(user, { rootRecordId: kidc, dateOfBirth: g.dob, guardianNids: (g.guardians ?? []).map((p) => p.idNumber), hasAccount: await this.hasAccount(g.subjectNid) });
+    return !decision.ok && decision.error === ErrorCode.SUBJECT_MUST_APPROVE;
+  }
+
+  private async childrenOf(user: SessionUser): Promise<FamilyChild[]> {
+    if (!user.nid) return [];
+    const res = await this.gateway.call<{ children: FamilyChild[] }>({ method: 'GET', member: MemberCode.MOI, service: ServiceCode.getChildren, path: user.nid });
+    return res.body.children;
+  }
+
+  /**
+   * The parent confirms (one tap: that is the consent). For each child the portal creates a consent request for the school
+   * (requester MOEYS, purpose SCHOOL_ENROLLMENT, the form's fields) and sends the application to MoEYS; then it approves
+   * each consent, and the school collects the token and pulls the record from MoI itself. The record never passes
+   * through the portal, and the portal keeps nothing of it (the contact phone goes straight to the school).
+   */
+  async applyToSchool(formId: string, input: { children: { kidc: string; grade: number }[]; contactPhone?: string }, authorization: string | undefined) {
+    const user = await this.userFromSession(authorization);
+    const { form, children } = await this.schoolEnrolment(formId, authorization);
+    const mine = new Map(children.map((c) => [c.kidc, c]));
+    const picked = input.children.map((p) => ({ ...p, child: mine.get(p.kidc) }));
+    const notMine = picked.filter((p) => !p.child).map((p) => p.kidc);
+    if (notMine.length) throw apiError(403, ErrorCode.NOT_A_GUARDIAN, 'You can only apply for your own children (a parent on their birth record)', { rootRecordIds: notMine });
+    const blocked = picked.filter((p) => !p.child!.eligibility.selectable);
+    if (blocked.length) {
+      const reason = blocked[0]!.child!.eligibility.reason;
+      throw apiError(reason === 'SUBJECT_MUST_APPROVE' ? 403 : 409, reason ?? 'NOT_SELECTABLE', reason === 'SUBJECT_MUST_APPROVE' ? 'From 15, with a portal account, the young person applies themself' : 'Already applied or enrolled at this school', {
+        rootRecordIds: blocked.map((p) => p.kidc),
+      });
+    }
+    const badGrade = picked.find((p) => !form.grades.includes(p.grade));
+    if (badGrade) throw apiError(422, 'GRADE_NOT_OFFERED', `Grade ${badGrade.grade} is not on this form`, { grades: form.grades });
+
+    const requests: { kidc: string; grade: number; consentRequestId: string }[] = [];
+    for (const p of picked) {
+      const r = await this.createRequest(MemberCode.MOEYS, { purpose: CONSENT_PURPOSE[MemberCode.MOEYS]!, fields: form.fields, subjectRootRecordId: p.kidc });
+      requests.push({ kidc: p.kidc, grade: p.grade, consentRequestId: r.id });
+    }
+    let sent: SchoolStatus;
+    try {
+      const res = await this.gateway.call<SchoolStatus>({
+        method: 'POST',
+        member: MemberCode.MOEYS,
+        service: ServiceCode.submitEnrollmentApplication,
+        body: { formId, contactPhone: input.contactPhone, children: requests.map((r) => ({ rootRecordId: r.kidc, grade: r.grade, consentRequestId: r.consentRequestId })) },
+      });
+      sent = res.body;
+    } catch (err) {
+      // The school did not take it: close the consent requests so nothing stays pending.
+      for (const r of requests) await this.consentStore('decide', { id: r.consentRequestId, body: { status: 'REJECTED', approverAccountId: user.id, approverName: user.nameLatin } }).catch(() => undefined);
+      throw err;
+    }
+    // The consent: the school is told (consent.decided) and pulls each record from MoI with its token.
+    for (const r of requests) await this.approve(r.consentRequestId, authorization);
+    return { applications: sent.applications };
+  }
+
+  /** "My school applications": every application of the parent's children, with the school's answer (from MoEYS). */
+  async schoolApplications(authorization: string | undefined) {
+    const user = await this.userFromSession(authorization);
+    const children = await this.childrenOf(user);
+    const status = await this.schoolStatus(children.map((c) => c.kidc));
+    const byKidc = new Map(children.map((c) => [c.kidc, c]));
+    return {
+      applications: status.applications.map((a) => {
+        const c = byKidc.get(a.rootRecordId);
+        return { ...a, child: c ? { lastNameKh: c.lastNameKh, firstNameKh: c.firstNameKh, lastNameEn: c.lastNameEn, firstNameEn: c.firstNameEn } : null };
+      }),
+    };
+  }
+
+  // ── Flow 3: a first national ID card, applied for in the portal ──────────
+  private async idCardStatus(kidcs: string[]): Promise<IdApplicationsStatus> {
+    if (!kidcs.length) return { applications: [] };
+    const res = await this.gateway.call<IdApplicationsStatus>({ method: 'GET', member: MemberCode.GDI, service: ServiceCode.listIdApplications, query: { kidcs: kidcs.join(',') } });
+    return res.body;
+  }
+
+  /**
+   * "National ID card": the ID offices, the signed-in parent's children (from MoI) with whether a card can be applied
+   * for now (from 15, once), and their applications at GDI. Pulled for each view; the portal stores none of it.
+   */
+  async idCards(authorization: string | undefined) {
+    const user = await this.userFromSession(authorization);
+    const form = (await this.gateway.call<IdApplicationForm>({ method: 'GET', member: MemberCode.GDI, service: ServiceCode.getIdApplicationForm })).body;
+    const children = await this.childrenOf(user);
+    const status = await this.idCardStatus(children.map((c) => c.kidc));
+    const rows = await Promise.all(
+      children.map(async (c) => {
+        const age = ageInYears(c.dob);
+        const latest = status.applications.find((a) => a.rootRecordId === c.kidc) ?? null;
+        let existing: IdApplicationStatus | null = latest?.status ?? null;
+        let subjectMustApprove = false;
+        if (age >= ID_CARD_MIN_AGE) {
+          // The register says whether the person already holds a card (issued at any office, or before the portal).
+          const g = await this.guardians(c.kidc);
+          if (g.subjectNid) existing = 'ISSUED';
+          subjectMustApprove = await this.subjectMustApprove(user, c.kidc);
+        }
+        const eligibility = idCardEligibility({ age, existing, subjectMustApprove });
+        return { ...c, age, eligibility };
+      }),
+    );
+    const names = new Map(children.map((c) => [c.kidc, c]));
+    return {
+      form,
+      children: rows,
+      applications: status.applications.map((a) => {
+        const c = names.get(a.rootRecordId);
+        return { ...a, child: c ? { lastNameKh: c.lastNameKh, firstNameKh: c.firstNameKh, lastNameEn: c.lastNameEn, firstNameEn: c.firstNameEn } : null };
+      }),
+    };
+  }
+
+  /**
+   * The parent confirms (one tap: the consent, requester GDI, purpose NATIONAL_ID_APPLICATION, GDI's fields) and the
+   * application goes to GDI with the chosen office and the current address the parent typed. GDI pulls the record from
+   * MoI itself; the teen then goes to the office for the photo and fingerprints.
+   */
+  async applyForIdCard(input: { kidc: string; officeId: string; residenceVillageCode: string }, authorization: string | undefined) {
+    const user = await this.userFromSession(authorization);
+    const { form, children } = await this.idCards(authorization);
+    const child = children.find((c) => c.kidc === input.kidc);
+    if (!child) throw apiError(403, ErrorCode.NOT_A_GUARDIAN, 'You can only apply for your own children (a parent on their birth record)');
+    if (!child.eligibility.selectable) {
+      const reason = child.eligibility.reason!;
+      throw apiError(reason === 'SUBJECT_MUST_APPROVE' ? 403 : reason === 'TOO_YOUNG' ? 422 : 409, reason, {
+        TOO_YOUNG: `A first national ID card is issued from ${ID_CARD_MIN_AGE}`,
+        ALREADY_APPLIED: 'A card application is already open',
+        HAS_CARD: 'This child already has a national ID card',
+        SUBJECT_MUST_APPROVE: 'From 15, with a portal account, the young person applies themself',
+      }[reason]);
+    }
+    if (!form.offices.some((o) => o.id === input.officeId)) throw apiError(422, 'UNKNOWN_OFFICE', `No ID office ${input.officeId}`);
+    const consent = await this.createRequest(MemberCode.GDI, { purpose: CONSENT_PURPOSE[MemberCode.GDI]!, fields: form.fields, subjectRootRecordId: input.kidc });
+    let sent: IdApplicationsStatus['applications'][number];
+    try {
+      sent = (
+        await this.gateway.call<IdApplicationsStatus['applications'][number]>({
+          method: 'POST',
+          member: MemberCode.GDI,
+          service: ServiceCode.submitIdApplication,
+          body: { rootRecordId: input.kidc, officeId: input.officeId, residenceVillageCode: input.residenceVillageCode, consentRequestId: consent.id },
+        })
+      ).body;
+    } catch (err) {
+      await this.consentStore('decide', { id: consent.id, body: { status: 'REJECTED', approverAccountId: user.id, approverName: user.nameLatin } }).catch(() => undefined);
+      throw err;
+    }
+    await this.approve(consent.id, authorization);
+    return sent;
+  }
+
+  // ── Flow 4: a passport, applied for by the adult themself ────────────────
+  /**
+   * "Passport": the passport offices, the signed-in person's own details (their ID card, from the register at MoI),
+   * whether they may apply now (18+, a birth record, once) and their applications. Pulled for each view, never stored.
+   */
+  async passport(authorization: string | undefined) {
+    const user = await this.userFromSession(authorization);
+    const form = (await this.gateway.call<PassportForm>({ method: 'GET', member: MemberCode.PASSPORT, service: ServiceCode.getPassportApplicationForm })).body;
+    const applications = user.rootRecordId
+      ? (await this.gateway.call<{ applications: PassportStatus[] }>({ method: 'GET', member: MemberCode.PASSPORT, service: ServiceCode.listPassportApplications, query: { kidc: user.rootRecordId } })).body.applications
+      : [];
+    const age = ageInYears(user.dateOfBirth);
+    const eligibility = passportEligibility({ age, hasBirthRecord: !!user.rootRecordId, existing: applications[0]?.status ?? null });
+    let card: NationalIdCard | null = null;
+    if (user.nid) {
+      try {
+        card = (await this.gateway.call<NationalIdCard>({ method: 'GET', member: MemberCode.MOI, service: ServiceCode.getIdCard, path: user.nid })).body;
+      } catch {
+        card = null;
+      }
+    }
+    return { form, me: { nid: user.nid, rootRecordId: user.rootRecordId, age, card }, eligibility, applications };
+  }
+
+  /**
+   * The adult confirms (one tap: the consent, requester PASSPORT, purpose PASSPORT_APPLICATION; they decide for
+   * themself) and the application goes to the passport office with their own ID number, verified by CamDigiKey at
+   * sign-in. The office pulls the record from MoI itself.
+   */
+  async applyForPassport(input: { officeId: string }, authorization: string | undefined) {
+    const user = await this.userFromSession(authorization);
+    const { form, eligibility } = await this.passport(authorization);
+    if (!eligibility.selectable) {
+      const reason = eligibility.reason!;
+      throw apiError(reason === 'ALREADY_APPLIED' || reason === 'HAS_PASSPORT' ? 409 : 422, reason, {
+        TOO_YOUNG: `Passports are for adults (${PASSPORT_MIN_AGE}+) in this version`,
+        NO_BIRTH_RECORD: 'No digital birth record yet: register the paper certificate at the commune first',
+        ALREADY_APPLIED: 'A passport application is already open',
+        HAS_PASSPORT: 'A passport was already issued (renewal is a future plan)',
+      }[reason]);
+    }
+    if (!form.offices.some((o) => o.id === input.officeId)) throw apiError(422, 'UNKNOWN_OFFICE', `No passport office ${input.officeId}`);
+    const kidc = user.rootRecordId!;
+    const consent = await this.createRequest(MemberCode.PASSPORT, { purpose: CONSENT_PURPOSE[MemberCode.PASSPORT]!, fields: form.fields, subjectRootRecordId: kidc });
+    let sent: PassportStatus;
+    try {
+      sent = (
+        await this.gateway.call<PassportStatus>({
+          method: 'POST',
+          member: MemberCode.PASSPORT,
+          service: ServiceCode.submitPassportApplication,
+          body: { rootRecordId: kidc, nidNumber: user.nid, officeId: input.officeId, consentRequestId: consent.id },
+        })
+      ).body;
+    } catch (err) {
+      await this.consentStore('decide', { id: consent.id, body: { status: 'REJECTED', approverAccountId: user.id, approverName: user.nameLatin } }).catch(() => undefined);
+      throw err;
+    }
+    await this.approve(consent.id, authorization);
+    return sent;
+  }
+
+  // ── Flow 5: a correction requested in the portal ─────────────────────────
+  /**
+   * "Fix a mistake on a birth record": the signed-in person's own record and their children's, with the details a
+   * family may ask to correct (from MoI), whether this person decides for each one (the consent rule: a parent for a
+   * child, the person themself from 15 with an account), and the requests with the commune's answers. Pulled for each
+   * view; the portal stores none of it.
+   */
+  async corrections(authorization: string | undefined) {
+    const user = await this.userFromSession(authorization);
+    const children = await this.childrenOf(user);
+    const kidcs = [...new Set([...(user.rootRecordId ? [user.rootRecordId] : []), ...children.map((c) => c.kidc)])];
+    const list: CorrectionList = kidcs.length ? await this.moi<CorrectionList>('GET', ServiceCode.listCorrectionRequests, { query: { kidcs: kidcs.join(',') } }) : { records: [], requests: [] };
+    const open = new Set(list.requests.filter((r) => isOpenCorrectionRequest(r.status)).map((r) => r.rootRecordId));
+    const people = await Promise.all(
+      list.records.map(async (r) => {
+        const g = await this.guardians(r.kidc);
+        const decision = decideApprover(user, { rootRecordId: r.kidc, dateOfBirth: g.dob, guardianNids: (g.guardians ?? []).map((p) => p.idNumber), hasAccount: await this.hasAccount(g.subjectNid) });
+        return {
+          kidc: r.kidc,
+          self: r.kidc === user.rootRecordId,
+          age: ageInYears(g.dob),
+          version: r.version,
+          current: r.current,
+          role: decision.ok ? decision.role : null,
+          eligibility: correctionRequestEligibility({ refusal: decision.ok ? null : decision.error, open: open.has(r.kidc) }),
+        };
+      }),
+    );
+    return { types: [...PORTAL_CORRECTION_TYPES], people, requests: list.requests };
+  }
+
+  /** Who asks, from the session (their ID number, verified by CamDigiKey), and in which role: never from the browser. */
+  private async correctionBody(input: CorrectionRequestIn, authorization: string | undefined) {
+    const user = await this.userFromSession(authorization);
+    if (!user.nid) throw apiError(403, ErrorCode.NOT_A_PARENT, 'Only a person with a national ID number can ask for a correction');
+    const { people } = await this.corrections(authorization);
+    const person = people.find((p) => p.kidc === input.kidc);
+    if (!person) throw apiError(403, ErrorCode.NOT_A_GUARDIAN, 'You can only ask for a correction of your own birth record or your children’s');
+    if (!person.eligibility.selectable) {
+      const reason = person.eligibility.reason!;
+      throw apiError(reason === 'ALREADY_REQUESTED' ? 409 : 403, reason, {
+        SUBJECT_MUST_APPROVE: 'From 15, with a portal account, the young person asks themself',
+        NOT_A_GUARDIAN: 'Only a parent on the birth record may ask',
+        ALREADY_REQUESTED: 'A correction of this record is already waiting for the commune',
+      }[reason]);
+    }
+    if (!isPortalCorrectionType(input.type)) {
+      throw apiError(422, 'NOT_IN_PORTAL', 'Only the spelling of the name, the date of birth and the place of birth can be asked for in the portal; other corrections are made at the commune office');
+    }
+    return { rootRecordId: input.kidc, type: input.type, changes: input.changes, reason: input.reason, requesterNid: user.nid, requesterRole: person.role! };
+  }
+
+  /** Check it first with MoI (old → new, with the commune's rules); the family sees only the fields it changes. */
+  async previewCorrection(input: CorrectionRequestIn, authorization: string | undefined): Promise<CorrectionPreview> {
+    const r = await this.moi<CorrectionPreview>('POST', ServiceCode.previewCorrectionRequest, { body: await this.correctionBody(input, authorization) });
+    return { version: r.version, correctionType: r.correctionType, changedFields: r.changedFields, before: r.before, after: r.after };
+  }
+
+  /** Send it to the commune: MoI keeps it and a clerk decides; the family is told the answer (notifyCitizen). */
+  async requestCorrection(input: CorrectionRequestIn, authorization: string | undefined) {
+    return this.moi<CorrectionRequestView>('POST', ServiceCode.requestCorrection, { body: await this.correctionBody(input, authorization) });
+  }
+
   /** "My family": a parent's children come from MOI (getChildren via CamDX); a young person sees themself. */
   async family(authorization: string | undefined) {
     const user = await this.userFromSession(authorization);
@@ -571,10 +1012,22 @@ export class PortalService {
 
   // ── notifications (a kind and a link only) ───────────────────────────────
   /** MOH or MoI asks the portal to notify these people; only those with an account get it. */
-  async notify(input: { nids: string[]; kind: string; link: string }) {
+  /**
+   * Notify people who have an account: by ID number (MOH, MOI), or by the child concerned (MoEYS knows the child's KIDC,
+   * never the parents' ID numbers): then the child's parents, and the child from 15, as on the birth record at MoI.
+   */
+  async notify(input: { nids?: string[]; subjects?: string[]; kind: string; link: string }) {
     if (!NOTIFICATION_KINDS.includes(input.kind as NotificationKind)) throw apiError(400, ErrorCode.VALIDATION_FAILED, `Unknown notification kind ${input.kind}`);
     if (!LINK.test(input.link)) throw apiError(400, ErrorCode.VALIDATION_FAILED, 'A notification link is a portal page with at most one reference, never personal data');
-    const accounts = await this.db.accountLink.findMany({ where: { nid: { in: input.nids } }, select: { id: true } });
+    const nids = new Set(input.nids ?? []);
+    for (const kidc of input.subjects ?? []) {
+      const g = await this.guardians(kidc);
+      // Whoever decides for the person (the consent rule): the parents for a child, the person themself from 15 once
+      // they have a portal account. An adult's passport is never told to their parents.
+      if (approverRuleFor(ageInYears(g.dob), await this.hasAccount(g.subjectNid)) === 'SUBJECT' && g.subjectNid) nids.add(g.subjectNid);
+      else for (const p of g.guardians ?? []) nids.add(p.idNumber);
+    }
+    const accounts = await this.db.accountLink.findMany({ where: { nid: { in: [...nids] } }, select: { id: true } });
     if (accounts.length) await this.db.notification.createMany({ data: accounts.map((a) => ({ accountId: a.id, kind: input.kind, link: input.link })) });
     return { delivered: accounts.length };
   }
@@ -613,6 +1066,16 @@ export interface FamilyChild {
   relationship: string;
   registeredAt: string;
   qrToken: string;
+  /** The parents' names as on the child's record (names only): what a school will receive. */
+  mother: ParentNames | null;
+  father: ParentNames | null;
+}
+
+interface ParentNames {
+  lastNameKh: string;
+  firstNameKh: string;
+  lastNameEn: string;
+  firstNameEn: string;
 }
 
 interface ConfirmationItem {

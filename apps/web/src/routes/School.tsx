@@ -1,5 +1,6 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { GraduationCap, Hourglass, RefreshCcw, UserPlus } from 'lucide-react';
+import { GraduationCap, Hourglass, QrCode, RefreshCcw, UserPlus } from 'lucide-react';
+import { QRCodeSVG } from 'qrcode.react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
@@ -150,6 +151,169 @@ function StudentRow({ s }: { s: I['StudentDto'] }) {
   );
 }
 
+// ── Flow 2: the enrolment form (QR) and applications parents send from the citizen portal ──
+/** The school's enrolment form as a QR: a parent scans it with the citizen portal and picks their children. */
+function EnrolmentQr({ schoolId }: { schoolId: string }) {
+  const { t } = useTranslation();
+  const label = useFieldLabel();
+  const forms = useQuery({ queryKey: ['moeys-forms', schoolId], queryFn: () => call(inst.GET('/moeys/enrollment-forms', { params: { query: { school: schoolId } } })) });
+  if (forms.isLoading) return <Spinner />;
+  const form = forms.data?.find((f) => f.status === 'OPEN');
+  if (!form) return <Empty>{t('school.noForm')}</Empty>;
+  const url = `${window.location.origin}/portal?enrol=${encodeURIComponent(form.id)}`;
+  return (
+    <div className="flex flex-wrap items-start gap-4" data-testid="enrol-qr" data-form={form.id}>
+      <div className="rounded-xl border border-slate-200 bg-white p-2">
+        <QRCodeSVG value={url} size={148} level="M" />
+      </div>
+      <div className="min-w-0 flex-1 space-y-2 text-sm">
+        <div className="font-mono font-semibold">{form.id}</div>
+        <div>
+          {t('school.enrolYear', { year: form.schoolYear })} · {t('school.gradesRange', { from: form.grades[0], to: form.grades[form.grades.length - 1] })}
+        </div>
+        <p className="text-slate-600">{t('school.qrHint')}</p>
+        <div className="flex flex-wrap gap-1">
+          {form.fields.filter((f) => !f.includes('.')).map((f) => (
+            <Chip key={f}>{label(f)}</Chip>
+          ))}
+          <Chip>{t('school.ask_fatherName')}</Chip>
+          <Chip>{t('school.ask_motherName')}</Chip>
+        </div>
+        <a href={url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-semibold text-accent underline">
+          <QrCode className="size-4" /> {t('school.openForm')}
+        </a>
+      </div>
+    </div>
+  );
+}
+
+type SchoolApplication = I['ClerkSchoolApplicationDto'];
+const APP_TONE: Record<string, 'blue' | 'green' | 'red' | 'slate' | 'amber'> = { SENT: 'amber', RECEIVED: 'blue', ACCEPTED: 'green', REFUSED: 'red', FAILED: 'red', WITHDRAWN: 'slate' };
+
+function ApplicationRow({ a, onDone }: { a: SchoolApplication; onDone: () => void }) {
+  const { t } = useTranslation();
+  const { n } = usePrefs();
+  const [className, setClassName] = useState(`${a.grade}A`);
+  const [refusing, setRefusing] = useState(false);
+  const [reason, setReason] = useState('');
+  const accept = useMutation({
+    mutationFn: () => call(inst.POST('/moeys/enrollment-applications/{id}/accept', { params: { path: { id: a.id } }, body: { className } })),
+    onSuccess: (r) => {
+      toast.success(t('school.accepted', { c: r.className }));
+      onDone();
+    },
+    onError: (e) => toastError(e),
+  });
+  const refuse = useMutation({
+    mutationFn: () => call(inst.POST('/moeys/enrollment-applications/{id}/refuse', { params: { path: { id: a.id } }, body: { reason } })),
+    onSuccess: () => {
+      setRefusing(false);
+      onDone();
+    },
+    onError: (e) => toastError(e),
+  });
+  const p = a.preview;
+  return (
+    <li className="rounded-lg border border-slate-200 p-3" data-testid="school-app" data-status={a.status} data-kidc={a.rootRecordId}>
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0">
+          {p ? (
+            <>
+              <div className="font-bold" lang="km">
+                {fullNameKh(p)}
+              </div>
+              <div className="text-sm font-semibold text-slate-600">{fullNameEn(p)}</div>
+            </>
+          ) : (
+            <div className="flex items-center gap-1 text-sm text-slate-500">
+              <Hourglass className="size-4 animate-pulse" /> {t('school.waitingRecord')}
+            </div>
+          )}
+          <div className="text-xs text-slate-500">
+            {t('school.gradeN', { n: n(a.grade) })} · <span className="font-mono">{a.rootRecordId}</span>
+            {a.contactPhone && <span className="ml-2 font-mono">☎ {a.contactPhone}</span>}
+          </div>
+        </div>
+        <Badge tone={APP_TONE[a.status] ?? 'slate'}>{t(`school.app_${a.status}`)}</Badge>
+      </div>
+      {p && (
+        <div className="mt-2 grid gap-1 text-sm sm:grid-cols-2">
+          <div>
+            <span className="text-slate-500">{t('fields.dob')}:</span> <KhDate date={p.dob} />
+          </div>
+          <div>
+            <span className="text-slate-500">{t('fields.gender')}:</span> {p.gender ? t(`common.sex_${p.gender}`) : '—'}
+          </div>
+          <div>
+            <span className="text-slate-500">{t('fields.father')}:</span> <span lang="km">{parentName(p.father)}</span>
+          </div>
+          <div>
+            <span className="text-slate-500">{t('fields.mother')}:</span> <span lang="km">{parentName(p.mother)}</span>
+          </div>
+          <div className="sm:col-span-2">
+            <SourceBadge source="MOI" what={t('school.filled')} service="MOI/CIVIL_REGISTRY/getRecord" at={a.createdAt} />
+          </div>
+        </div>
+      )}
+      {a.status === 'RECEIVED' && !refusing && (
+        <div className="mt-3 flex flex-wrap items-end gap-2">
+          <Field label={t('school.className')} className="w-24">
+            <Input value={className} onChange={(e) => setClassName(e.target.value.toUpperCase().slice(0, 4))} data-testid="school-app-class" />
+          </Field>
+          <Button icon={<UserPlus className="size-4" />} loading={accept.isPending} onClick={() => accept.mutate()} data-testid="school-app-accept">
+            {t('school.accept')}
+          </Button>
+          <Button variant="secondary" onClick={() => setRefusing(true)} data-testid="school-app-refuse-open">
+            {t('school.refuse')}
+          </Button>
+        </div>
+      )}
+      {refusing && (
+        <form
+          className="mt-3 flex flex-wrap items-end gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (reason.trim()) refuse.mutate();
+          }}
+        >
+          <Field label={t('school.refuseReason')} className="min-w-56 flex-1">
+            <Input value={reason} onChange={(e) => setReason(e.target.value)} required lang="km" data-testid="school-app-reason" />
+          </Field>
+          <Button type="submit" variant="secondary" loading={refuse.isPending}>
+            {t('school.refuse')}
+          </Button>
+          <Button type="button" variant="ghost" onClick={() => setRefusing(false)}>
+            {t('common.cancel')}
+          </Button>
+        </form>
+      )}
+      {a.status === 'ACCEPTED' && <p className="mt-2 text-sm font-semibold text-emerald-800">{t('school.acceptedLine', { c: a.className ?? '' })}</p>}
+      {a.status === 'REFUSED' && a.refusedReason && <p className="mt-2 text-sm text-red-800">“{a.refusedReason}”</p>}
+    </li>
+  );
+}
+
+/** Applications parents sent from the citizen portal: filled from the birth record once MoI's answer arrived. */
+function Applications({ schoolId }: { schoolId: string }) {
+  const { t } = useTranslation();
+  const interval = useLiveInterval();
+  const q = useQuery({
+    queryKey: ['live', 'moeys-applications', schoolId],
+    queryFn: () => call(inst.GET('/moeys/enrollment-applications', { params: { query: { school: schoolId } } })),
+    refetchInterval: interval || 3000,
+  });
+  if (q.isLoading) return <Spinner />;
+  if (q.isError) return <Notice tone="error" title={explain(q.error)} />;
+  if (!q.data?.length) return <Empty>{t('school.noApplicationsYet')}</Empty>;
+  return (
+    <ul className="space-y-2" data-testid="school-apps">
+      {q.data.map((a) => (
+        <ApplicationRow key={a.id} a={a} onDone={() => void q.refetch()} />
+      ))}
+    </ul>
+  );
+}
+
 export default function School() {
   const { t } = useTranslation();
   const { prefs } = usePrefs();
@@ -183,6 +347,14 @@ export default function School() {
             </option>
           ))}
         </Select>
+      </div>
+      <div className="mb-4 grid gap-4 lg:grid-cols-2">
+        <Card title={t('school.enrolForm')}>
+          <EnrolmentQr schoolId={schoolId} />
+        </Card>
+        <Card title={t('school.applications')}>
+          <Applications schoolId={schoolId} />
+        </Card>
       </div>
       <div className="grid gap-4 lg:grid-cols-2">
         <Card title={t('school.enroll')} actions={active && <StatusBadge status={active.status} />}>

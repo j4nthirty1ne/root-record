@@ -114,6 +114,9 @@ export class NationalIdCardDto {
   @ApiProperty({ example: '2032-04-18', description: 'សុពលភាព to (10 years)' }) expiredDate!: string;
   @ApiProperty({ type: [String], minItems: 3, maxItems: 3, description: 'Machine-readable zone (ICAO 9303 TD1, 3 × 30 characters)', example: ['IDKHM1000000018<<<<<<<<<<<<<<<', '9503124F3204186KHM<<<<<<<<<<<0', 'SOK<<CHANNARY<<<<<<<<<<<<<<<<<'] })
   mrz!: string[];
+  @ApiPropertyOptional({ type: [String], description: 'Printed fields a later birth-record correction changed: the card differs from the record (replacement needed)' })
+  outdatedFields?: string[];
+  @ApiPropertyOptional({ type: String, nullable: true, description: 'When the first such correction was made' }) outdatedSince?: string | null;
 }
 
 export class FieldChangeDto {

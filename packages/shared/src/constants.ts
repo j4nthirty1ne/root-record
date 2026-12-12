@@ -96,6 +96,34 @@ export const ServiceCode = {
   familyBookMemberAdd: 'family-book-member-add',
   /** Portal → commune police: the signed-in person's own family book. */
   familyBookGet: 'family-book-get',
+  // ── Flow 2 (enrolling at school from the school's QR form) ─────────────
+  /** Portal → MoEYS: the school's enrolment form (school, year, grades, the fields it asks for). */
+  getEnrollmentForm: 'getEnrollmentForm',
+  /** Portal → MoEYS: a parent's application for one or more children, each with its consent request. */
+  submitEnrollmentApplication: 'submitEnrollmentApplication',
+  /** Portal → MoEYS: the applications and places of these children (the parent's own), with the school's answer. */
+  listEnrollmentApplications: 'listEnrollmentApplications',
+  // ── Flow 3 (first national ID card, applied for in the portal) ─────────
+  /** Portal → GDI: the ID offices and what GDI asks for. */
+  getIdApplicationForm: 'getIdApplicationForm',
+  /** Portal → GDI: a parent's application for a child's first card, with its consent request. */
+  submitIdApplication: 'submitIdApplication',
+  /** Portal → GDI: the card applications of these children (the parent's own), with their status. */
+  listIdApplications: 'listIdApplications',
+  // ── Flow 4 (passport, applied for in the portal by the adult) ──────────
+  /** Portal → passport office: its offices and the fields it receives. */
+  getPassportApplicationForm: 'getPassportApplicationForm',
+  /** Portal → passport office: the signed-in adult's application (office, own ID number, consent request). */
+  submitPassportApplication: 'submitPassportApplication',
+  /** Portal → passport office: the person's own passport applications and their status. */
+  listPassportApplications: 'listPassportApplications',
+  // ── Flow 5 (a correction requested in the portal) ──────────────────────
+  /** Portal → MoI: check a correction first (old → new, clerical or not); nothing is stored. */
+  previewCorrectionRequest: 'previewCorrectionRequest',
+  /** Portal → MoI: whoever decides for the person asks for a clerical correction; a commune clerk reviews it. */
+  requestCorrection: 'requestCorrection',
+  /** Portal → MoI: the current details and the correction requests of these records (the person's own and their children's). */
+  listCorrectionRequests: 'listCorrectionRequests',
 } as const;
 
 /**

@@ -712,6 +712,141 @@ async function main(): Promise<void> {
   const k4 = await http<Any>('POST', kycUrl('info-v2.1'), card, asMember('MOEYS'));
   check('MOEYS → 403 ACCESS_DENIED at the gateway', k4.status === 403 && errOf(k4) === 'ACCESS_DENIED', k4.body);
 
+  // ══ Scenario H (Flow 2) ═════════════════════════════════════════════════
+  section(`H. Flow 2: enrolling at school from the school's QR form (${nameEn(S.C)} and ${nameEn(S.C2)}, Tonle Basak Primary School)`);
+  const FORM_H = 'EF-S-PP-003';
+  step("The school's QR opens its form in the citizen portal: the form comes from MoEYS over CamDX; the children from MoI");
+  const motherH = await login({ nid: NID.C_MOTHER });
+  const pH = { authorization: `Bearer ${motherH}` };
+  const formH = await http<Any>('GET', `${INST}/portal/me/school-forms/${FORM_H}`, undefined, pH);
+  info('form', formH.body.form && { id: formH.body.form.id, school: formH.body.form.school.name, year: formH.body.form.schoolYear, fields: formH.body.form.fields });
+  const kidsH = (formH.body.children ?? []) as Any[];
+  info('children', kidsH.map((c) => `${c.lastNameEn} ${c.firstNameEn} (${c.age}) → grade ${c.eligibility.suggestedGrade}${c.eligibility.selectable ? '' : ` · ${c.eligibility.reason}`}`));
+  check('two children, filled from MoI with the parents’ names (no ID numbers)', kidsH.length === 2 && kidsH.every((c) => c.mother?.lastNameKh && c.eligibility.selectable) && !JSON.stringify(kidsH).includes('idNumber'), formH.body);
+  step('She ticks both and confirms once: one consent per child, for this school and these fields');
+  const applyH = await http<Any>('POST', `${INST}/portal/me/school-forms/${FORM_H}/apply`, { children: kidsH.map((c) => ({ kidc: c.kidc, grade: c.eligibility.suggestedGrade })), contactPhone: '012345678' }, pH);
+  check('sent to the school (SENT ×2)', applyH.status === 201 && applyH.body.applications?.length === 2 && applyH.body.applications.every((a: Any) => a.status === 'SENT'), applyH.body);
+  step('The school collects each consent and pulls the record from MoI itself (ACL ∩ consent)');
+  const receivedH = await waitFor(async () => {
+    const list = (await http<Any[]>('GET', `${INST}/moeys/enrollment-applications?school=S-PP-003`)).body ?? [];
+    const mine = list.filter((a) => applyH.body.applications?.some((x: Any) => x.id === a.id));
+    return mine.length === 2 && mine.every((a) => a.status === 'RECEIVED') ? mine : null;
+  });
+  info('received', receivedH?.map((a: Any) => `${a.preview?.lastNameEn} ${a.preview?.firstNameEn}: ${a.fieldsReceived.join(', ')}`));
+  check('both received, filled, no ID numbers', !!receivedH && receivedH.every((a: Any) => a.preview?.firstNameEn && !JSON.stringify(a.preview).includes('idNumber')), receivedH);
+  step('The school accepts one and refuses the other; the mother sees both answers in the portal');
+  const [firstH, secondH] = receivedH ?? [];
+  const accH = await http<Any>('POST', `${INST}/moeys/enrollment-applications/${firstH?.id}/accept`, { className: `${firstH?.grade}A` });
+  const refH = await http<Any>('POST', `${INST}/moeys/enrollment-applications/${secondH?.id}/refuse`, { reason: 'No place left in this grade' });
+  check('accepted and refused', accH.status === 200 && accH.body.status === 'ACCEPTED' && refH.status === 200 && refH.body.status === 'REFUSED', { accH: accH.body, refH: refH.body });
+  const mineH = ((await http<Any>('GET', `${INST}/portal/me/school-applications`, undefined, pH)).body.applications ?? []) as Any[];
+  info('My school applications', mineH.map((a) => `${a.child?.firstNameEn}: ${a.status}${a.className ? ` ${a.className}` : ''}${a.refusedReason ? ` (${a.refusedReason})` : ''}`));
+  check('the portal shows ACCEPTED and REFUSED (fetched from MoEYS, not stored)', mineH.some((a) => a.id === firstH?.id && a.status === 'ACCEPTED') && mineH.some((a) => a.id === secondH?.id && a.status === 'REFUSED'), mineH);
+  const notesH = ((await http<Any>('GET', `${INST}/portal/me/notifications`, undefined, pH)).body.notifications ?? []) as Any[];
+  check('notified in the portal (kind + link only)', notesH.some((n) => n.kind === 'SCHOOL_APPLICATION_ACCEPTED') && notesH.some((n) => n.kind === 'SCHOOL_APPLICATION_REFUSED'), notesH);
+  step('Only for her own children: a stranger cannot apply for them');
+  const strangerH = await http<Any>('POST', `${INST}/portal/me/school-forms/${FORM_H}/apply`, { children: [{ kidc: S.C2.kidc, grade: 3 }] }, { authorization: `Bearer ${await login({ nid: NID.STRANGER })}` });
+  check('stranger → 403 NOT_A_GUARDIAN', strangerH.status === 403 && errOf(strangerH) === 'NOT_A_GUARDIAN', strangerH.body);
+
+  // ══ Flow 3 ══════════════════════════════════════════════════════════════
+  section(`I. Flow 3: a first national ID card applied for in the portal (${nameEn(S.A2)}, ${S.A2.kidc}, 15)`);
+  step('Her mother signs in: the portal shows that her daughter, now 15, can get her first card');
+  const motherI = { authorization: `Bearer ${await login({ nid: NID.A_MOTHER })}` };
+  const cardsI = (await http<Any>('GET', `${INST}/portal/me/id-cards`, undefined, motherI)).body;
+  const teenI = (cardsI.children ?? []).find((c: Any) => c.kidc === S.A2.kidc);
+  info('children', (cardsI.children ?? []).map((c: Any) => `${c.lastNameEn} ${c.firstNameEn} (${c.age}): ${c.eligibility.selectable ? 'can apply' : c.eligibility.reason}`));
+  check('the 15-year-old can apply; younger children cannot (TOO_YOUNG)', teenI?.eligibility.selectable === true && (cardsI.children ?? []).filter((c: Any) => c.age < 15).every((c: Any) => c.eligibility.reason === 'TOO_YOUNG'), cardsI.children);
+  step('She picks the ID office and types the current address, and confirms once (the consent for GDI)');
+  const homeI = '12010103';
+  const sentI = await http<Any>('POST', `${INST}/portal/me/id-cards`, { kidc: S.A2.kidc, officeId: 'GDI-PP-CKM', residenceVillageCode: homeI }, motherI);
+  check('sent to the ID office (SENT)', sentI.status === 201 && sentI.body.status === 'SENT', sentI.body);
+  step('GDI collects the consent and pulls the record from MoI itself: the teen can come to the office');
+  const readyI = await waitFor(async () => {
+    const a = ((await http<Any>('GET', `${INST}/portal/me/id-cards`, undefined, motherI)).body.applications ?? []).find((x: Any) => x.rootRecordId === S.A2.kidc);
+    return a?.status === 'READY_FOR_COUNTER' ? a : null;
+  });
+  check('READY_FOR_COUNTER, and the mother is notified (kind + link)', !!readyI && ((await http<Any>('GET', `${INST}/portal/me/notifications`, undefined, motherI)).body.notifications ?? []).some((n: Any) => n.kind === 'ID_APPLICATION_READY'), readyI);
+  step('At the counter: photo, fingerprints, height → the register gives the number and prints the typed address');
+  const appI = ((await http<Any[]>('GET', `${INST}/gdi/id-applications?rootRecordId=${S.A2.kidc}`)).body ?? [])[0];
+  const issuedI = await http<Any>('POST', `${INST}/gdi/id-applications/${appI?.id}/issue`, { heightCm: 158 });
+  info('card', issuedI.body.application?.card && { nid: issuedI.body.application.card.nid, address: issuedI.body.application.card.address });
+  check('card issued, address = the one the mother typed', issuedI.status === 201 && /^\d{9}$/.test(issuedI.body.application?.nid ?? '') && issuedI.body.application?.card?.address?.code === homeI, issuedI.body);
+  const afterI = (await http<Any>('GET', `${INST}/portal/me/id-cards`, undefined, motherI)).body;
+  check('the portal shows ISSUED with the number; the teen cannot be applied for again (HAS_CARD)', (afterI.applications ?? []).some((a: Any) => a.rootRecordId === S.A2.kidc && a.status === 'ISSUED') && (afterI.children ?? []).find((c: Any) => c.kidc === S.A2.kidc)?.eligibility.reason === 'HAS_CARD', afterI);
+
+  // ══ Flow 4 ══════════════════════════════════════════════════════════════
+  section(`J. Flow 4: a passport, applied for in the portal by the adult (${nameEn(S.E2)}, ${S.E2.kidc}, 20)`);
+  step('He signs in: his details come from his ID card; his ID number was verified by CamDigiKey; he may apply');
+  const motherJ = { authorization: `Bearer ${await login({ nid: NID.E_MOTHER })}` };
+  const meJ = { authorization: `Bearer ${await login({ nid: NID.E_SON })}` };
+  const viewJ = (await http<Any>('GET', `${INST}/portal/me/passport`, undefined, meJ)).body;
+  info('me', viewJ.me && { nid: viewJ.me.nid, age: viewJ.me.age, card: viewJ.me.card && `${viewJ.me.card.lastNameEn} ${viewJ.me.card.firstNameEn}` });
+  check('an adult with a birth record may apply', viewJ.eligibility?.selectable === true && viewJ.me?.rootRecordId === S.E2.kidc, viewJ);
+  step('He picks the passport office and confirms once (his own consent)');
+  const sentJ = await http<Any>('POST', `${INST}/portal/me/passport`, { officeId: 'PP-PNH' }, meJ);
+  check('sent to the passport office (SENT)', sentJ.status === 201 && sentJ.body.status === 'SENT', sentJ.body);
+  step('The passport office collects the consent and pulls the record from MoI (CamDX checks 18+)');
+  const readyJ = await waitFor(async () => {
+    const a = ((await http<Any>('GET', `${INST}/portal/me/passport`, undefined, meJ)).body.applications ?? [])[0];
+    return a?.status === 'READY_FOR_COUNTER' ? a : null;
+  });
+  const officeJ = ((await http<Any[]>('GET', `${INST}/passport/office/applications`)).body ?? []).find((a: Any) => a.rootRecordId === S.E2.kidc);
+  info('at the office', officeJ && { nid: officeJ.nidNumber, name: `${officeJ.prefilled?.lastNameEn} ${officeJ.prefilled?.firstNameEn}`, fields: Object.keys(officeJ.prefilled ?? {}) });
+  check('READY_FOR_COUNTER, filled from MoI, ID verified, no parents’ ID numbers', !!readyJ && officeJ?.nidNumber === NID.E_SON && !JSON.stringify(officeJ?.prefilled ?? {}).includes('idNumber'), officeJ);
+  step('At the counter: photo, fingerprints → the passport (valid 10 years)');
+  const issuedJ = await http<Any>('POST', `${INST}/passport/office/applications/${officeJ?.id}/issue`);
+  info('passport', issuedJ.body && { number: issuedJ.body.passportNumber, expires: issuedJ.body.expiresAt });
+  check('passport issued', issuedJ.status === 200 && /^N\d{7}$/.test(issuedJ.body.passportNumber ?? ''), issuedJ.body);
+  const kindsJ = async (auth: Any) => ((await http<Any>('GET', `${INST}/portal/me/notifications`, undefined, auth)).body.notifications ?? []).map((n: Any) => n.kind).filter((k: string) => k.startsWith('PASSPORT_'));
+  const mineJ = await kindsJ(meJ);
+  const hersJ = await kindsJ(motherJ);
+  info('notifications', { his: mineJ, hisMother: hersJ });
+  check('he is told; his mother is not (an adult decides for himself)', mineJ.includes('PASSPORT_ISSUED') && hersJ.length === 0, { mineJ, hersJ });
+
+  step('Later the commune corrects his Latin given name: his card and passport now differ from the record (replacement needed)');
+  const corrJ = await http<Any>('POST', `${INST}/moi/records/${S.E2.kidc}/corrections`, { type: 'NAME_LATIN_SPELLING', changes: { firstNameEn: 'CHANTHEA' }, reason: 'Latin spelling as in the family book', requestedBy: 'clerk' });
+  const cardJ = (await http<Any>('GET', `${INST}/portal/me/id-card`, undefined, meJ)).body.card;
+  const passFlagJ = await waitFor(async () => (((await http<Any>('GET', `${INST}/portal/me/passport`, undefined, meJ)).body.applications ?? [])[0]?.outdatedFields ?? []).includes('firstNameEn') || null);
+  info('after the correction', { card: cardJ && { printed: cardJ.firstNameEn, outdatedFields: cardJ.outdatedFields }, passportFlagged: !!passFlagJ });
+  check('card still printed CHANTHA, marked as differing; passport marked too', corrJ.status === 201 && cardJ?.firstNameEn === 'CHANTHA' && (cardJ?.outdatedFields ?? []).includes('firstNameEn') && !!passFlagJ, { corr: corrJ.body, cardJ });
+  const replJ = ((await http<Any>('GET', `${INST}/portal/me/notifications`, undefined, meJ)).body.notifications ?? []).map((n: Any) => n.kind);
+  const replMotherJ = ((await http<Any>('GET', `${INST}/portal/me/notifications`, undefined, motherJ)).body.notifications ?? []).map((n: Any) => n.kind).filter((k: string) => k.endsWith('_REPLACEMENT_NEEDED'));
+  check('he is told to replace both; his mother is not', replJ.includes('ID_CARD_REPLACEMENT_NEEDED') && replJ.includes('PASSPORT_REPLACEMENT_NEEDED') && replMotherJ.length === 0, { replJ, replMotherJ });
+
+  section(`K. Flow 5: a correction asked for in the portal; the commune clerk decides (${ridA}, born in section A)`);
+  step('The mother sees her baby’s record with the details she may ask to correct (she decides for him)');
+  const motherK = { authorization: `Bearer ${await login({ nid: NID.A_MOTHER })}` };
+  const viewK = (await http<Any>('GET', `${INST}/portal/me/corrections`, undefined, motherK)).body;
+  const babyK = (viewK.people ?? []).find((p: Any) => p.kidc === ridA);
+  info('what the portal offers', { types: viewK.types, baby: babyK && { name: nameEn(babyK.current), role: babyK.role, eligibility: babyK.eligibility } });
+  check('a parent may ask (role GUARDIAN); only the four clerical kinds', babyK?.role === 'GUARDIAN' && babyK?.eligibility?.selectable === true && (viewK.types ?? []).length === 4, babyK);
+  step('A new name is not a clerical fix: the portal check says a court must order it');
+  const courtK = await http<Any>('POST', `${INST}/portal/me/corrections/preview`, { kidc: ridA, type: 'NAME_LATIN_SPELLING', changes: { lastNameEn: 'SAO', firstNameEn: 'VICHEKA' }, reason: 'x' }, motherK);
+  check('422 COURT_ORDER_REQUIRED (nothing sent to the commune)', courtK.status === 422 && errOf(courtK) === 'COURT_ORDER_REQUIRED', courtK.body);
+  step('She checks a spelling fix (old → new), then sends it to the commune');
+  const fixK = { kidc: ridA, type: 'NAME_LATIN_SPELLING', changes: { firstNameEn: 'SOVAN' }, reason: 'Spelled SOVAN in the family book' };
+  const checkK = await http<Any>('POST', `${INST}/portal/me/corrections/preview`, fixK, motherK);
+  info('check', checkK.body);
+  check('clerical: firstNameEn SOVANN → SOVAN, version 2', checkK.status === 200 && checkK.body.after?.firstNameEn === 'SOVAN' && checkK.body.version === 2, checkK.body);
+  const sentK = await http<Any>('POST', `${INST}/portal/me/corrections`, fixK, motherK);
+  check('sent: PENDING at the commune, nothing applied yet', sentK.status === 201 && sentK.body.status === 'PENDING', sentK.body);
+  const directK = await http('POST', `${GW}/r1/CAMBODIA/GOV/MOI/CIVIL_REGISTRY/requestCorrection`, fixK, asMember('MOEYS'));
+  check('only the citizen portal may ask MoI for it (MOEYS → 403)', directK.status === 403, directK.body);
+  step('Commune clerk: sees who asked (ID verified by CamDigiKey), old → new and why; applies it');
+  const inboxK = ((await http<Any>('GET', `${INST}/moi/clerk/correction-requests`)).body.requests ?? []).find((r: Any) => r.id === sentK.body.id);
+  info('clerk sees', inboxK && { by: `${inboxK.requester.nameEn} (${inboxK.requester.role}) ${inboxK.requester.nid}`, change: [inboxK.before.firstNameEn, inboxK.after.firstNameEn], reason: inboxK.reason });
+  check('the request names the parent and her role', inboxK?.requester?.nid === NID.A_MOTHER && inboxK?.requester?.role === 'GUARDIAN', inboxK);
+  const appliedK = await http<Any>('POST', `${INST}/moi/clerk/correction-requests/${sentK.body.id}/approve`, { clerk: 'CLERK-120101-01' });
+  check('applied: an ordinary administrative correction, version 2', appliedK.status === 200 && appliedK.body.request?.status === 'APPLIED' && appliedK.body.result?.legalBasis === 'ADMINISTRATIVE' && appliedK.body.result?.version === 2, appliedK.body);
+  const kindsK = ((await http<Any>('GET', `${INST}/portal/me/notifications`, undefined, motherK)).body.notifications ?? []).map((n: Any) => n.kind);
+  const afterK = ((await http<Any>('GET', `${INST}/portal/me/corrections`, undefined, motherK)).body.requests ?? []).find((r: Any) => r.id === sentK.body.id);
+  check('the mother is told and sees it corrected', kindsK.includes('CORRECTION_APPLIED') && afterK?.status === 'APPLIED' && afterK?.appliedVersion === 2, { kindsK, afterK });
+  const laneK = await lane();
+  check(
+    'CamDX: portal → MoI (check, request, list), MoI → portal (notify)',
+    ['PORTAL→MOI/CIVIL_REGISTRY/previewCorrectionRequest', 'PORTAL→MOI/CIVIL_REGISTRY/requestCorrection', 'PORTAL→MOI/CIVIL_REGISTRY/listCorrectionRequests', 'MOI→PORTAL/CITIZEN_SERVICES/notifyCitizen'].every((x) => laneK.includes(x)),
+  );
+
   // ══ Audit ═══════════════════════════════════════════════════════════════
   for (const r of [S.C, S.D]) {
     section(`Audit log (family view) — ${r.key}: ${nameEn(r)} ${r.kidc}`);
@@ -753,7 +888,11 @@ async function main(): Promise<void> {
   const moeysGot = [...(received.get('MOEYS') ?? [])];
   const forbidden = ['placeOfBirth', 'lunarDob', 'residenceAtBirth', 'mother.idNumber', 'father.idNumber', 'mother.dob', 'father.dob'];
   check('MOEYS never received placeOfBirth / lunarDob / residence / parent ID numbers or DOBs', !moeysGot.some((f) => forbidden.some((x) => pathCovers(f, x) || pathCovers(x, f))), moeysGot);
-  check('PASSPORT received nothing (only under-age request was refused)', !received.has('PASSPORT'));
+  // Flow 4: the passport office received records only for the adult who applied, never for the 15-year-old (D).
+  const passportSubjects = new Set(
+    all.filter((a: Any) => ['OK', 'DELIVERED'].includes(a.status) && a.fieldsReturned.length > 0 && String(a.client).split('/')[2] === 'PASSPORT').map((a: Any) => a.subjectRootRecordId),
+  );
+  check(`PASSPORT received only the adult's record (${S.E2.kidc}), never the 15-year-old's`, passportSubjects.has(S.E2.kidc) && !passportSubjects.has(S.D.kidc), [...passportSubjects]);
   if (!FAMILY_BOOK) {
     const police = all.filter((a: Any) => a.providerMember === 'COMMUNE_POLICE' || String(a.service).includes('family-book'));
     check('MVP: no message to the commune police in the whole audit log', police.length === 0, police);

@@ -1,11 +1,11 @@
 import { Body, Controller, Get, Headers, HttpCode, Module, Param, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiProperty, ApiPropertyOptional, ApiSecurity, ApiTags } from '@nestjs/swagger';
-import { ErrorCode, MOH_NOTICE_FIELDS, RECORD_PATHS } from '@rr/shared';
+import { CORRECTION_REQUEST_STATUS, ErrorCode, MOH_NOTICE_FIELDS, NOTIFICATION_KINDS, PORTAL_CORRECTION_TYPES, RECORD_PATHS } from '@rr/shared';
 import { Type } from 'class-transformer';
 import { apiError } from '../common/api-error';
 import { BirthRequestFillDto } from '../common/birth-request.dto';
-import { ArrayNotEmpty, IsArray, IsIn, IsJWT, IsNotEmpty, IsOptional, IsString, Matches, MaxLength, ValidateNested } from 'class-validator';
-import { BirthRequestDto, BirthRequestsDto, FamilyBookDto, FamilyBookOutcomeDto, MyIdCardDto, NoticeCorrectionViewDto } from '../common/api-docs';
+import { ArrayMaxSize, ArrayNotEmpty, IsArray, IsIn, IsInt, IsJWT, IsNotEmpty, IsObject, IsOptional, IsString, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator';
+import { BirthRequestDto, BirthRequestsDto, FamilyBookDto, FamilyBookOutcomeDto, MyIdCardDto, NationalIdCardDto, NoticeCorrectionViewDto, OBJ, PlaceDto } from '../common/api-docs';
 import { GatewayEventDto } from '../common/event.dto';
 import { GatewayRequest, GatewayRequestGuard } from '../common/gateway-request.guard';
 import { IsKidc, KIDC_DESCRIPTION, KIDC_EXAMPLE } from '../common/is-kidc';
@@ -63,9 +63,268 @@ class ReportMistakeInDto {
 }
 
 class NotifyInDto {
-  @ApiProperty({ type: [String] }) @IsArray() @Matches(/^\d{9}$/, { each: true }) nids!: string[];
-  @ApiProperty({ enum: ['BIRTH_NOTICE_REMINDER', 'BIRTH_REQUEST_RECONFIRM', 'BIRTH_REGISTERED', 'REGISTRATION_TO_CONFIRM'] }) @IsString() kind!: string;
+  @ApiPropertyOptional({ type: [String], description: 'ID numbers (MOH, MOI)' }) @IsOptional() @IsArray() @Matches(/^\d{9}$/, { each: true }) nids?: string[];
+  @ApiPropertyOptional({ type: [String], description: "The children concerned (KIDC): their parents are notified, as on the birth record at MoI (MoEYS: it never learns the parents' ID numbers)" })
+  @IsOptional()
+  @IsArray()
+  @IsKidc({ each: true })
+  subjects?: string[];
+  @ApiProperty({ enum: NOTIFICATION_KINDS }) @IsString() kind!: string;
   @ApiProperty({ example: '/portal?notice=BN-1A2B3C4D', description: 'A portal page with at most one reference: never personal data' }) @IsString() link!: string;
+}
+
+// ── Flow 2: enrolling at school from the school's QR form ──
+class PortalSchoolDto {
+  @ApiProperty() id!: string;
+  @ApiProperty() name!: string;
+  @ApiProperty() nameKh!: string;
+  @ApiProperty() level!: string;
+  @ApiProperty() communeCode!: string;
+}
+
+class PortalSchoolFormDto {
+  @ApiProperty({ example: 'EF-S-PP-001-2026' }) id!: string;
+  @ApiProperty({ type: PortalSchoolDto }) school!: PortalSchoolDto;
+  @ApiProperty({ example: '2026-2027' }) schoolYear!: string;
+  @ApiProperty({ type: [Number] }) grades!: number[];
+  @ApiProperty({ type: [String], description: 'Birth-record fields the school asks for' }) fields!: string[];
+  @ApiProperty({ type: [String], description: 'What the parent types, e.g. contactPhone' }) extraFields!: string[];
+  @ApiProperty({ enum: ['OPEN', 'CLOSED'] }) status!: string;
+}
+
+class PortalParentNamesDto {
+  @ApiProperty() lastNameKh!: string;
+  @ApiProperty() firstNameKh!: string;
+  @ApiProperty() lastNameEn!: string;
+  @ApiProperty() firstNameEn!: string;
+}
+
+class PortalEnrolmentEligibilityDto {
+  @ApiProperty() selectable!: boolean;
+  @ApiProperty({ type: String, nullable: true, enum: ['ALREADY_APPLIED', 'SUBJECT_MUST_APPROVE'] }) reason!: string | null;
+  @ApiProperty({ type: String, nullable: true, enum: ['YOUNGER_THAN_USUAL'] }) warning!: string | null;
+  @ApiProperty() suggestedGrade!: number;
+}
+
+class PortalEnrolmentChildDto extends PortalParentNamesDto {
+  @ApiProperty({ example: KIDC_EXAMPLE }) kidc!: string;
+  @ApiProperty() gender!: string;
+  @ApiProperty() dob!: string;
+  @ApiProperty() age!: number;
+  @ApiProperty({ type: PortalParentNamesDto, nullable: true }) mother!: PortalParentNamesDto | null;
+  @ApiProperty({ type: PortalParentNamesDto, nullable: true }) father!: PortalParentNamesDto | null;
+  @ApiProperty({ type: String, nullable: true, description: 'An application or a place at this school already' }) existing!: string | null;
+  @ApiProperty({ type: PortalEnrolmentEligibilityDto }) eligibility!: PortalEnrolmentEligibilityDto;
+}
+
+class PortalEnrolmentDto {
+  @ApiProperty({ type: PortalSchoolFormDto }) form!: PortalSchoolFormDto;
+  @ApiProperty({ type: [PortalEnrolmentChildDto], description: 'Your children, from MoI (pulled for this view, never stored)' }) children!: PortalEnrolmentChildDto[];
+}
+
+class ApplyChildInDto {
+  @ApiProperty({ example: KIDC_EXAMPLE, description: KIDC_DESCRIPTION }) @IsKidc() kidc!: string;
+  @ApiProperty({ example: 1 }) @IsInt() @Min(1) @Max(12) grade!: number;
+}
+
+class ApplyToSchoolInDto {
+  @ApiProperty({ type: [ApplyChildInDto] })
+  @IsArray()
+  @ArrayNotEmpty()
+  @ArrayMaxSize(10)
+  @ValidateNested({ each: true })
+  @Type(() => ApplyChildInDto)
+  children!: ApplyChildInDto[];
+  @ApiPropertyOptional({ example: '012345678', description: 'Goes straight to the school; the portal does not keep it' })
+  @IsOptional()
+  @Matches(/^0\d{8,9}$/)
+  contactPhone?: string;
+}
+
+class PortalSchoolApplicationDto {
+  @ApiProperty() id!: string;
+  @ApiProperty() formId!: string;
+  @ApiProperty({ type: PortalSchoolDto }) school!: PortalSchoolDto;
+  @ApiProperty() schoolYear!: string;
+  @ApiProperty() rootRecordId!: string;
+  @ApiProperty() grade!: number;
+  @ApiProperty({ enum: ['SENT', 'RECEIVED', 'ACCEPTED', 'REFUSED', 'FAILED', 'WITHDRAWN'] }) status!: string;
+  @ApiProperty({ type: String, nullable: true }) className!: string | null;
+  @ApiProperty({ type: String, nullable: true }) refusedReason!: string | null;
+  @ApiProperty() createdAt!: string;
+  @ApiProperty({ type: String, nullable: true }) decidedAt!: string | null;
+  @ApiProperty({ type: PortalParentNamesDto, nullable: true, description: "The child's names (from MoI)" }) child!: PortalParentNamesDto | null;
+}
+
+class PortalSchoolApplicationsDto {
+  @ApiProperty({ type: [PortalSchoolApplicationDto] }) applications!: PortalSchoolApplicationDto[];
+}
+
+// ── Flow 3: first national ID card ──
+class PortalIdOfficeDto {
+  @ApiProperty() id!: string;
+  @ApiProperty() name!: string;
+  @ApiProperty() nameKh!: string;
+  @ApiProperty() provinceCode!: string;
+}
+
+class PortalIdFormDto {
+  @ApiProperty({ type: [PortalIdOfficeDto] }) offices!: PortalIdOfficeDto[];
+  @ApiProperty({ type: [String] }) fields!: string[];
+  @ApiProperty() minAge!: number;
+}
+
+class PortalIdEligibilityDto {
+  @ApiProperty() selectable!: boolean;
+  @ApiProperty({ type: String, nullable: true, enum: ['TOO_YOUNG', 'ALREADY_APPLIED', 'HAS_CARD', 'SUBJECT_MUST_APPROVE'] }) reason!: string | null;
+}
+
+class PortalIdChildDto extends PortalParentNamesDto {
+  @ApiProperty() kidc!: string;
+  @ApiProperty() gender!: string;
+  @ApiProperty() dob!: string;
+  @ApiProperty() age!: number;
+  @ApiProperty({ type: PortalParentNamesDto, nullable: true }) mother!: PortalParentNamesDto | null;
+  @ApiProperty({ type: PortalParentNamesDto, nullable: true }) father!: PortalParentNamesDto | null;
+  @ApiProperty({ type: PortalIdEligibilityDto }) eligibility!: PortalIdEligibilityDto;
+}
+
+class PortalIdApplicationDto {
+  @ApiProperty() id!: string;
+  @ApiProperty() rootRecordId!: string;
+  @ApiProperty({ type: PortalIdOfficeDto, nullable: true }) office!: PortalIdOfficeDto | null;
+  @ApiProperty({ enum: ['OFFICE', 'PORTAL'] }) origin!: string;
+  @ApiProperty({ enum: ['SENT', 'READY_FOR_COUNTER', 'ISSUED', 'FAILED', 'WITHDRAWN'] }) status!: string;
+  @ApiProperty({ type: String, nullable: true }) nid!: string | null;
+  @ApiProperty({ type: String, nullable: true }) issuedAt!: string | null;
+  @ApiProperty() createdAt!: string;
+  @ApiProperty({ type: PortalParentNamesDto, nullable: true, description: "The child's names (from MoI)" }) child!: PortalParentNamesDto | null;
+}
+
+class PortalIdCardsDto {
+  @ApiProperty({ type: PortalIdFormDto }) form!: PortalIdFormDto;
+  @ApiProperty({ type: [PortalIdChildDto], description: 'Your children, from MoI (pulled for this view, never stored)' }) children!: PortalIdChildDto[];
+  @ApiProperty({ type: [PortalIdApplicationDto] }) applications!: PortalIdApplicationDto[];
+}
+
+class ApplyForIdCardInDto {
+  @ApiProperty({ example: '1582736499', description: KIDC_DESCRIPTION }) @IsKidc() kidc!: string;
+  @ApiProperty({ example: 'GDI-PP-CKM' }) @IsString() @IsNotEmpty() officeId!: string;
+  @ApiProperty({ example: '12010103', description: 'The current address (village code); the ID office checks it at the counter' }) @Matches(/^\d{8}$/) residenceVillageCode!: string;
+}
+
+// ── Flow 4: passport ──
+class PortalPassportOfficeDto {
+  @ApiProperty() id!: string;
+  @ApiProperty() name!: string;
+  @ApiProperty() nameKh!: string;
+}
+
+class PortalPassportFormDto {
+  @ApiProperty({ type: [PortalPassportOfficeDto] }) offices!: PortalPassportOfficeDto[];
+  @ApiProperty({ type: [String] }) fields!: string[];
+  @ApiProperty() minAge!: number;
+}
+
+class PortalPassportMeDto {
+  @ApiProperty({ type: String, nullable: true, description: 'Verified by CamDigiKey at sign-in' }) nid!: string | null;
+  @ApiProperty({ type: String, nullable: true }) rootRecordId!: string | null;
+  @ApiProperty() age!: number;
+  @ApiProperty({ type: NationalIdCardDto, nullable: true, description: 'The person’s own ID card, from the register at MoI' }) card!: NationalIdCardDto | null;
+}
+
+class PortalPassportEligibilityDto {
+  @ApiProperty() selectable!: boolean;
+  @ApiProperty({ type: String, nullable: true, enum: ['TOO_YOUNG', 'NO_BIRTH_RECORD', 'ALREADY_APPLIED', 'HAS_PASSPORT'] }) reason!: string | null;
+}
+
+class PortalPassportApplicationDto {
+  @ApiProperty() id!: string;
+  @ApiProperty() rootRecordId!: string;
+  @ApiProperty({ type: PortalPassportOfficeDto, nullable: true }) office!: PortalPassportOfficeDto | null;
+  @ApiProperty({ enum: ['OFFICE', 'PORTAL'] }) origin!: string;
+  @ApiProperty({ enum: ['SENT', 'READY_FOR_COUNTER', 'ISSUED', 'FAILED', 'WITHDRAWN'] }) status!: string;
+  @ApiProperty({ type: String, nullable: true }) passportNumber!: string | null;
+  @ApiProperty({ type: String, nullable: true }) issuedAt!: string | null;
+  @ApiProperty({ type: String, nullable: true }) expiresAt!: string | null;
+  @ApiProperty({ type: [String], description: 'Printed fields a later birth-record correction changed (replacement needed)' }) outdatedFields!: string[];
+  @ApiProperty() createdAt!: string;
+}
+
+class PortalPassportDto {
+  @ApiProperty({ type: PortalPassportFormDto }) form!: PortalPassportFormDto;
+  @ApiProperty({ type: PortalPassportMeDto }) me!: PortalPassportMeDto;
+  @ApiProperty({ type: PortalPassportEligibilityDto }) eligibility!: PortalPassportEligibilityDto;
+  @ApiProperty({ type: [PortalPassportApplicationDto] }) applications!: PortalPassportApplicationDto[];
+}
+
+class ApplyForPassportInDto {
+  @ApiProperty({ example: 'PP-PNH' }) @IsString() @IsNotEmpty() officeId!: string;
+}
+
+// ── Flow 5: a correction requested in the portal ──
+class PortalCorrectableDto {
+  @ApiProperty() lastNameKh!: string;
+  @ApiProperty() firstNameKh!: string;
+  @ApiProperty() lastNameEn!: string;
+  @ApiProperty() firstNameEn!: string;
+  @ApiProperty() dob!: string;
+  @ApiProperty({ description: 'Village code of the place of birth' }) placeOfBirthCode!: string;
+  @ApiProperty({ type: PlaceDto }) placeOfBirth!: PlaceDto;
+}
+
+class PortalCorrectionEligibilityDto {
+  @ApiProperty() selectable!: boolean;
+  @ApiProperty({ type: String, nullable: true, enum: ['SUBJECT_MUST_APPROVE', 'NOT_A_GUARDIAN', 'ALREADY_REQUESTED'] }) reason!: string | null;
+}
+
+class PortalCorrectionPersonDto {
+  @ApiProperty({ example: KIDC_EXAMPLE }) kidc!: string;
+  @ApiProperty({ description: 'The signed-in person’s own record' }) self!: boolean;
+  @ApiProperty() age!: number;
+  @ApiProperty() version!: number;
+  @ApiProperty({ type: PortalCorrectableDto, description: 'The details a family may ask to correct, as on the record now (from MoI)' }) current!: PortalCorrectableDto;
+  @ApiProperty({ type: String, nullable: true, enum: ['GUARDIAN', 'SUBJECT'], description: 'How this person decides for the record (null: they do not)' }) role!: string | null;
+  @ApiProperty({ type: PortalCorrectionEligibilityDto }) eligibility!: PortalCorrectionEligibilityDto;
+}
+
+class PortalCorrectionRequestDto {
+  @ApiProperty() id!: string;
+  @ApiProperty() rootRecordId!: string;
+  @ApiProperty() correctionType!: string;
+  @ApiProperty(OBJ) changes!: Record<string, unknown>;
+  @ApiProperty() reason!: string;
+  @ApiProperty({ enum: ['GUARDIAN', 'SUBJECT'] }) requesterRole!: string;
+  @ApiProperty() baseVersion!: number;
+  @ApiProperty({ type: [String] }) changedFields!: string[];
+  @ApiProperty(OBJ) before!: Record<string, unknown>;
+  @ApiProperty(OBJ) after!: Record<string, unknown>;
+  @ApiProperty({ enum: Object.values(CORRECTION_REQUEST_STATUS) }) status!: string;
+  @ApiProperty({ type: String, nullable: true, description: 'The commune clerk’s note: which documents to bring, or why it was refused' }) clerkNote!: string | null;
+  @ApiProperty({ type: String, nullable: true }) decidedAt!: string | null;
+  @ApiProperty({ type: Number, nullable: true }) appliedVersion!: number | null;
+  @ApiProperty() createdAt!: string;
+}
+
+class PortalCorrectionsDto {
+  @ApiProperty({ type: [String], enum: PORTAL_CORRECTION_TYPES, description: 'What a family may ask for in the portal' }) types!: string[];
+  @ApiProperty({ type: [PortalCorrectionPersonDto] }) people!: PortalCorrectionPersonDto[];
+  @ApiProperty({ type: [PortalCorrectionRequestDto] }) requests!: PortalCorrectionRequestDto[];
+}
+
+class PortalCorrectionInDto {
+  @ApiProperty({ description: KIDC_DESCRIPTION, example: KIDC_EXAMPLE }) @IsKidc() kidc!: string;
+  @ApiProperty({ enum: PORTAL_CORRECTION_TYPES, example: 'NAME_LATIN_SPELLING' }) @IsIn([...PORTAL_CORRECTION_TYPES]) type!: string;
+  @ApiProperty({ type: 'object', additionalProperties: { type: 'string' }, example: { firstNameEn: 'CHANMONY' } }) @IsObject() changes!: Record<string, unknown>;
+  @ApiProperty({ example: 'The Latin spelling on the certificate is wrong', maxLength: 300 }) @IsString() @IsNotEmpty() @MaxLength(300) reason!: string;
+}
+
+class PortalCorrectionPreviewDto {
+  @ApiProperty({ description: 'The record version the correction would create' }) version!: number;
+  @ApiProperty() correctionType!: string;
+  @ApiProperty({ type: [String] }) changedFields!: string[];
+  @ApiProperty(OBJ) before!: Record<string, unknown>;
+  @ApiProperty(OBJ) after!: Record<string, unknown>;
 }
 
 class NotifyResultDto {
@@ -385,12 +644,106 @@ export class PortalController {
   @HttpCode(200)
   @UseGuards(GatewayRequestGuard)
   @ApiSecurity('gateway-signature')
-  @ApiOperation({ summary: EXT + '[gateway only, MOH or MOI] notifyCitizen: notify these people if they have a portal account (a kind and a link: never personal data)' })
+  @ApiOperation({ summary: EXT + '[gateway only, MOH, MOI, MOEYS, GDI or PASSPORT] notifyCitizen: notify these people if they have a portal account (a kind and a link: never personal data)' })
   @ApiOkResponse({ type: NotifyResultDto })
   notify(@Body() dto: NotifyInDto, @Req() req: GatewayRequest) {
     const m = memberOf(req);
-    if (m !== 'MOH' && m !== 'MOI') throw apiError(403, ErrorCode.ACCESS_DENIED, 'Only MOH and MOI notify citizens');
+    if (!['MOH', 'MOI', 'MOEYS', 'GDI', 'PASSPORT'].includes(m)) throw apiError(403, ErrorCode.ACCESS_DENIED, 'Only MOH, MOI, MOEYS, GDI and PASSPORT notify citizens');
+    // A school, the ID office or the passport office names the person (KIDC) only: never an ID number.
+    if ((m === 'MOEYS' || m === 'GDI' || m === 'PASSPORT') && dto.nids?.length) throw apiError(403, ErrorCode.ACCESS_DENIED, 'Notify by person (subjects), never by ID number');
+    if (!dto.nids?.length && !dto.subjects?.length) throw apiError(400, ErrorCode.VALIDATION_FAILED, 'Name the people (nids) or the children (subjects)');
     return this.portal.notify(dto);
+  }
+
+  @Get('me/passport')
+  @ApiTags(TAG_PORTAL)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: EXT + 'Flow 4: passport: the passport offices, my own details (my ID card), whether I may apply now (18+, a birth record, once) and my applications' })
+  @ApiOkResponse({ type: PortalPassportDto })
+  passport(@Headers('authorization') auth?: string) {
+    return this.portal.passport(auth);
+  }
+
+  @Post('me/passport')
+  @ApiTags(TAG_PORTAL)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: EXT + 'Flow 4: apply for my passport. Confirm = my consent (requester PASSPORT); my ID number (verified by CamDigiKey) goes with it; the office pulls the record from MoI' })
+  @ApiCreatedResponse({ type: PortalPassportApplicationDto })
+  applyForPassport(@Body() dto: ApplyForPassportInDto, @Headers('authorization') auth?: string) {
+    return this.portal.applyForPassport(dto, auth);
+  }
+
+  @Get('me/corrections')
+  @ApiTags(TAG_PORTAL)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: EXT + 'Flow 5: my record and my children’s, with the details I may ask to correct (MoI), whether I decide for each, and my correction requests' })
+  @ApiOkResponse({ type: PortalCorrectionsDto })
+  corrections(@Headers('authorization') auth?: string) {
+    return this.portal.corrections(auth);
+  }
+
+  @Post('me/corrections/preview')
+  @ApiTags(TAG_PORTAL)
+  @HttpCode(200)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: EXT + 'Flow 5: check a correction first (old → new, with the commune’s rules; MoI previewCorrectionRequest). Beyond a clerical fix → 422 COURT_ORDER_REQUIRED' })
+  @ApiOkResponse({ type: PortalCorrectionPreviewDto })
+  previewCorrection(@Body() dto: PortalCorrectionInDto, @Headers('authorization') auth?: string) {
+    return this.portal.previewCorrection(dto, auth);
+  }
+
+  @Post('me/corrections')
+  @ApiTags(TAG_PORTAL)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: EXT + 'Flow 5: send it to the commune (MoI requestCorrection with my ID number from my session); a clerk decides and I am told' })
+  @ApiCreatedResponse({ type: PortalCorrectionRequestDto })
+  requestCorrection(@Body() dto: PortalCorrectionInDto, @Headers('authorization') auth?: string) {
+    return this.portal.requestCorrection(dto, auth);
+  }
+
+  @Get('me/id-cards')
+  @ApiTags(TAG_PORTAL)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: EXT + 'Flow 3: first national ID card: the ID offices (GDI), my children (MoI) with whether a card can be applied for now, and their applications (GDI)' })
+  @ApiOkResponse({ type: PortalIdCardsDto })
+  idCards(@Headers('authorization') auth?: string) {
+    return this.portal.idCards(auth);
+  }
+
+  @Post('me/id-cards')
+  @ApiTags(TAG_PORTAL)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: EXT + 'Flow 3: apply for a child’s first card. Confirm = the consent (requester GDI); GDI pulls the record from MoI; the teen goes to the office for the photo' })
+  @ApiCreatedResponse({ type: PortalIdApplicationDto })
+  applyForIdCard(@Body() dto: ApplyForIdCardInDto, @Headers('authorization') auth?: string) {
+    return this.portal.applyForIdCard(dto, auth);
+  }
+
+  @Get('me/school-forms/:formId')
+  @ApiTags(TAG_PORTAL)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: EXT + "Flow 2: the school's enrolment form behind its QR (getEnrollmentForm from MoEYS), with my children from MoI and whether each may be picked" })
+  @ApiOkResponse({ type: PortalEnrolmentDto })
+  schoolEnrolment(@Param('formId') formId: string, @Headers('authorization') auth?: string) {
+    return this.portal.schoolEnrolment(formId, auth);
+  }
+
+  @Post('me/school-forms/:formId/apply')
+  @ApiTags(TAG_PORTAL)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: EXT + 'Flow 2: confirm = the consent (one per child, for this school, these fields). MoEYS gets the application and pulls each record from MoI' })
+  @ApiCreatedResponse({ type: PortalSchoolApplicationsDto })
+  applyToSchool(@Param('formId') formId: string, @Body() dto: ApplyToSchoolInDto, @Headers('authorization') auth?: string) {
+    return this.portal.applyToSchool(formId, dto, auth);
+  }
+
+  @Get('me/school-applications')
+  @ApiTags(TAG_PORTAL)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: EXT + "Flow 2: my children's school applications with the school's answer (listEnrollmentApplications from MoEYS, never stored)" })
+  @ApiOkResponse({ type: PortalSchoolApplicationsDto })
+  schoolApplications(@Headers('authorization') auth?: string) {
+    return this.portal.schoolApplications(auth);
   }
 
   @Post('me/registrations/:id/confirm')
