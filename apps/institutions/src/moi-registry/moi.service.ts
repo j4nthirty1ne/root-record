@@ -53,6 +53,7 @@ import { instConfig } from '../common/config';
 import { GatewayClient } from '../common/gateway-client';
 import { assessCorrection } from './corrections';
 import {
+  BirthRequestNamesDto,
   ClerkDraftDto,
   CorrectionDto,
   CreateDeclarationDto,
@@ -100,6 +101,11 @@ interface StoredDeclaration {
   /** Where the child was actually born: evidence only (the place of birth on the record is the residence). */
   birthPlace: { villageCode: string | null; detail: string | null } | null;
 }
+
+/** Citizen portal requests. */
+const NO_BIRTH_NOTICE = 'NO_BIRTH_NOTICE';
+const REQUEST_CHANNEL_PORTAL = 'PORTAL';
+const NAME_FIELDS = ['lastNameKh', 'firstNameKh', 'lastNameEn', 'firstNameEn'];
 
 /** A paper draft the issuing commune has not (or not successfully) checked against its register book. */
 const NEEDS_VERIFICATION = 'NEEDS_VERIFICATION';
@@ -467,10 +473,22 @@ export class MoiService {
       placeOfBirth: await this.place(fields.placeOfBirthCode),
       residenceAtBirth: await this.residence(fields),
       notified: this.notificationOf(r),
+      request: this.requestOf(r),
       issues: r.issues as unknown as ValidationIssue[],
       kidc: r.rootRecordId,
       createdAt: r.createdAt.toISOString(),
       updatedAt: r.updatedAt.toISOString(),
+    };
+  }
+
+  private requestOf(r: Registration) {
+    if (!r.requestedByNid || !r.requestedAt || !r.requestChannel) return null;
+    return {
+      requestedBy: r.requestedByNid === r.fatherIdNumber ? ('FATHER' as const) : ('MOTHER' as const),
+      requestedByNid: r.requestedByNid,
+      requestedAt: r.requestedAt.toISOString(),
+      channel: r.requestChannel,
+      parentEditedAt: r.parentEditedAt?.toISOString() ?? null,
     };
   }
 
@@ -787,6 +805,80 @@ export class MoiService {
       },
     });
     return this.present(reg);
+  }
+
+  // ── citizen portal: request a birth certificate (through CamDigiKey) ─────
+  /**
+   * A parent asked in the citizen portal; CamDigiKey vouches for the ID number. Only now does MoI pull the hospital
+   * notices naming them as mother or father from MoH (findBirthNotices over CamDX) and create the commune's draft for
+   * each, addressed as before to the commune of the parents' residence. Asking again returns the same drafts.
+   */
+  async requestBirthRegistration(requesterNid: string) {
+    const res = await this.gateway.call<{ notices: CreateDraftDto[] }>({
+      method: 'GET',
+      member: MemberCode.MOH,
+      service: ServiceCode.findBirthNotices,
+      path: requesterNid,
+    });
+    if (!res.body.notices.length) {
+      throw apiError(404, NO_BIRTH_NOTICE, 'No birth notice from a hospital names this person as mother or father (or the child is already registered)');
+    }
+    const ids: string[] = [];
+    for (const notice of res.body.notices) ids.push((await this.createDraft(notice)).registrationId);
+    // The first parent who asks is the requester; asking again changes nothing.
+    await this.db.registration.updateMany({
+      where: { id: { in: ids }, requestedByNid: null },
+      data: { requestedByNid: requesterNid, requestedAt: new Date(), requestChannel: REQUEST_CHANNEL_PORTAL },
+    });
+    return this.listBirthRegistrationRequests(requesterNid);
+  }
+
+  /** The requests made in the portal for children of this parent (asked by them or by the other parent). */
+  async listBirthRegistrationRequests(nid: string) {
+    const rows = await this.db.registration.findMany({
+      where: { requestChannel: { not: null }, OR: [{ motherIdNumber: nid }, { fatherIdNumber: nid }] },
+      orderBy: { requestedAt: 'desc' },
+      take: 20,
+    });
+    return { requests: await Promise.all(rows.map((r) => this.presentRequest(r, nid))) };
+  }
+
+  /** The parent who asked fixes the child's names while it is still a draft (the clerk has not sent it yet). */
+  async updateBirthRegistrationRequest(id: string, dto: BirthRequestNamesDto) {
+    const { requesterNid, ...names } = dto;
+    const reg = await this.db.registration.findUnique({ where: { id } });
+    if (!reg || !reg.requestChannel || (reg.motherIdNumber !== requesterNid && reg.fatherIdNumber !== requesterNid)) {
+      throw apiError(404, ErrorCode.NOT_FOUND, 'No such birth certificate request for this person');
+    }
+    if (reg.requestedByNid !== requesterNid) throw apiError(403, 'NOT_THE_REQUESTER', 'Only the parent who asked can change the names');
+    if (reg.status !== 'DRAFT') throw apiError(409, 'NOT_A_DRAFT', 'The commune has already sent it for confirmation: the names can no longer be changed here');
+    await this.updateDraft(id, names, false); // same rules as the clerk: any ERROR → 422, nothing saved
+    const saved = await this.db.registration.update({ where: { id }, data: { parentEditedAt: new Date() } });
+    return this.presentRequest(saved, requesterNid);
+  }
+
+  private async presentRequest(r: Registration, nid: string) {
+    const fields = this.regFields(r);
+    const issues = (r.issues as unknown as ValidationIssue[]).filter((i) => NAME_FIELDS.includes(i.field));
+    return {
+      registrationId: r.id,
+      notificationRef: r.notificationRef,
+      status: r.status,
+      requestedAt: (r.requestedAt ?? r.createdAt).toISOString(),
+      requestedByYou: r.requestedByNid === nid,
+      canEditNames: r.status === 'DRAFT' && r.requestedByNid === nid,
+      parentEditedAt: r.parentEditedAt?.toISOString() ?? null,
+      lastNameKh: fields.lastNameKh,
+      firstNameKh: fields.firstNameKh,
+      lastNameEn: fields.lastNameEn,
+      firstNameEn: fields.firstNameEn,
+      gender: fields.gender,
+      dob: fields.dob,
+      commune: await this.communeOf(r.communeCode),
+      residenceAtBirth: await this.residence(fields),
+      issues,
+      kidc: r.rootRecordId,
+    };
   }
 
   /** The child, residence and parents of a draft the clerk starts (paper certificate or declaration). */

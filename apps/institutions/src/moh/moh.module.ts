@@ -1,14 +1,14 @@
-import { Body, Controller, Get, HttpCode, Injectable, Logger, Module, OnModuleDestroy, Param, Post, UseGuards } from '@nestjs/common';
-import { ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
+import { Body, Controller, Get, HttpCode, Injectable, Module, OnModuleDestroy, Param, Post, Req, UseGuards } from '@nestjs/common';
+import { ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiProperty, ApiPropertyOptional, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { OBJ } from '../common/api-docs';
 import { ErrorCode, EventType, MemberCode, ServiceCode } from '@rr/shared';
 import { Type } from 'class-transformer';
 import { IsIn, IsInt, IsISO8601, IsNotEmpty, IsOptional, IsString, Matches, Max, Min, ValidateNested } from 'class-validator';
-import { AdminCodesDto, ReceivingCommuneDto } from '../common/admin-codes.dto';
+import { AdminCodesDto } from '../common/admin-codes.dto';
 import { apiError } from '../common/api-error';
 import { GatewayEventDto } from '../common/event.dto';
 import { GatewayClient } from '../common/gateway-client';
-import { GatewayRequestGuard } from '../common/gateway-request.guard';
+import { GatewayRequest, GatewayRequestGuard } from '../common/gateway-request.guard';
 import { pgAdapter } from '../common/prisma-adapter';
 import { PrismaClient, type BirthNotification } from './generated/prisma/client';
 import { createDraftBody, parentsResidenceOf } from './notification-payload';
@@ -71,25 +71,21 @@ export class NotificationDto {
   @ApiProperty() proposedFirstNameKh!: string;
   @ApiProperty() proposedLastNameEn!: string;
   @ApiProperty() proposedFirstNameEn!: string;
-  @ApiProperty({ enum: ['RECEIVED', 'SENT_TO_MOI', 'MOI_UNREACHABLE', 'REGISTERED'] }) status!: string;
-  @ApiProperty({ type: String, nullable: true }) moiRegistrationId!: string | null;
+  @ApiProperty({ enum: ['RECORDED', 'PULLED_BY_MOI', 'REGISTERED'], description: 'RECORDED = kept at MoH; PULLED_BY_MOI = a parent asked and the commune fetched it' }) status!: string;
+  @ApiProperty({ type: String, format: 'date-time', nullable: true }) pulledAt!: string | null;
   @ApiProperty({ type: String, nullable: true }) rootRecordId!: string | null;
-  @ApiProperty({ type: String, nullable: true }) lastError!: string | null;
   @ApiProperty({ type: String, format: 'date-time' }) createdAt!: string;
-}
-
-/** What MOI answered (MOH keeps its own minimal view of it). */
-export class MoiDraftAnswerDto {
-  @ApiProperty() registrationId!: string;
-  @ApiProperty() status!: string;
-  @ApiProperty({ type: 'array', items: OBJ }) issues!: Record<string, unknown>[];
-  @ApiProperty({ type: ReceivingCommuneDto, description: 'The commune/sangkat of the parents’ residence that received the notice' }) commune!: ReceivingCommuneDto;
 }
 
 export class CreateNotificationResultDto {
   @ApiProperty({ type: NotificationDto }) notification!: NotificationDto;
-  @ApiProperty({ type: MoiDraftAnswerDto, nullable: true }) moiDraft!: MoiDraftAnswerDto | null;
-  @ApiPropertyOptional() gatewayRequestId?: string;
+  @ApiProperty({ example: 'BN-1A2B3C4D', description: 'Reference printed on the parents’ slip: they request the birth certificate in the citizen portal' }) reference!: string;
+}
+
+/** What MoI pulls when a parent asks: the draft body (no birth weight, no hospital name). */
+export class NoticesForMoiDto {
+  @ApiProperty({ type: 'array', items: OBJ, description: 'Unregistered notices where the ID number is the mother or father, as MoI creates its drafts from them' })
+  notices!: Record<string, unknown>[];
 }
 
 export class ParentLookupDto {
@@ -115,9 +111,11 @@ function present(n: BirthNotification & { hospital?: unknown }, hospitalName: st
   return { ...rest, parentsResidence: parentsResidenceOf(n), hospitalName };
 }
 
+/** The reference on the parents' slip. */
+export const noticeReference = (id: string) => `BN-${id.replace(/-/g, '').slice(0, 8).toUpperCase()}`;
+
 @Injectable()
 export class MohService {
-  private readonly log = new Logger('MOH');
   private readonly gateway = new GatewayClient(MemberCode.MOH);
 
   constructor(private readonly db: MohPrisma) {}
@@ -149,28 +147,22 @@ export class MohService {
         proposedFirstNameEn: dto.proposedFirstNameEn,
       },
     });
+    // Kept at MoH: nothing is sent. The commune pulls it over CamDX when a parent asks for the birth certificate.
+    return { notification: present(n, hospital.name), reference: noticeReference(n.id) };
+  }
 
-    // Notify the commune of the parents' residence through CamDX (birth weight and hospital name are not sent).
-    try {
-      const res = await this.gateway.call<{ registrationId: string; issues: unknown[]; commune: { code: string; nameKh: string; nameEn: string } }>({
-        method: 'POST',
-        member: MemberCode.MOI,
-        service: ServiceCode.createDraft,
-        body: createDraftBody(n),
-      });
-      const updated = await this.db.birthNotification.update({
-        where: { id: n.id },
-        data: { status: 'SENT_TO_MOI', moiRegistrationId: res.body.registrationId },
-      });
-      return { notification: present(updated, hospital.name), moiDraft: res.body, gatewayRequestId: res.requestId };
-    } catch (err) {
-      this.log.warn(`MOI draft creation failed: ${String(err)}`);
-      const updated = await this.db.birthNotification.update({
-        where: { id: n.id },
-        data: { status: 'MOI_UNREACHABLE', lastError: String(err).slice(0, 300) },
-      });
-      return { notification: present(updated, hospital.name), moiDraft: null };
-    }
+  /**
+   * MoI pulls a parent's unregistered notices (findBirthNotices over CamDX) after the parent asked in the citizen
+   * portal. Only the draft body leaves MoH: no birth weight, no hospital name.
+   */
+  async noticesForParent(nid: string) {
+    const rows = await this.db.birthNotification.findMany({
+      where: { status: { in: ['RECORDED', 'PULLED_BY_MOI'] }, OR: [{ motherNid: nid }, { fatherNid: nid }] },
+      orderBy: { birthAt: 'desc' },
+    });
+    const fresh = rows.filter((n) => n.status === 'RECORDED').map((n) => n.id);
+    if (fresh.length) await this.db.birthNotification.updateMany({ where: { id: { in: fresh } }, data: { status: 'PULLED_BY_MOI', pulledAt: new Date() } });
+    return { notices: rows.map(createDraftBody) };
   }
 
   async list() {
@@ -231,7 +223,7 @@ export class MohController {
   }
 
   @Post('notifications')
-  @ApiOperation({ summary: 'Hospital birth notification → creates a MOI draft registration via the gateway' })
+  @ApiOperation({ summary: 'Hospital birth notification, kept at MoH (nothing is sent). The parents request the birth certificate in the citizen portal; the commune then pulls the notice over CamDX' })
   @ApiCreatedResponse({ type: CreateNotificationResultDto })
   create(@Body() dto: CreateNotificationDto) {
     return this.moh.create(dto);
@@ -242,6 +234,17 @@ export class MohController {
   @ApiOkResponse({ type: NotificationDto })
   get(@Param('id') id: string) {
     return this.moh.get(id);
+  }
+
+  @Get('notices/by-parent/:nid')
+  @UseGuards(GatewayRequestGuard)
+  @ApiSecurity('gateway-signature')
+  @ApiOperation({ summary: "[gateway only, MoI] findBirthNotices: a parent's unregistered birth notices, pulled when the parent asks for the certificate (no birth weight, no hospital name)" })
+  @ApiOkResponse({ type: NoticesForMoiDto })
+  noticesForParent(@Param('nid') nid: string, @Req() req: GatewayRequest) {
+    if (!req.gateway?.client.includes('/MOI/')) throw apiError(403, ErrorCode.ACCESS_DENIED, 'Only the civil registry (MoI) may pull birth notices');
+    if (!/^\d{9}$/.test(nid)) throw apiError(400, ErrorCode.VALIDATION_FAILED, 'A 9-digit ID number is required');
+    return this.moh.noticesForParent(nid);
   }
 
   @Post('events')

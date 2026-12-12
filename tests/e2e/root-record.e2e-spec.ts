@@ -36,13 +36,28 @@ const FUTURE = isFuture();
 const describeFuture = FUTURE ? describe : describe.skip;
 const describeMvp = FUTURE ? describe.skip : describe;
 
-/** Hospital notice → send to parents → a parent confirms in CamDigiKey; returns CamDigiKey's confirm answer. */
-async function registerBirth(notice: Record<string, unknown>, parentNid: string) {
+const cdkLogin = async (nid: string) => ({ authorization: `Bearer ${(await request(INST).post('/camdigikey/login').send({ nid }).expect(200)).body.sessionToken}` });
+
+/**
+ * The hospital saves the notice (it stays at MoH); a parent asks in the citizen portal (CamDigiKey → CamDX → MOI,
+ * which pulls the notice from MoH). Returns the MoH notice, the commune's draft and the requester's session.
+ */
+async function noticeAndRequest(notice: Record<string, unknown>, requesterNid: string) {
   const n = await request(INST)
     .post('/moh/notifications')
-    .send({ ...notice, birthDatetime: new Date(Date.now() - 60_000).toISOString() })
+    .send({ birthDatetime: new Date(Date.now() - 60_000).toISOString(), ...notice })
     .expect(201);
-  const regId = n.body.moiDraft.registrationId;
+  const auth = await cdkLogin(requesterNid);
+  const asked = await request(INST).post('/camdigikey/me/birth-requests').set(auth).expect(200);
+  const req = asked.body.requests.find((r: { notificationRef: string }) => r.notificationRef === n.body.notification.id);
+  expect(req).toBeDefined();
+  const draft = (await request(INST).get(`/moi/registrations/${req.registrationId}`).expect(200)).body;
+  return { notice: n.body, regId: req.registrationId as string, draft, req, auth };
+}
+
+/** Hospital notice → portal request → send to parents → a parent confirms in CamDigiKey; returns CamDigiKey's confirm answer. */
+async function registerBirth(notice: Record<string, unknown>, parentNid: string) {
+  const { regId } = await noticeAndRequest(notice, parentNid);
   await request(INST).post(`/moi/registrations/${regId}/send-to-parents`).expect(200);
   const login = await request(INST).post('/camdigikey/login').send({ nid: parentNid }).expect(200);
   const auth = { authorization: `Bearer ${login.body.sessionToken}` };
@@ -354,12 +369,8 @@ describe('corrections', () => {
 
 describe('birth registration + QR', () => {
   it('hospital → draft → parent confirm → QR verify (minimal answer)', async () => {
-    const n = await request(INST)
-      .post('/moh/notifications')
-      .send({ ...S.births.A, birthDatetime: new Date(Date.now() - 60_000).toISOString() })
-      .expect(201);
-    expect(n.body.moiDraft.issues).toEqual([]);
-    const regId = n.body.moiDraft.registrationId;
+    const { draft, regId } = await noticeAndRequest(S.births.A, NID.A_MOTHER);
+    expect(draft.issues).toEqual([]);
     // A browser cannot confirm directly at MOI: only CamDigiKey (via the gateway) may.
     const direct = await request(INST).post(`/moi/registrations/${regId}/parent-confirm`).send({ confirmedByNid: NID.A_FATHER });
     expect(direct.status).toBe(403);
@@ -642,9 +653,8 @@ describe('birth registration + QR', () => {
     expect(mother.body.residence).toEqual({ provinceCode: '12', districtCode: '1201', communeCode: TONLE_BASAK, villageCode: '12010103' });
     const parentsResidence = mother.body.residence;
 
-    const n = await request(INST)
-      .post('/moh/notifications')
-      .send({
+    const { notice, draft, regId } = await noticeAndRequest(
+      {
         hospitalId: CALMETTE.id,
         motherNid: NID.C_MOTHER,
         fatherNid: NID.C_FATHER,
@@ -656,14 +666,14 @@ describe('birth registration + QR', () => {
         proposedFirstNameKh: 'វិសាល',
         proposedLastNameEn: 'HENG',
         proposedFirstNameEn: 'VISAL',
-      })
-      .expect(201);
+      },
+      NID.C_MOTHER,
+    );
     // MoH keeps the place of delivery (the hospital's village in Wat Phnom) …
-    expect(n.body.notification).toMatchObject({ placeOfDeliveryCode: CALMETTE.placeCode, parentsResidence });
-    // … and the notice is delivered to the parents' sangkat.
-    expect(n.body.moiDraft.commune).toEqual({ code: TONLE_BASAK, nameKh: 'សង្កាត់ទន្លេបាសាក់', nameEn: 'Tonle Basak' });
-    expect(n.body.moiDraft.issues).toEqual([]);
-    const regId = n.body.moiDraft.registrationId;
+    expect(notice.notification).toMatchObject({ placeOfDeliveryCode: CALMETTE.placeCode, parentsResidence });
+    // … and, once the parent asks, the draft goes to the parents' sangkat.
+    expect(draft.commune).toEqual({ code: TONLE_BASAK, nameKh: 'សង្កាត់ទន្លេបាសាក់', nameEn: 'Tonle Basak' });
+    expect(draft.issues).toEqual([]);
 
     const inbox = async (commune: string) =>
       (await request(INST).get('/moi/registrations').query({ commune }).expect(200)).body.map((r: { registrationId: string }) => r.registrationId);
@@ -698,11 +708,7 @@ describe('birth registration + QR', () => {
   });
 
   it('validation blocks an inconsistent clerk edit without saving', async () => {
-    const n = await request(INST)
-      .post('/moh/notifications')
-      .send({ ...S.births.B, birthDatetime: new Date(Date.now() - 60_000).toISOString() })
-      .expect(201);
-    const id = n.body.moiDraft.registrationId;
+    const { regId: id } = await noticeAndRequest(S.births.B, NID.B_MOTHER);
     const bad = await request(INST).patch(`/moi/registrations/${id}`).send({ gender: 'M', lastNameEn: 'KHAN' });
     expect(bad.status).toBe(422);
     expect(bad.body.details.issues.map((i: { code: string }) => i.code)).toEqual(expect.arrayContaining(['GENDER_MISMATCH_HOSPITAL', 'NAME_ROMANISATION_MISMATCH']));
@@ -712,11 +718,7 @@ describe('birth registration + QR', () => {
 
   it('parent age at the birth is checked against the register (warning, not a block)', async () => {
     // Another child of mother B born today (a different name, so not a suspected duplicate)
-    const n = await request(INST)
-      .post('/moh/notifications')
-      .send({ ...S.births.B, proposedFirstNameKh: 'ដារា', proposedFirstNameEn: 'DARA', birthDatetime: new Date(Date.now() - 60_000).toISOString() })
-      .expect(201);
-    const id = n.body.moiDraft.registrationId;
+    const { regId: id } = await noticeAndRequest({ ...S.births.B, proposedFirstNameKh: 'ដារា', proposedFirstNameEn: 'DARA' }, NID.B_MOTHER);
     const res = await request(INST).patch(`/moi/registrations/${id}`).send({ mother: { dob: '2014-01-01' } });
     expect(res.status).toBe(200);
     expect(res.body.issues).toEqual(
@@ -940,6 +942,99 @@ describe('Login with CamDigiKey (citizen portal)', () => {
     const polled = await request(INST).get(`/camdigikey/login-requests/${created.body.requestId}`).expect(200);
     expect(polled.body).toMatchObject({ status: 'REJECTED', sessionToken: null, user: null });
     await request(INST).get('/camdigikey/login-requests/00000000-0000-0000-0000-000000000000').expect(404);
+  });
+});
+
+describe('Request a birth certificate online (the commune pulls the notice from MoH)', () => {
+  /**
+   * Family A, other babies. Each test that creates a draft uses its own name: drafts of one mother born the same day
+   * with similar names are suspected duplicates (an ERROR), and asking pulls every unregistered notice of the parent.
+   */
+  const BIRTH = { ...S.births.A, proposedFirstNameKh: 'ដារា', proposedFirstNameEn: 'DARA' };
+  const BIRTH_2 = { ...S.births.A, proposedFirstNameKh: 'សុភា', proposedFirstNameEn: 'SOPHEA' };
+  const save = async () =>
+    (await request(INST).post('/moh/notifications').send({ ...BIRTH, birthDatetime: new Date(Date.now() - 60_000).toISOString() }).expect(201)).body;
+  const commune = async () => (await request(INST).get('/moi/registrations').query({ commune: BIRTH.parentsResidence.communeCode }).expect(200)).body;
+
+  it('a saved notice stays at MoH: no draft until a parent asks, and MoH can no longer push one', async () => {
+    const n = await save();
+    expect(n.notification.status).toBe('RECORDED');
+    expect(n.reference).toMatch(/^BN-[0-9A-F]{8}$/);
+    expect(n).not.toHaveProperty('moiDraft');
+    expect((await commune()).some((r: { notificationRef: string }) => r.notificationRef === n.notification.id)).toBe(false);
+    const push = await request(GW).post(route('MOI', 'CIVIL_REGISTRY', 'createDraft')).set(as('MOH', 'BIRTH_NOTIFY')).send({});
+    expect(push.status).toBe(404);
+    expect(push.body.error).toBe('SERVICE_NOT_FOUND');
+  });
+
+  it('only a parent named on the notice gets a draft; asking again (or the other parent asking) returns the same one', async () => {
+    const n = await save();
+    const stranger = await request(INST).post('/camdigikey/me/birth-requests').set(await cdkLogin(NID.STRANGER));
+    expect(stranger.status).toBe(404);
+    expect(stranger.body.error).toBe('NO_BIRTH_NOTICE');
+
+    const mother = await cdkLogin(NID.A_MOTHER);
+    const first = await request(INST).post('/camdigikey/me/birth-requests').set(mother).expect(200);
+    const mine = first.body.requests.find((r: { notificationRef: string }) => r.notificationRef === n.notification.id);
+    expect(mine).toMatchObject({ status: 'DRAFT', requestedByYou: true, canEditNames: true, lastNameEn: 'KEO', firstNameEn: 'DARA' });
+    // What the parent sees carries no weight, no hospital and no parents' details.
+    expect(JSON.stringify(mine)).not.toMatch(/birthWeight|hospital|mother|father/i);
+    const moh = await request(INST).get(`/moh/notifications/${n.notification.id}`).expect(200);
+    expect(moh.body.status).toBe('PULLED_BY_MOI');
+
+    const again = await request(INST).post('/camdigikey/me/birth-requests').set(mother).expect(200);
+    expect(again.body.requests.filter((r: { notificationRef: string }) => r.notificationRef === n.notification.id)).toEqual([expect.objectContaining({ registrationId: mine.registrationId })]);
+    const father = await request(INST).post('/camdigikey/me/birth-requests').set(await cdkLogin(NID.A_FATHER)).expect(200);
+    expect(father.body.requests.find((r: { notificationRef: string }) => r.notificationRef === n.notification.id)).toMatchObject({
+      registrationId: mine.registrationId,
+      requestedByYou: false,
+      canEditNames: false,
+    });
+
+    const draft = await request(INST).get(`/moi/registrations/${mine.registrationId}`).expect(200);
+    expect(draft.body.request).toMatchObject({ requestedBy: 'MOTHER', requestedByNid: NID.A_MOTHER, channel: 'PORTAL', parentEditedAt: null });
+    expect((await commune()).map((r: { registrationId: string }) => r.registrationId)).toContain(mine.registrationId);
+  });
+
+  it('the parent who asked fixes the names while it is a draft, under the clerk’s rules', async () => {
+    const { regId, auth } = await noticeAndRequest(BIRTH_2, NID.A_MOTHER);
+    const names = (body: object, who = auth) => request(INST).patch(`/camdigikey/me/birth-requests/${regId}`).set(who).send(body);
+
+    const byFather = await names({ firstNameEn: 'SOPHEA' }, await cdkLogin(NID.A_FATHER));
+    expect(byFather.status).toBe(403);
+    expect(byFather.body.error).toBe('NOT_THE_REQUESTER');
+    expect((await names({ firstNameEn: 'SOPHEA' }, await cdkLogin(NID.STRANGER))).status).toBe(404);
+
+    const bad = await names({ lastNameEn: 'MEAS' }); // does not romanise កែវ
+    expect(bad.status).toBe(422);
+    expect((await request(INST).get(`/moi/registrations/${regId}`).expect(200)).body.fields.lastNameEn).toBe('KEO');
+
+    const ok = await names({ firstNameEn: 'sophea' }); // normalised like the clerk's input
+    expect(ok.status).toBe(200);
+    expect(ok.body).toMatchObject({ firstNameEn: 'SOPHEA', canEditNames: true });
+    expect(ok.body.parentEditedAt).toEqual(expect.any(String));
+    const seen = await request(INST).get(`/moi/registrations/${regId}`).expect(200);
+    expect(seen.body.request.parentEditedAt).toEqual(expect.any(String));
+
+    await request(INST).post(`/moi/registrations/${regId}/send-to-parents`).expect(200);
+    const late = await names({ firstNameEn: 'SOPHEA' });
+    expect(late.status).toBe(409);
+    expect(late.body.error).toBe('NOT_A_DRAFT');
+  });
+
+  it('requests reach MOI only through CamDigiKey, with the ID number from the session', async () => {
+    const direct = await request(INST).post('/moi/registrations/requests').send({ requesterNid: NID.A_MOTHER });
+    expect(direct.status).toBe(403);
+    expect(direct.body.error).toBe('GATEWAY_SIGNATURE_REQUIRED');
+    const byMoh = await request(GW).post(route('MOI', 'CIVIL_REGISTRY', 'requestBirthRegistration')).set(as('MOH', 'BIRTH_NOTIFY')).send({ requesterNid: NID.A_MOTHER });
+    expect(byMoh.status).toBe(403);
+    const pullByCdk = await request(GW).get(route('MOH', 'BIRTH_NOTIFY', 'findBirthNotices', NID.A_MOTHER)).set(as('CAMDIGIKEY', 'CONSENT'));
+    expect(pullByCdk.status).toBe(403); // only MOI may pull notices from MoH
+    const named = await request(INST).post('/camdigikey/me/birth-requests').set(await cdkLogin(NID.STRANGER)).send({ requesterNid: NID.A_MOTHER });
+    // The browser cannot say who is asking: a requesterNid it sends is ignored, and the stranger asks as themself.
+    expect(named.status).toBe(404);
+    expect(named.body.error).toBe('NO_BIRTH_NOTICE');
+    expect((await request(INST).post('/camdigikey/me/birth-requests')).status).toBe(401);
   });
 });
 

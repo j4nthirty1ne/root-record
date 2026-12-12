@@ -47,16 +47,16 @@
         ]
       }
     },
-    "/moi/registrations/drafts": {
+    "/moi/registrations/requests": {
       "post": {
-        "operationId": "Registrations_createDraft",
+        "operationId": "Registrations_requestBirthRegistration",
         "parameters": [],
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CreateDraftDto"
+                "$ref": "#/components/schemas/BirthRequestBodyDto"
               }
             }
           }
@@ -67,7 +67,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RegistrationDto"
+                  "$ref": "#/components/schemas/BirthRequestsDto"
                 }
               }
             }
@@ -78,7 +78,88 @@
             "gateway-signature": []
           }
         ],
-        "summary": "[gateway only] Create a draft registration from a hospital birth notification (MOH → MOI), addressed to the commune of the parents’ residence",
+        "summary": "[gateway only, CamDigiKey] A parent asks for the birth certificate in the citizen portal. MoI pulls the hospital notices naming them from MoH (findBirthNotices) and creates the draft for the commune of the parents’ residence. No notice → 404 NO_BIRTH_NOTICE; asking again returns the same drafts",
+        "tags": [
+          "moi-registry"
+        ]
+      },
+      "get": {
+        "operationId": "Registrations_listBirthRegistrationRequests",
+        "parameters": [
+          {
+            "name": "requesterNid",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "example": "100000004",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BirthRequestsDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
+        "summary": "[gateway only, CamDigiKey] The portal requests for children of this parent, with their status",
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
+    "/moi/registrations/requests/{id}": {
+      "patch": {
+        "operationId": "Registrations_updateBirthRegistrationRequest",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BirthRequestNamesDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BirthRequestDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
+        "summary": "[gateway only, CamDigiKey] The parent who asked fixes the child’s names while it is a draft. Same rules as the clerk: any ERROR → 422, nothing saved. Another person → 403 NOT_THE_REQUESTER; already sent → 409 NOT_A_DRAFT",
         "tags": [
           "moi-registry"
         ]
@@ -1151,6 +1232,159 @@
           "villageCode"
         ]
       },
+      "BirthRequestBodyDto": {
+        "type": "object",
+        "properties": {
+          "requesterNid": {
+            "type": "string",
+            "example": "100000004",
+            "description": "The parent’s ID number, as CamDigiKey vouches for it (never from the browser)"
+          }
+        },
+        "required": [
+          "requesterNid"
+        ]
+      },
+      "BirthRequestDto": {
+        "type": "object",
+        "properties": {
+          "registrationId": {
+            "type": "string"
+          },
+          "notificationRef": {
+            "type": "string",
+            "nullable": true,
+            "description": "The MoH birth notice it came from"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "DRAFT",
+              "AWAITING_PARENT",
+              "CONFIRMED"
+            ],
+            "description": "DRAFT: the commune checks it; AWAITING_PARENT: confirm in CamDigiKey"
+          },
+          "requestedAt": {
+            "type": "string"
+          },
+          "requestedByYou": {
+            "type": "boolean",
+            "description": "This person asked (only they may change the names)"
+          },
+          "canEditNames": {
+            "type": "boolean",
+            "description": "The names can still be changed: a draft, and this person asked"
+          },
+          "parentEditedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "lastNameKh": {
+            "type": "string"
+          },
+          "firstNameKh": {
+            "type": "string"
+          },
+          "lastNameEn": {
+            "type": "string"
+          },
+          "firstNameEn": {
+            "type": "string"
+          },
+          "gender": {
+            "type": "string",
+            "enum": [
+              "M",
+              "F"
+            ]
+          },
+          "dob": {
+            "type": "string"
+          },
+          "commune": {
+            "description": "The commune/sangkat that registers the birth",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ReceivingCommuneDto"
+              }
+            ]
+          },
+          "residenceAtBirth": {
+            "$ref": "#/components/schemas/ResidenceDto"
+          },
+          "issues": {
+            "description": "Rule checks on the names (other issues are for the clerk)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ValidationIssueDto"
+            }
+          },
+          "kidc": {
+            "type": "string",
+            "nullable": true,
+            "description": "KIDC, once confirmed"
+          }
+        },
+        "required": [
+          "registrationId",
+          "notificationRef",
+          "status",
+          "requestedAt",
+          "requestedByYou",
+          "canEditNames",
+          "parentEditedAt",
+          "lastNameKh",
+          "firstNameKh",
+          "lastNameEn",
+          "firstNameEn",
+          "gender",
+          "dob",
+          "commune",
+          "residenceAtBirth",
+          "issues",
+          "kidc"
+        ]
+      },
+      "BirthRequestNamesDto": {
+        "type": "object",
+        "properties": {
+          "requesterNid": {
+            "type": "string",
+            "example": "100000004",
+            "description": "The parent’s ID number, as CamDigiKey vouches for it (never from the browser)"
+          },
+          "lastNameKh": {
+            "type": "string"
+          },
+          "firstNameKh": {
+            "type": "string"
+          },
+          "lastNameEn": {
+            "type": "string"
+          },
+          "firstNameEn": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "requesterNid"
+        ]
+      },
+      "BirthRequestsDto": {
+        "type": "object",
+        "properties": {
+          "requests": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BirthRequestDto"
+            }
+          }
+        },
+        "required": [
+          "requests"
+        ]
+      },
       "CertificateDto": {
         "type": "object",
         "properties": {
@@ -1595,73 +1829,6 @@
           "mother",
           "birthSetting",
           "declaration"
-        ]
-      },
-      "CreateDraftDto": {
-        "type": "object",
-        "properties": {
-          "notificationId": {
-            "type": "string",
-            "description": "MOH notification id"
-          },
-          "motherIdNumber": {
-            "type": "string",
-            "example": "100000001"
-          },
-          "fatherIdNumber": {
-            "type": "string",
-            "example": "100000002"
-          },
-          "gender": {
-            "type": "string",
-            "enum": [
-              "M",
-              "F"
-            ]
-          },
-          "birthAt": {
-            "type": "string",
-            "example": "2026-11-25T01:30:00.000Z"
-          },
-          "parentsResidence": {
-            "description": "ទីលំនៅអចិន្ត្រៃយ៍របស់ឪពុកម្តាយ. The draft goes to this commune/sangkat (which issues the record); it becomes the place of birth and the residence at birth.",
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/AdminCodesDto"
-              }
-            ]
-          },
-          "placeOfDelivery": {
-            "$ref": "#/components/schemas/PlaceOfDeliveryInDto"
-          },
-          "lastNameKh": {
-            "type": "string",
-            "example": "កែវ"
-          },
-          "firstNameKh": {
-            "type": "string",
-            "example": "សុវណ្ណ"
-          },
-          "lastNameEn": {
-            "type": "string",
-            "example": "KEO"
-          },
-          "firstNameEn": {
-            "type": "string",
-            "example": "SOVANN"
-          }
-        },
-        "required": [
-          "notificationId",
-          "motherIdNumber",
-          "gender",
-          "birthAt",
-          "parentsResidence",
-          "placeOfDelivery",
-          "lastNameKh",
-          "firstNameKh",
-          "lastNameEn",
-          "firstNameEn"
         ]
       },
       "CreatePaperDraftDto": {
@@ -2417,22 +2584,41 @@
           }
         }
       },
-      "PlaceOfDeliveryInDto": {
+      "PortalRequestViewDto": {
         "type": "object",
         "properties": {
-          "hospitalId": {
+          "requestedBy": {
             "type": "string",
-            "example": "H-PP-001"
+            "enum": [
+              "MOTHER",
+              "FATHER"
+            ],
+            "description": "Which parent asked (CamDigiKey vouched for the ID number)"
           },
-          "villageCode": {
+          "requestedByNid": {
+            "type": "string"
+          },
+          "requestedAt": {
+            "type": "string"
+          },
+          "channel": {
             "type": "string",
-            "example": "12020203",
-            "description": "Village code of the hospital"
+            "enum": [
+              "PORTAL"
+            ]
+          },
+          "parentEditedAt": {
+            "type": "string",
+            "nullable": true,
+            "description": "The parent last changed the child’s names in the portal"
           }
         },
         "required": [
-          "hospitalId",
-          "villageCode"
+          "requestedBy",
+          "requestedByNid",
+          "requestedAt",
+          "channel",
+          "parentEditedAt"
         ]
       },
       "ReceivingCommuneDto": {
@@ -2683,6 +2869,16 @@
               }
             ]
           },
+          "request": {
+            "nullable": true,
+            "description": "Only when a parent asked in the citizen portal",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PortalRequestViewDto"
+              }
+            ]
+          },
           "issues": {
             "type": "array",
             "items": {
@@ -2716,6 +2912,7 @@
           "placeOfBirth",
           "residenceAtBirth",
           "notified",
+          "request",
           "issues",
           "kidc",
           "createdAt",

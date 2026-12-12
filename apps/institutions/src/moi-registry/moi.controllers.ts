@@ -6,10 +6,12 @@ import { IsInt, IsOptional, IsString, Matches, Min } from 'class-validator';
 import { apiError } from '../common/api-error';
 import { NationalIdCardDto, RootRecordDto } from '../common/api-docs';
 import { GatewayRequest, GatewayRequestGuard } from '../common/gateway-request.guard';
-import { CorrectionDto, CreateDeclarationDto, CreateDraftDto, CreatePaperDraftDto, ParentConfirmDto, RegisterNationalIdDto, UpdateDraftDto, VerifyRegisterBookDto } from './dto';
+import { BirthRequestBodyDto, BirthRequestNamesDto, CorrectionDto, CreateDeclarationDto, CreatePaperDraftDto, ParentConfirmDto, RegisterNationalIdDto, UpdateDraftDto, VerifyRegisterBookDto } from './dto';
 import {
   AdminAreaDto,
   AdminAreaWithPathDto,
+  BirthRequestDto,
+  BirthRequestsDto,
   CertificateDto,
   ChildrenDto,
   CitizenSummaryDto,
@@ -40,6 +42,11 @@ class SearchQuery {
   @ApiPropertyOptional({ description: 'KIDC or name fragment' }) @IsOptional() @IsString() q?: string;
 }
 
+/** The parent's identity is asserted by CamDigiKey (who authenticated them), never by the browser. */
+function onlyCamDigiKey(req: GatewayRequest, message = 'Only CamDigiKey may ask on behalf of a parent') {
+  if (!req.gateway?.client.includes('/CAMDIGIKEY/')) throw apiError(403, ErrorCode.ACCESS_DENIED, message);
+}
+
 @ApiTags('moi-registry')
 @Controller('moi/registrations')
 export class RegistrationsController {
@@ -52,13 +59,43 @@ export class RegistrationsController {
     return this.moi.listRegistrations((q.status ?? '').split(',').filter(Boolean), q.commune);
   }
 
-  @Post('drafts')
+  // Citizen portal requests (through CamDigiKey). Declared before the ':id' routes so 'requests' is not read as an id.
+  @Post('requests')
   @UseGuards(GatewayRequestGuard)
   @ApiSecurity('gateway-signature')
-  @ApiOperation({ summary: '[gateway only] Create a draft registration from a hospital birth notification (MOH → MOI), addressed to the commune of the parents’ residence' })
-  @ApiCreatedResponse({ type: RegistrationDto })
-  createDraft(@Body() dto: CreateDraftDto) {
-    return this.moi.createDraft(dto);
+  @ApiOperation({
+    summary:
+      '[gateway only, CamDigiKey] A parent asks for the birth certificate in the citizen portal. MoI pulls the hospital notices naming them from MoH (findBirthNotices) and creates the draft for the commune of the parents’ residence. No notice → 404 NO_BIRTH_NOTICE; asking again returns the same drafts',
+  })
+  @ApiCreatedResponse({ type: BirthRequestsDto })
+  requestBirthRegistration(@Body() dto: BirthRequestBodyDto, @Req() req: GatewayRequest) {
+    onlyCamDigiKey(req);
+    return this.moi.requestBirthRegistration(dto.requesterNid);
+  }
+
+  @Get('requests')
+  @UseGuards(GatewayRequestGuard)
+  @ApiSecurity('gateway-signature')
+  @ApiOperation({ summary: '[gateway only, CamDigiKey] The portal requests for children of this parent, with their status' })
+  @ApiQuery({ name: 'requesterNid', example: '100000004' })
+  @ApiOkResponse({ type: BirthRequestsDto })
+  listBirthRegistrationRequests(@Query('requesterNid') requesterNid: string, @Req() req: GatewayRequest) {
+    onlyCamDigiKey(req);
+    if (!/^\d{9}$/.test(requesterNid ?? '')) throw apiError(400, ErrorCode.VALIDATION_FAILED, 'requesterNid must be a 9-digit ID number');
+    return this.moi.listBirthRegistrationRequests(requesterNid);
+  }
+
+  @Patch('requests/:id')
+  @UseGuards(GatewayRequestGuard)
+  @ApiSecurity('gateway-signature')
+  @ApiOperation({
+    summary:
+      '[gateway only, CamDigiKey] The parent who asked fixes the child’s names while it is a draft. Same rules as the clerk: any ERROR → 422, nothing saved. Another person → 403 NOT_THE_REQUESTER; already sent → 409 NOT_A_DRAFT',
+  })
+  @ApiOkResponse({ type: BirthRequestDto })
+  updateBirthRegistrationRequest(@Param('id') id: string, @Body() dto: BirthRequestNamesDto, @Req() req: GatewayRequest) {
+    onlyCamDigiKey(req);
+    return this.moi.updateBirthRegistrationRequest(id, dto);
   }
 
   @Post('paper')
@@ -129,9 +166,7 @@ export class RegistrationsController {
   @ApiCreatedResponse({ type: ConfirmResultDto })
   confirm(@Param('id') id: string, @Body() dto: ParentConfirmDto, @Req() req: GatewayRequest) {
     // The parent's identity is asserted by CamDigiKey (who authenticated them), never by the browser.
-    if (!req.gateway?.client.includes('/CAMDIGIKEY/')) {
-      throw apiError(403, ErrorCode.ACCESS_DENIED, 'Only CamDigiKey may confirm on behalf of a parent');
-    }
+    onlyCamDigiKey(req, 'Only CamDigiKey may confirm on behalf of a parent');
     return this.moi.parentConfirm(id, dto.confirmedByNid);
   }
 }

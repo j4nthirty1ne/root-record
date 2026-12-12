@@ -30,7 +30,18 @@ export const MEMBER_SUBSYSTEM: Record<MemberCode, string> = {
 export const GATEWAY_EVENTS_CLIENT = `${XROAD_INSTANCE}/${MEMBER_CLASS}/GATEWAY/EVENTS`;
 
 export const ServiceCode = {
-  createDraft: 'createDraft',
+  /**
+   * Birth certificate on request (pull): the hospital keeps the notice at MoH. A parent asks in the citizen portal;
+   * CamDigiKey forwards the request (with the signed-in holder's ID number) to MoI, which then pulls the parent's
+   * unregistered notices from MoH and creates the drafts.
+   */
+  requestBirthRegistration: 'requestBirthRegistration',
+  /** CamDigiKey → MOI: the requester's birth registrations, for the portal's status view. */
+  listBirthRegistrationRequests: 'listBirthRegistrationRequests',
+  /** CamDigiKey → MOI: the requester corrects the child's names while the registration is still a draft. */
+  updateBirthRegistrationRequest: 'updateBirthRegistrationRequest',
+  /** MOI → MOH: unregistered birth notices of a parent (no birth weight, no hospital name). */
+  findBirthNotices: 'findBirthNotices',
   getRecord: 'getRecord',
   getGuardians: 'getGuardians',
   lookupParent: 'lookupParent',

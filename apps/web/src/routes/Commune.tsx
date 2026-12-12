@@ -161,7 +161,7 @@ function ParentColumn({
       <div className="flex flex-wrap items-center gap-2 font-bold">
         {t(`fields.${role}`)}
         {fromRegisterAt && value.idNumber && !forField('idNumber').some((i) => i.code.endsWith('_ID_NOT_FOUND')) && (
-          <SourceBadge source="GDI" what={t('commune.fromIdRegister')} service="MOI/CIVIL_REGISTRY/createDraft" at={fromRegisterAt} />
+          <SourceBadge source="GDI" what={t('commune.fromIdRegister')} service="MOI/CIVIL_REGISTRY/requestBirthRegistration" at={fromRegisterAt} />
         )}
       </div>
       <Field label={label('idNumber')} issues={forField('idNumber')} hint={t('commune.idRefills')} locked={!editable}>
@@ -348,8 +348,14 @@ function RegistrationEditor({ id, pending, onPendingDone }: { id: string; pendin
         <div className="rounded-lg border border-teal-200 bg-teal-50 p-3 text-sm text-teal-900" data-testid="hospital-notice">
           <div className="flex flex-wrap items-center gap-2 font-bold">
             {t('commune.hospitalNotice')}
-            <SourceBadge source="MOH" what={t('commune.fromHospitalNotice')} service="MOI/CIVIL_REGISTRY/createDraft" at={r.createdAt} />
+            <SourceBadge source="MOH" what={t('commune.fromHospitalNotice')} service="MOH/BIRTH_NOTIFY/findBirthNotices" at={r.createdAt} />
           </div>
+          {r.request && (
+            <div className="mt-1 font-semibold" data-testid="portal-request-line">
+              {t('commune.portalRequest', { who: t(`fields.${r.request.requestedBy === 'FATHER' ? 'father' : 'mother'}`).toLowerCase() })}
+              {r.request.parentEditedAt && <span className="ml-2 rounded bg-amber-100 px-1.5 text-amber-900">{t('commune.parentEditedNames')}</span>}
+            </div>
+          )}
           <div className="mt-1 flex flex-wrap gap-x-4">
             <span>
               {t('fields.gender')}: <b>{t(`common.sex_${r.notified.gender}`)}</b>

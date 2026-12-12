@@ -29,7 +29,8 @@ export function parentsResidenceOf(n: NotificationForMoi): AdminCodes {
 }
 
 /**
- * Body of MOI createDraft (sent through CamDX). It carries the parents' residence (which decides the receiving
+ * What MoI pulls (findBirthNotices over CamDX) when a parent asks for the birth certificate: the body MoI creates
+ * its draft from. It carries the parents' residence (which decides the receiving
  * commune and becomes the place of birth) and the place of delivery (hospital id + village code, for the clerk's
  * information only). Birth weight (clinical) and the hospital name are deliberately NOT sent.
  */

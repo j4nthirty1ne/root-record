@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { CheckCircle2, Lock, Send, ShieldCheck } from 'lucide-react';
+import { CheckCircle2, Lock, Save, ShieldCheck } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { call, inst, type I } from '../api/client';
@@ -30,7 +30,8 @@ export interface NoticeForm {
   proposedFirstNameEn: string;
 }
 
-export const PRESETS: Record<'A' | 'B', Omit<NoticeForm, 'birthLocal'>> = {
+export type PresetKey = 'A' | 'B' | 'G';
+export const PRESETS: Record<PresetKey, Omit<NoticeForm, 'birthLocal'>> = {
   // Delivered at Calmette (សង្កាត់វត្តភ្នំ); the family lives in សង្កាត់ទន្លេបាសាក់ → the notice goes to Tonle Basak.
   A: {
     hospitalId: 'H-PP-001',
@@ -56,6 +57,20 @@ export const PRESETS: Record<'A' | 'B', Omit<NoticeForm, 'birthLocal'>> = {
     proposedFirstNameKh: 'សុភា',
     proposedLastNameEn: 'KHAN',
     proposedFirstNameEn: 'SOPHEA',
+  },
+  // Scenario G (request online): family C lives in សង្កាត់ទន្លេបាសាក់. The midwife typed the Latin given name VISSAL;
+  // the mother fixes it to VISAL herself in the citizen portal.
+  G: {
+    hospitalId: 'H-PP-001',
+    motherNid: '100000004',
+    fatherNid: '100000005',
+    childGender: 'M',
+    parentsResidence: { provinceCode: '12', districtCode: '1201', communeCode: '120101', villageCode: '12010103' },
+    birthWeightGrams: 3100,
+    proposedLastNameKh: 'ហេង',
+    proposedFirstNameKh: 'វិសាល',
+    proposedLastNameEn: 'HENG',
+    proposedFirstNameEn: 'VISSAL',
   },
 };
 
@@ -123,7 +138,7 @@ const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export default function Hospital() {
   const { t } = useTranslation();
-  const { prefs, time, n } = usePrefs();
+  const { prefs, time } = usePrefs();
   const interval = useLiveInterval();
   const [form, setForm] = useState<NoticeForm>(empty);
   const set = (p: Partial<NoticeForm>) => setForm((f) => ({ ...f, ...p }));
@@ -134,7 +149,7 @@ export default function Hospital() {
   const hospitals = useQuery({ queryKey: ['hospitals'], queryFn: () => call(inst.GET('/moh/hospitals')) });
   const recent = useQuery({ queryKey: ['live', 'moh-notifications'], queryFn: () => call(inst.GET('/moh/notifications')), refetchInterval: interval });
   const hospital = hospitals.data?.find((h) => h.id === form.hospitalId);
-  // The notice goes to the commune/sangkat of the parents' residence (not the hospital's).
+  // When a parent asks, the commune/sangkat of the parents' residence (not the hospital's) registers the birth.
   const target = useAreaPath(form.parentsResidence.communeCode || null).data;
   const targetName = target ? communeLabel(target, prefs.lang) : null;
 
@@ -190,7 +205,7 @@ export default function Hospital() {
   });
 
   // Presenter remote: fill a preset, verify the parents through CamDX (as a midwife would), then submit this very form.
-  useRemoteCommand<{ preset: 'A' | 'B' }>('hospital.sendPreset', async ({ preset }) => {
+  useRemoteCommand<{ preset: PresetKey }>('hospital.sendPreset', async ({ preset }) => {
     const f = { ...PRESETS[preset], birthLocal: localDateTimeInput(5) };
     setForm(f);
     setFound({ mother: null, father: null });
@@ -201,7 +216,8 @@ export default function Hospital() {
     spotlight('[data-field="parentsResidence"]');
     await pause(700);
     const res = await send.mutateAsync(f);
-    return { registrationId: res.moiDraft?.registrationId ?? null, issues: res.moiDraft?.issues.length ?? 0 };
+    // Nothing goes to the commune now: the notice waits at MoH until a parent asks in the citizen portal.
+    return { notificationId: res.notification.id, reference: res.reference };
   });
 
   const result: I['CreateNotificationResultDto'] | undefined = send.data;
@@ -225,7 +241,7 @@ export default function Hospital() {
               value=""
               onChange={(e) => {
                 if (!e.target.value) return;
-                setForm({ ...PRESETS[e.target.value as 'A' | 'B'], birthLocal: localDateTimeInput(5) });
+                setForm({ ...PRESETS[e.target.value as PresetKey], birthLocal: localDateTimeInput(5) });
                 setFound({ mother: null, father: null });
                 setResidenceFrom(null);
               }}
@@ -234,6 +250,7 @@ export default function Hospital() {
               <option value="">{t('hospital.presets')}</option>
               <option value="A">{t('hospital.presetA')}</option>
               <option value="B">{t('hospital.presetB')}</option>
+              <option value="G">{t('hospital.presetG')}</option>
             </Select>
           }
         >
@@ -339,19 +356,15 @@ export default function Hospital() {
             <Field label={t('fields.firstNameEn')}>
               <Input value={form.proposedFirstNameEn} onChange={(e) => set({ proposedFirstNameEn: e.target.value.toUpperCase() })} />
             </Field>
-            <Button type="submit" className="col-span-2" icon={<Send className="size-4" />} loading={send.isPending} disabled={!valid} data-testid="send-notice">
-              {targetName ? t('hospital.sendTo', { commune: targetName }) : t('hospital.send')}
+            <Button type="submit" className="col-span-2" icon={<Save className="size-4" />} loading={send.isPending} disabled={!valid} data-testid="send-notice">
+              {t('hospital.save')}
             </Button>
           </form>
           {result && (
             <div className="mt-3 short:mt-2" data-testid="notice-sent">
-              {result.moiDraft ? (
-                <Notice tone="success" title={t('hospital.sentTo', { commune: prefs.lang === 'km' ? result.moiDraft.commune.nameKh : result.moiDraft.commune.nameEn })}>
-                  {t('hospital.draftCreated', { id: result.moiDraft.registrationId.slice(0, 8), n: n(result.moiDraft.issues.length) })}
-                </Notice>
-              ) : (
-                <Notice tone="error" title={t('status.MOI_UNREACHABLE')} />
-              )}
+              <Notice tone="success" title={t('hospital.saved', { reference: result.reference })}>
+                {t('hospital.keptAtMoh', { commune: targetName ?? t('hospital.theirCommune') })}
+              </Notice>
             </div>
           )}
         </Card>

@@ -15,7 +15,7 @@ export class PlaceOfDeliveryInDto {
   @ApiProperty({ example: '12020203', description: 'Village code of the hospital' }) @Matches(AREA) villageCode!: string;
 }
 
-/** Sent by MOH (through the gateway) for each hospital birth. The hospital name is not sent. */
+/** A hospital birth notice as MoI pulls it from MoH (findBirthNotices) when a parent asks. The hospital name is not sent. */
 export class CreateDraftDto {
   @ApiProperty({ description: 'MOH notification id' }) @IsString() @IsNotEmpty() notificationId!: string;
   @ApiProperty({ example: '100000001' }) @Matches(NID) motherIdNumber!: string;
@@ -63,6 +63,21 @@ export class ParentPatchDto {
 }
 
 /** Clerk edits to a draft. Every edit is validated; errors block the save. */
+/** Citizen portal, through CamDigiKey: the parent asks for the birth certificate. */
+export class BirthRequestBodyDto {
+  @ApiProperty({ example: '100000004', description: 'The parent’s ID number, as CamDigiKey vouches for it (never from the browser)' })
+  @Matches(NID)
+  requesterNid!: string;
+}
+
+/** Citizen portal, through CamDigiKey: the parent fixes the child's names while the commune has not sent it yet. */
+export class BirthRequestNamesDto extends BirthRequestBodyDto {
+  @ApiPropertyOptional() @IsOptional() @IsString() @IsNotEmpty() lastNameKh?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @IsNotEmpty() firstNameKh?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @IsNotEmpty() lastNameEn?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @IsNotEmpty() firstNameEn?: string;
+}
+
 export class UpdateDraftDto {
   @ApiPropertyOptional() @IsOptional() @IsString() lastNameKh?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() firstNameKh?: string;

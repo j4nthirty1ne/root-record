@@ -61,25 +61,41 @@ flowchart LR
 
 ## 2. Birth registration
 
-The hospital notifies the commune, the commune checks the draft, and a parent confirms in CamDigiKey. Only then does
-MoI issue the KIDC, the register entry and the signed QR.
+The hospital saves the birth notice and keeps it at MoH: nothing is pushed. A parent signs in to the citizen portal
+with CamDigiKey and asks for the birth certificate; CamDigiKey vouches for who asks, and only then does the commune
+(MoI) pull the notice from MoH over CamDX and create the draft. The commune checks the draft (the parent who asked can
+still fix the child's names while it is a draft), and a parent confirms in CamDigiKey. Only then does MoI issue the
+KIDC, the register entry and the signed QR. The portal and CamDigiKey store nothing of the request: MoH keeps the
+notice, MoI the draft, and the gateway's audit log only field names.
 
 ```mermaid
 sequenceDiagram
   autonumber
   participant H as Hospital (MoH)
+  participant W as Citizen portal
+  participant C as CamDigiKey
   participant G as CamDX gateway
   participant M as Commune (MoI)
-  participant C as CamDigiKey
   participant P as Parent phone
   participant V as Public verify
 
-  H->>G: createDraft (names Kh/Latin, gender, birth time, parent ID numbers)
-  Note over H: Birth weight and hospital name stay at MoH
-  G->>M: signed request
-  M->>M: Fill both parents from the ID register<br/>Residence from mother, lunar date computed
+  H->>H: Save birth notice (RECORDED, reference BN-…)
+  Note over H: Stays at MoH. Nothing goes to the commune yet
+  W->>C: Login with CamDigiKey (QR on the phone)
+  W->>C: Request a birth certificate (session)
+  C->>G: requestBirthRegistration { requesterNid = the holder's own ID number }
+  G->>M: signed request (only CamDigiKey may ask)
+  M->>G: findBirthNotices / requesterNid
+  G->>H: signed request (only MoI may pull)
+  H-->>M: notices naming them as mother or father<br/>(no birth weight, no hospital name) → PULLED_BY_MOI
+  M->>M: Draft at the commune of the parents' residence<br/>Both parents from the ID register, lunar date computed
   M->>M: Validate (names, gender, DOB, parent age, duplicates…)
-  M-->>H: Draft + issues
+  M-->>W: the request with its steps (via CamDigiKey)
+  opt While it is a draft
+    W->>C: Fix the child's names
+    C->>G: updateBirthRegistrationRequest
+    G->>M: same rules as the clerk (errors → nothing saved)
+  end
 
   loop Clerk edits
     M->>M: Re-validate. Errors block saving

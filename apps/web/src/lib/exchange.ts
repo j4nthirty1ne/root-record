@@ -22,14 +22,14 @@ export const okStatus = (s: string) => OK_STATUS.includes(s);
 /** A published correction.rejected is a refusal even though the event itself was accepted. */
 export const isOk = (r: { status: string; detail: string | null }) => okStatus(r.status) && r.detail !== 'COURT_ORDER_REQUIRED';
 
-/** "MOI/CIVIL_REGISTRY/createDraft" → "createDraft"; "EVENT x (delivery)" → "x · delivery". */
+/** "MOH/BIRTH_NOTIFY/findBirthNotices" → "findBirthNotices"; "EVENT x (delivery)" → "x · delivery". */
 export function shortService(s: string): string {
   const ev = /^EVENT (\S+) \((\w+)\)$/.exec(s);
   if (ev) return `${ev[1]} · ${ev[2]}`;
   return s.split('/').pop() ?? s;
 }
 
-/** Service as shown on a packet: "MOI/CIVIL_REGISTRY/createDraft" → "moi-civil-registry/createDraft"; events → "event/record.created". */
+/** Service as shown on a packet: "MOH/BIRTH_NOTIFY/findBirthNotices" → "moh-birth-notify/findBirthNotices"; events → "event/record.created". */
 export function laneService(s: string): string {
   const ev = /^EVENT (\S+) \((\w+)\)$/.exec(s);
   if (ev) return `event/${ev[1]}`;

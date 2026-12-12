@@ -11,11 +11,13 @@ import { explain, toastError } from '../lib/errors';
 import { fullNameEn, fullNameKh } from '../lib/fields';
 import { usePrefs } from '../lib/prefs';
 import { useDemoUsers } from '../lib/queries';
+import { useRemoteCommand } from '../lib/remote';
+import { spotlight } from '../lib/spotlight';
 import { useLiveInterval } from '../realtime/ExchangeProvider';
 import { NationalIdCard } from '../ui/IdCard';
 import { Shell } from '../ui/Shell';
 import { KhDate, Kidc } from '../ui/widgets';
-import { Badge, Button, Card, Empty, Notice, Spinner, cx } from '../ui/ui';
+import { Badge, Button, Card, Empty, Field, Input, IssueLine, Notice, Spinner, cx } from '../ui/ui';
 
 /**
  * Citizen portal: one website for the family's civil registration, signed in with CamDigiKey.
@@ -166,12 +168,14 @@ function SignIn({ onPick }: { onPick: (userId: string) => void }) {
 
 // ── Birth registrations waiting for this person ────────────────────────────
 const STEPS = ['stepRecorded', 'stepChecked', 'stepConfirm', 'stepRegistered'] as const;
+/** A request made in the portal: the hospital's notice stays at MoH until the parent asks. */
+const REQUEST_STEPS = ['stepRequested', 'stepChecked', 'stepConfirm', 'stepRegistered'] as const;
 
-function Steps({ done }: { done: number }) {
+function Steps({ done, keys = STEPS }: { done: number; keys?: readonly string[] }) {
   const { t } = useTranslation();
   return (
     <ol className="mt-3 grid grid-cols-4 gap-1 text-center text-xs">
-      {STEPS.map((k, i) => (
+      {keys.map((k, i) => (
         <li key={k} className="flex flex-col items-center gap-1">
           <span
             className={cx(
@@ -232,6 +236,188 @@ function Registrations({ userId, regs }: { userId: string; regs: I['InboxRegistr
           </article>
         );
       })}
+    </div>
+  );
+}
+
+// ── Request a birth certificate online (portal → CamDigiKey → CamDX → MoI, which pulls the notice from MoH) ──
+type BirthRequest = I['BirthRequestDto'];
+type Names = Pick<BirthRequest, 'lastNameKh' | 'firstNameKh' | 'lastNameEn' | 'firstNameEn'>;
+const NAME_KEYS = ['lastNameKh', 'firstNameKh', 'lastNameEn', 'firstNameEn'] as const;
+const requestDone = (status: string) => (status === 'CONFIRMED' ? 4 : status === 'AWAITING_PARENT' ? 2 : 1);
+
+/** The parent who asked fixes the child's names while the commune is still checking (same rules as the clerk). */
+function NamesForm({ req, token, userId, onDone }: { req: BirthRequest; token: string; userId: string; onDone: () => void }) {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const [names, setNames] = useState<Names>(() => Object.fromEntries(NAME_KEYS.map((k) => [k, req[k]])) as Names);
+  const [issues, setIssues] = useState<I['ValidationIssueDto'][]>(req.issues);
+  const save = useMutation({
+    mutationFn: () => {
+      const changed = Object.fromEntries(NAME_KEYS.filter((k) => names[k].trim() !== req[k]).map((k) => [k, names[k].trim()]));
+      return call(inst.PATCH('/camdigikey/me/birth-requests/{id}', { params: { ...cdkHeader(token), path: { id: req.registrationId } }, body: changed }));
+    },
+    onSuccess: (r) => {
+      setIssues(r.issues);
+      toast.success(t('portal.namesSaved'));
+      void qc.invalidateQueries({ queryKey: ['portal-requests', userId] });
+      onDone();
+    },
+    onError: (e) => {
+      const found = isApiError(e) ? (e.details as { issues?: I['ValidationIssueDto'][] } | undefined)?.issues : undefined;
+      if (found) setIssues(found.filter((i) => (NAME_KEYS as readonly string[]).includes(i.field)));
+      else toastError(e);
+    },
+  });
+  const issuesOf = (k: string) => issues.filter((i) => i.field === k);
+  return (
+    <form
+      className="mt-3 grid gap-3 rounded-lg bg-slate-50 p-3 sm:grid-cols-2"
+      data-testid="portal-names-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        save.mutate();
+      }}
+    >
+      {NAME_KEYS.map((k) => (
+        <Field key={k} label={t(`portal.${k}`)} issues={issuesOf(k)} name={k}>
+          <Input
+            value={names[k]}
+            lang={k.endsWith('Kh') ? 'km' : undefined}
+            onChange={(e) => setNames((n) => ({ ...n, [k]: k.endsWith('En') ? e.target.value.toUpperCase() : e.target.value }))}
+            data-testid={`portal-${k}`}
+            required
+          />
+        </Field>
+      ))}
+      <p className="text-xs text-slate-500 sm:col-span-2">{t('portal.namesHint')}</p>
+      <div className="flex gap-2 sm:col-span-2">
+        <Button type="submit" loading={save.isPending} data-testid="portal-names-save">
+          {t('portal.saveNames')}
+        </Button>
+        <Button type="button" variant="secondary" onClick={onDone}>
+          {t('portal.cancel')}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+function BirthRequestItem({ req, token, userId }: { req: BirthRequest; token: string; userId: string }) {
+  const { t } = useTranslation();
+  const [editing, setEditing] = useState(false);
+  return (
+    <article className="rounded-xl border border-slate-200 p-4" data-testid="portal-request" data-request={req.registrationId}>
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <div className="text-xs font-semibold uppercase text-slate-500">{t(req.requestedByYou ? 'portal.requestedByYou' : 'portal.requestedByOther')}</div>
+          <div className="text-lg font-bold" lang="km">
+            {req.lastNameKh} {req.firstNameKh}
+          </div>
+          <div className="font-semibold text-slate-600">
+            {req.lastNameEn} {req.firstNameEn}
+          </div>
+          <div className="text-sm">
+            {t(`common.sex_${req.gender}`)} · <KhDate date={req.dob} />
+          </div>
+          <div className="text-sm text-slate-600" lang="km">
+            {t('portal.registeredBy')} {req.commune.nameKh}
+          </div>
+        </div>
+        <Badge tone={req.status === 'CONFIRMED' ? 'green' : req.status === 'AWAITING_PARENT' ? 'amber' : 'blue'}>
+          {t(req.status === 'CONFIRMED' ? 'portal.statusRegistered' : req.status === 'AWAITING_PARENT' ? 'portal.statusPending' : 'portal.statusChecking')}
+        </Badge>
+      </div>
+      <Steps done={requestDone(req.status)} keys={REQUEST_STEPS} />
+      {req.status === 'DRAFT' && (
+        <div className="mt-3 rounded-lg bg-blue-50 p-3 text-sm text-blue-900">
+          <p>{t('portal.checkingHint')}</p>
+          {req.parentEditedAt && <p className="mt-1 font-semibold">{t('portal.namesEdited')}</p>}
+          {!editing && req.issues.map((i) => <IssueLine key={i.code + i.field} issue={i} />)}
+          {req.canEditNames && !editing && (
+            <Button variant="secondary" className="mt-2" onClick={() => setEditing(true)} data-testid="portal-names-edit">
+              {t('portal.fixNames')}
+            </Button>
+          )}
+        </div>
+      )}
+      {editing && <NamesForm req={req} token={token} userId={userId} onDone={() => setEditing(false)} />}
+      {req.status === 'AWAITING_PARENT' && (
+        <div className="mt-3 flex flex-wrap items-center gap-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
+          <Smartphone className="size-5 shrink-0" />
+          <span className="flex-1">{t('portal.pendingHint')}</span>
+          <Link to={`/citizen?as=${encodeURIComponent(userId)}&tab=inbox`} className="inline-flex items-center gap-1 rounded-lg bg-[#1e3a8a] px-3 py-1.5 font-semibold text-white">
+            <KeyRound className="size-4" /> {t('portal.openCamdigikey')}
+          </Link>
+        </div>
+      )}
+      {req.status === 'CONFIRMED' && req.kidc && (
+        <div className="mt-3 flex flex-wrap items-center gap-3">
+          <Kidc id={req.kidc} />
+          <Link to={`/portal/certificate/${encodeURIComponent(req.kidc)}?as=${encodeURIComponent(userId)}`} className="inline-flex items-center gap-1 font-semibold text-accent underline">
+            <FileText className="size-4" /> {t('portal.viewCertificate')}
+          </Link>
+        </div>
+      )}
+    </article>
+  );
+}
+
+function BirthRequests({ userId, token, changes }: { userId: string; token: string; changes: string }) {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const [noNotice, setNoNotice] = useState(false);
+  // Not polled: each read is a CamDX message. It is read again when the commune or CamDigiKey moves a request on
+  // (`changes` follows the CamDigiKey inbox) and after the parent acts.
+  const q = useQuery({
+    queryKey: ['portal-requests', userId, changes],
+    queryFn: () => call(inst.GET('/camdigikey/me/birth-requests', { params: cdkHeader(token) })),
+  });
+  const ask = useMutation({
+    mutationFn: () => call(inst.POST('/camdigikey/me/birth-requests', { params: cdkHeader(token) })),
+    onSuccess: (r) => {
+      setNoNotice(false);
+      qc.setQueryData(['portal-requests', userId, changes], r);
+      toast.success(t('portal.requestSent'));
+    },
+    onError: (e) => {
+      if (isApiError(e) && e.code === 'NO_BIRTH_NOTICE') setNoNotice(true);
+      else toastError(e);
+    },
+  });
+  // Presenter remote: the parent presses "Request" in this pane.
+  useRemoteCommand<{ userId: string }>('portal.request', async (p) => {
+    if (p.userId !== userId) throw new Error(`The portal is signed in as ${userId}, not ${p.userId}`);
+    spotlight('[data-testid="portal-request-birth"]');
+    return ask.mutateAsync();
+  });
+  // Presenter remote: the parent who asked fixes the names in this pane.
+  useRemoteCommand<{ userId: string; registrationId: string; names: Partial<Names> }>('portal.fixNames', async (p) => {
+    if (p.userId !== userId) throw new Error(`The portal is signed in as ${userId}, not ${p.userId}`);
+    spotlight(`[data-request="${p.registrationId}"]`);
+    const r = await call(inst.PATCH('/camdigikey/me/birth-requests/{id}', { params: { ...cdkHeader(token), path: { id: p.registrationId } }, body: p.names }));
+    await qc.invalidateQueries({ queryKey: ['portal-requests', userId] });
+    toast.success(t('portal.namesSaved'));
+    return r;
+  });
+  const requests = q.data?.requests ?? [];
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-3">
+        <p className="min-w-60 flex-1 text-sm text-slate-600">{t('portal.requestOnlineHint')}</p>
+        <Button icon={<Send className="size-4" />} loading={ask.isPending} onClick={() => ask.mutate()} data-testid="portal-request-birth">
+          {t('portal.requestButton')}
+        </Button>
+      </div>
+      {noNotice && (
+        <Notice tone="info" title={t('portal.noNotice')}>
+          {t('portal.noNoticeHint')}
+        </Notice>
+      )}
+      {q.isLoading ? <Spinner /> : q.isError ? <Notice tone="error" title={explain(q.error)} /> : requests.map((r) => <BirthRequestItem key={r.registrationId} req={r} token={token} userId={userId} />)}
+      <p className="flex items-center gap-1 text-xs text-slate-500">
+        <ShieldCheck className="size-4" /> {t('portal.privacy')}
+      </p>
     </div>
   );
 }
@@ -353,6 +539,10 @@ export default function Portal() {
             </Button>
           </section>
 
+          <Card title={<span className="flex items-center gap-2"><Send className="size-5" /> {t('portal.requestOnline')}</span>}>
+            <BirthRequests userId={userId} token={session.data} changes={(inbox.data?.registrations ?? []).map((r) => r.registrationId + r.status).join(',')} />
+          </Card>
+
           <Card title={<span className="flex items-center gap-2"><Baby className="size-5" /> {t('portal.registrations')}</span>}>
             {inbox.isLoading ? <Spinner /> : inbox.isError ? <Notice tone="error" title={explain(inbox.error)} /> : <Registrations userId={userId} regs={inbox.data?.registrations ?? []} />}
           </Card>
@@ -361,18 +551,9 @@ export default function Portal() {
             <Records userId={userId} token={session.data} />
           </Card>
 
-          <div className="grid gap-5 md:grid-cols-2">
-            <Card title={<span className="flex items-center gap-2"><IdCard className="size-5" /> {t('portal.idCard')}</span>}>
-              <MyIdCard userId={userId} token={session.data} />
-            </Card>
-            <Card title={<span className="flex items-center gap-2"><Send className="size-5" /> {t('portal.requestOnline')}</span>}>
-              <Badge tone="slate">{t('portal.comingSoon')}</Badge>
-              <p className="mt-2 text-sm text-slate-600">{t('portal.requestOnlineHint')}</p>
-              <p className="mt-2 flex items-center gap-1 text-xs text-slate-500">
-                <ShieldCheck className="size-4" /> {t('portal.privacy')}
-              </p>
-            </Card>
-          </div>
+          <Card title={<span className="flex items-center gap-2"><IdCard className="size-5" /> {t('portal.idCard')}</span>}>
+            <MyIdCard userId={userId} token={session.data} />
+          </Card>
         </div>
       )}
     </Shell>

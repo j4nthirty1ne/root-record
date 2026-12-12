@@ -89,18 +89,7 @@ async function main(): Promise<void> {
   const kycSub = await prisma.subsystem.create({ data: { memberCode: CAMDIGIKEY_KYC.member, code: CAMDIGIKEY_KYC.subsystem, baseUrl: INST } });
 
   const moi = subsystemId[MemberCode.MOI]!;
-  const createDraft = await prisma.service.create({
-    data: {
-      subsystemId: moi,
-      code: ServiceCode.createDraft,
-      method: 'POST',
-      upstreamPath: '/moi/registrations/drafts',
-      description: 'Hospital birth notification → draft civil registration at the commune',
-      returnsPersonalData: false,
-      filterResponse: false,
-      subjectInPath: false,
-    },
-  });
+  // Birth notices are not pushed: the hospital keeps them, and MoI pulls a parent's notices when the parent asks.
   const getRecord = await prisma.service.create({
     data: {
       subsystemId: moi,
@@ -166,6 +155,25 @@ async function main(): Promise<void> {
     'ID office enters a first national ID card in the register (15+); the register assigns the number and fills the card from the root record',
     { filter: true, subject: true },
   );
+  // Birth certificate on request. CamDigiKey forwards the signed-in parent's request; MoI then pulls from MoH.
+  const requestBirthRegistration = await svc(
+    moi,
+    ServiceCode.requestBirthRegistration,
+    'POST',
+    '/moi/registrations/requests',
+    "A parent asks for a birth certificate (citizen portal, forwarded by CamDigiKey with the holder's ID number): MoI pulls the parent's birth notices from MoH and creates the drafts",
+  );
+  const listBirthRegistrationRequests = await svc(moi, ServiceCode.listBirthRegistrationRequests, 'GET', '/moi/registrations/requests', "The requester's birth registrations and their status (citizen portal, via CamDigiKey)");
+  const updateBirthRegistrationRequest = await svc(
+    moi,
+    ServiceCode.updateBirthRegistrationRequest,
+    'PATCH',
+    '/moi/registrations/requests/{path}',
+    "The requester corrects the child's names while the registration is a draft (citizen portal, via CamDigiKey)",
+  );
+  const moh = subsystemId[MemberCode.MOH]!;
+  // Only what the draft needs: the notice body MoI already took from the hospital (no weight, no hospital name).
+  const findBirthNotices = await svc(moh, ServiceCode.findBirthNotices, 'GET', '/moh/notices/by-parent/{path}', "MoI pulls a parent's unregistered birth notices when the parent asks for the certificate");
   const getIdCard = await svc(moi, ServiceCode.getIdCard, 'GET', '/moi/citizens/{path}/id-card', "The holder's own national ID card, for the digital card in CamDigiKey", { filter: true });
   const createConsentRequest = await svc(cdk, ServiceCode.createConsentRequest, 'POST', '/camdigikey/consent-requests', `${EXT}An institution asks for consent (requester = calling member)`);
   const getConsentToken = await svc(cdk, ServiceCode.getConsentToken, 'GET', '/camdigikey/consent-requests/{path}/token', `${EXT}The requester collects its approved consent token (once)`);
@@ -187,7 +195,10 @@ async function main(): Promise<void> {
 
   const requesters = [MemberCode.MOEYS, MemberCode.GDI, MemberCode.PASSPORT];
   const acl = [
-    { member: MemberCode.MOH, serviceId: createDraft.id, fields: [] as string[] },
+    { member: MemberCode.CAMDIGIKEY, serviceId: requestBirthRegistration.id, fields: [] as string[] },
+    { member: MemberCode.CAMDIGIKEY, serviceId: listBirthRegistrationRequests.id, fields: [] as string[] },
+    { member: MemberCode.CAMDIGIKEY, serviceId: updateBirthRegistrationRequest.id, fields: [] as string[] },
+    { member: MemberCode.MOI, serviceId: findBirthNotices.id, fields: [] as string[] },
     { member: MemberCode.MOH, serviceId: lookupParent.id, fields: ['nid', ...NAMES, 'residence'] as string[] },
     { member: MemberCode.CAMDIGIKEY, serviceId: getGuardians.id, fields: [F.kidc, ...NAMES, F.dob, 'guardians'] as string[] },
     { member: MemberCode.CAMDIGIKEY, serviceId: getChildren.id, fields: [] as string[] },

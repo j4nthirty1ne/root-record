@@ -447,6 +447,41 @@ export class CamdigikeyService {
     return { registrationId, kidc: res.body.kidc, qrToken: res.body.qrToken, registeredAt: res.body.registeredAt, familyBook: res.body.familyBook };
   }
 
+  // ── citizen portal: request a birth certificate ──────────────────────────
+  /**
+   * CamDigiKey vouches for who asks: the ID number sent to MoI is the signed-in holder's own (from their session,
+   * never from the browser). MoI then pulls the hospital notice from MoH; CamDigiKey stores nothing.
+   */
+  private async requesterNid(authorization: string | undefined) {
+    const user = await this.userFromSession(authorization);
+    if (!user.nid) throw apiError(403, ErrorCode.NOT_A_PARENT, 'Only a holder with a national ID number can ask for a birth certificate');
+    return user.nid;
+  }
+
+  async requestBirthCertificate(authorization: string | undefined) {
+    const requesterNid = await this.requesterNid(authorization);
+    const res = await this.gateway.call<BirthRequests>({ method: 'POST', member: MemberCode.MOI, service: ServiceCode.requestBirthRegistration, body: { requesterNid } });
+    return res.body;
+  }
+
+  async birthCertificateRequests(authorization: string | undefined) {
+    const requesterNid = await this.requesterNid(authorization);
+    const res = await this.gateway.call<BirthRequests>({ method: 'GET', member: MemberCode.MOI, service: ServiceCode.listBirthRegistrationRequests, query: { requesterNid } });
+    return res.body;
+  }
+
+  async updateBirthCertificateRequest(registrationId: string, names: BirthRequestNames, authorization: string | undefined) {
+    const requesterNid = await this.requesterNid(authorization);
+    const res = await this.gateway.call<BirthRequests['requests'][number]>({
+      method: 'PATCH',
+      member: MemberCode.MOI,
+      service: ServiceCode.updateBirthRegistrationRequest,
+      path: registrationId,
+      body: { ...names, requesterNid },
+    });
+    return res.body;
+  }
+
   /** The digital ID card: the signed-in holder's own card, read from the national ID register (getIdCard via CamDX). */
   async idCard(authorization: string | undefined): Promise<{ card: NationalIdCard | null }> {
     const user = await this.userFromSession(authorization);
@@ -520,4 +555,16 @@ export interface FamilyChild {
   relationship: string;
   registeredAt: string;
   qrToken: string;
+}
+
+/** MoI's answer to a portal request: forwarded to the browser as it is (CamDigiKey keeps none of it). */
+export interface BirthRequests {
+  requests: { registrationId: string; status: string; [key: string]: unknown }[];
+}
+
+export interface BirthRequestNames {
+  lastNameKh?: string;
+  firstNameKh?: string;
+  lastNameEn?: string;
+  firstNameEn?: string;
 }

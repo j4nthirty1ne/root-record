@@ -75,7 +75,7 @@
             }
           }
         },
-        "summary": "Hospital birth notification → creates a MOI draft registration via the gateway",
+        "summary": "Hospital birth notification, kept at MoH (nothing is sent). The parents request the birth certificate in the citizen portal; the commune then pulls the notice over CamDX",
         "tags": [
           "moh"
         ]
@@ -138,6 +138,42 @@
           }
         },
         "summary": "Get a birth notification",
+        "tags": [
+          "moh"
+        ]
+      }
+    },
+    "/moh/notices/by-parent/{nid}": {
+      "get": {
+        "operationId": "Moh_noticesForParent",
+        "parameters": [
+          {
+            "name": "nid",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoticesForMoiDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
+        "summary": "[gateway only, MoI] findBirthNotices: a parent's unregistered birth notices, pulled when the parent asks for the certificate (no birth weight, no hospital name)",
         "tags": [
           "moh"
         ]
@@ -302,22 +338,15 @@
           "notification": {
             "$ref": "#/components/schemas/NotificationDto"
           },
-          "moiDraft": {
-            "nullable": true,
-            "type": "object",
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/MoiDraftAnswerDto"
-              }
-            ]
-          },
-          "gatewayRequestId": {
-            "type": "string"
+          "reference": {
+            "type": "string",
+            "example": "BN-1A2B3C4D",
+            "description": "Reference printed on the parents’ slip: they request the birth certificate in the citizen portal"
           }
         },
         "required": [
           "notification",
-          "moiDraft"
+          "reference"
         ]
       },
       "GatewayEventDto": {
@@ -384,36 +413,20 @@
           "placeCode"
         ]
       },
-      "MoiDraftAnswerDto": {
+      "NoticesForMoiDto": {
         "type": "object",
         "properties": {
-          "registrationId": {
-            "type": "string"
-          },
-          "status": {
-            "type": "string"
-          },
-          "issues": {
+          "notices": {
             "type": "array",
             "items": {
               "type": "object",
               "additionalProperties": true
-            }
-          },
-          "commune": {
-            "description": "The commune/sangkat of the parents’ residence that received the notice",
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/ReceivingCommuneDto"
-              }
-            ]
+            },
+            "description": "Unregistered notices where the ID number is the mother or father, as MoI creates its drafts from them"
           }
         },
         "required": [
-          "registrationId",
-          "status",
-          "issues",
-          "commune"
+          "notices"
         ]
       },
       "NotificationDto": {
@@ -473,21 +486,18 @@
           "status": {
             "type": "string",
             "enum": [
-              "RECEIVED",
-              "SENT_TO_MOI",
-              "MOI_UNREACHABLE",
+              "RECORDED",
+              "PULLED_BY_MOI",
               "REGISTERED"
-            ]
+            ],
+            "description": "RECORDED = kept at MoH; PULLED_BY_MOI = a parent asked and the commune fetched it"
           },
-          "moiRegistrationId": {
+          "pulledAt": {
             "type": "string",
+            "format": "date-time",
             "nullable": true
           },
           "rootRecordId": {
-            "type": "string",
-            "nullable": true
-          },
-          "lastError": {
             "type": "string",
             "nullable": true
           },
@@ -512,9 +522,8 @@
           "proposedLastNameEn",
           "proposedFirstNameEn",
           "status",
-          "moiRegistrationId",
+          "pulledAt",
           "rootRecordId",
-          "lastError",
           "createdAt"
         ]
       },
@@ -554,28 +563,6 @@
           "lastNameEn",
           "firstNameEn",
           "residence"
-        ]
-      },
-      "ReceivingCommuneDto": {
-        "type": "object",
-        "properties": {
-          "code": {
-            "type": "string",
-            "example": "120101"
-          },
-          "nameKh": {
-            "type": "string",
-            "example": "សង្កាត់ទន្លេបាសាក់"
-          },
-          "nameEn": {
-            "type": "string",
-            "example": "Tonle Basak"
-          }
-        },
-        "required": [
-          "code",
-          "nameKh",
-          "nameEn"
         ]
       }
     }

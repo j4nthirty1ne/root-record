@@ -47,7 +47,7 @@ export interface paths {
         /** Recent birth notifications sent by this hospital system */
         get: operations["Moh_list"];
         put?: never;
-        /** Hospital birth notification → creates a MOI draft registration via the gateway */
+        /** Hospital birth notification, kept at MoH (nothing is sent). The parents request the birth certificate in the citizen portal; the commune then pulls the notice over CamDX */
         post: operations["Moh_create"];
         delete?: never;
         options?: never;
@@ -81,6 +81,23 @@ export interface paths {
         };
         /** Get a birth notification */
         get: operations["Moh_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/moh/notices/by-parent/{nid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** [gateway only, MoI] findBirthNotices: a parent's unregistered birth notices, pulled when the parent asks for the certificate (no birth weight, no hospital name) */
+        get: operations["Moh_noticesForParent"];
         put?: never;
         post?: never;
         delete?: never;
@@ -123,7 +140,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/moi/registrations/drafts": {
+    "/moi/registrations/requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** [gateway only, CamDigiKey] The portal requests for children of this parent, with their status */
+        get: operations["Registrations_listBirthRegistrationRequests"];
+        put?: never;
+        /** [gateway only, CamDigiKey] A parent asks for the birth certificate in the citizen portal. MoI pulls the hospital notices naming them from MoH (findBirthNotices) and creates the draft for the commune of the parents’ residence. No notice → 404 NO_BIRTH_NOTICE; asking again returns the same drafts */
+        post: operations["Registrations_requestBirthRegistration"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/moi/registrations/requests/{id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -132,12 +167,12 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** [gateway only] Create a draft registration from a hospital birth notification (MOH → MOI), addressed to the commune of the parents’ residence */
-        post: operations["Registrations_createDraft"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /** [gateway only, CamDigiKey] The parent who asked fixes the child’s names while it is a draft. Same rules as the clerk: any ERROR → 422, nothing saved. Another person → 403 NOT_THE_REQUESTER; already sent → 409 NOT_A_DRAFT */
+        patch: operations["Registrations_updateBirthRegistrationRequest"];
         trace?: never;
     };
     "/moi/registrations/paper": {
@@ -657,6 +692,41 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/camdigikey/me/birth-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** [Root Record extension, not part of the real CamDigiKey API] Citizen portal: my birth certificate requests and where they are (MOI listBirthRegistrationRequests via CamDX) */
+        get: operations["Camdigikey_birthCertificateRequests"];
+        put?: never;
+        /** [Root Record extension, not part of the real CamDigiKey API] Citizen portal: ask for the birth certificate of my newborn. CamDigiKey sends my ID number (from my session) to MOI (requestBirthRegistration via CamDX); MOI pulls the hospital notice from MoH and creates the commune’s draft. No notice → 404 NO_BIRTH_NOTICE */
+        post: operations["Camdigikey_requestBirthCertificate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/camdigikey/me/birth-requests/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** [Root Record extension, not part of the real CamDigiKey API] Citizen portal: fix the child’s names while the commune has not sent it yet (MOI updateBirthRegistrationRequest via CamDX). Any ERROR → 422, nothing saved */
+        patch: operations["Camdigikey_updateBirthCertificateRequest"];
         trace?: never;
     };
     "/camdigikey/me/registrations/{id}/confirm": {
@@ -1347,11 +1417,14 @@ export interface components {
             proposedFirstNameKh: string;
             proposedLastNameEn: string;
             proposedFirstNameEn: string;
-            /** @enum {string} */
-            status: "RECEIVED" | "SENT_TO_MOI" | "MOI_UNREACHABLE" | "REGISTERED";
-            moiRegistrationId: string | null;
+            /**
+             * @description RECORDED = kept at MoH; PULLED_BY_MOI = a parent asked and the commune fetched it
+             * @enum {string}
+             */
+            status: "RECORDED" | "PULLED_BY_MOI" | "REGISTERED";
+            /** Format: date-time */
+            pulledAt: string | null;
             rootRecordId: string | null;
-            lastError: string | null;
             /** Format: date-time */
             createdAt: string;
         };
@@ -1397,27 +1470,19 @@ export interface components {
             /** @example SOVANN */
             proposedFirstNameEn: string;
         };
-        ReceivingCommuneDto: {
-            /** @example 120101 */
-            code: string;
-            /** @example សង្កាត់ទន្លេបាសាក់ */
-            nameKh: string;
-            /** @example Tonle Basak */
-            nameEn: string;
-        };
-        MoiDraftAnswerDto: {
-            registrationId: string;
-            status: string;
-            issues: {
-                [key: string]: unknown;
-            }[];
-            /** @description The commune/sangkat of the parents’ residence that received the notice */
-            commune: components["schemas"]["ReceivingCommuneDto"];
-        };
         CreateNotificationResultDto: {
             notification: components["schemas"]["NotificationDto"];
-            moiDraft: components["schemas"]["MoiDraftAnswerDto"] | null;
-            gatewayRequestId?: string;
+            /**
+             * @description Reference printed on the parents’ slip: they request the birth certificate in the citizen portal
+             * @example BN-1A2B3C4D
+             */
+            reference: string;
+        };
+        NoticesForMoiDto: {
+            /** @description Unregistered notices where the ID number is the mother or father, as MoI creates its drafts from them */
+            notices: {
+                [key: string]: unknown;
+            }[];
         };
         GatewayEventDto: {
             eventId: string;
@@ -1439,6 +1504,14 @@ export interface components {
             registeredAt: string;
             /** @example ហេង សុខា */
             registrarName: string;
+        };
+        ReceivingCommuneDto: {
+            /** @example 120101 */
+            code: string;
+            /** @example សង្កាត់ទន្លេបាសាក់ */
+            nameKh: string;
+            /** @example Tonle Basak */
+            nameEn: string;
         };
         RegisterBookCheckViewDto: {
             checked: boolean;
@@ -1564,6 +1637,19 @@ export interface components {
             /** @description ទីកន្លែងសម្រាល: village code of the hospital (shown to the clerk; never on the birth record) */
             placeOfDeliveryCode: string;
         };
+        PortalRequestViewDto: {
+            /**
+             * @description Which parent asked (CamDigiKey vouched for the ID number)
+             * @enum {string}
+             */
+            requestedBy: "MOTHER" | "FATHER";
+            requestedByNid: string;
+            requestedAt: string;
+            /** @enum {string} */
+            channel: "PORTAL";
+            /** @description The parent last changed the child’s names in the portal */
+            parentEditedAt: string | null;
+        };
         ValidationIssueDto: {
             /** @example GENDER_MISMATCH_HOSPITAL */
             code: string;
@@ -1610,43 +1696,64 @@ export interface components {
             /** @description Residence at birth resolved to names */
             residenceAtBirth: components["schemas"]["ResidenceDto"];
             notified: components["schemas"]["NotifiedDto"] | null;
+            /** @description Only when a parent asked in the citizen portal */
+            request: components["schemas"]["PortalRequestViewDto"] | null;
             issues: components["schemas"]["ValidationIssueDto"][];
             /** @description KIDC, once confirmed */
             kidc: string | null;
             createdAt: string;
             updatedAt: string;
         };
-        PlaceOfDeliveryInDto: {
-            /** @example H-PP-001 */
-            hospitalId: string;
+        BirthRequestBodyDto: {
             /**
-             * @description Village code of the hospital
-             * @example 12020203
+             * @description The parent’s ID number, as CamDigiKey vouches for it (never from the browser)
+             * @example 100000004
              */
-            villageCode: string;
+            requesterNid: string;
         };
-        CreateDraftDto: {
-            /** @description MOH notification id */
-            notificationId: string;
-            /** @example 100000001 */
-            motherIdNumber: string;
-            /** @example 100000002 */
-            fatherIdNumber?: string;
+        BirthRequestDto: {
+            registrationId: string;
+            /** @description The MoH birth notice it came from */
+            notificationRef: string | null;
+            /**
+             * @description DRAFT: the commune checks it; AWAITING_PARENT: confirm in CamDigiKey
+             * @enum {string}
+             */
+            status: "DRAFT" | "AWAITING_PARENT" | "CONFIRMED";
+            requestedAt: string;
+            /** @description This person asked (only they may change the names) */
+            requestedByYou: boolean;
+            /** @description The names can still be changed: a draft, and this person asked */
+            canEditNames: boolean;
+            parentEditedAt: string | null;
+            lastNameKh: string;
+            firstNameKh: string;
+            lastNameEn: string;
+            firstNameEn: string;
             /** @enum {string} */
             gender: "M" | "F";
-            /** @example 2026-11-25T01:30:00.000Z */
-            birthAt: string;
-            /** @description ទីលំនៅអចិន្ត្រៃយ៍របស់ឪពុកម្តាយ. The draft goes to this commune/sangkat (which issues the record); it becomes the place of birth and the residence at birth. */
-            parentsResidence: components["schemas"]["AdminCodesDto"];
-            placeOfDelivery: components["schemas"]["PlaceOfDeliveryInDto"];
-            /** @example កែវ */
-            lastNameKh: string;
-            /** @example សុវណ្ណ */
-            firstNameKh: string;
-            /** @example KEO */
-            lastNameEn: string;
-            /** @example SOVANN */
-            firstNameEn: string;
+            dob: string;
+            /** @description The commune/sangkat that registers the birth */
+            commune: components["schemas"]["ReceivingCommuneDto"];
+            residenceAtBirth: components["schemas"]["ResidenceDto"];
+            /** @description Rule checks on the names (other issues are for the clerk) */
+            issues: components["schemas"]["ValidationIssueDto"][];
+            /** @description KIDC, once confirmed */
+            kidc: string | null;
+        };
+        BirthRequestsDto: {
+            requests: components["schemas"]["BirthRequestDto"][];
+        };
+        BirthRequestNamesDto: {
+            /**
+             * @description The parent’s ID number, as CamDigiKey vouches for it (never from the browser)
+             * @example 100000004
+             */
+            requesterNid: string;
+            lastNameKh?: string;
+            firstNameKh?: string;
+            lastNameEn?: string;
+            firstNameEn?: string;
         };
         PlaceInputDto: {
             /** @example 12020203 */
@@ -2445,6 +2552,16 @@ export interface components {
         MyFamilyBookDto: {
             book: components["schemas"]["FamilyBookDto"] | null;
         };
+        BirthRequestNamesInDto: {
+            /** @example កែវ */
+            lastNameKh?: string;
+            /** @example សុវណ្ណ */
+            firstNameKh?: string;
+            /** @example KEO */
+            lastNameEn?: string;
+            /** @example SOVANN */
+            firstNameEn?: string;
+        };
         ConfirmedDto: {
             registrationId: string;
             /** @description KIDC (prototype) */
@@ -3039,6 +3156,27 @@ export interface operations {
             };
         };
     };
+    Moh_noticesForParent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                nid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoticesForMoiDto"];
+                };
+            };
+        };
+    };
     Moh_onEvent: {
         parameters: {
             query?: never;
@@ -3084,7 +3222,28 @@ export interface operations {
             };
         };
     };
-    Registrations_createDraft: {
+    Registrations_listBirthRegistrationRequests: {
+        parameters: {
+            query: {
+                requesterNid: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BirthRequestsDto"];
+                };
+            };
+        };
+    };
+    Registrations_requestBirthRegistration: {
         parameters: {
             query?: never;
             header?: never;
@@ -3093,7 +3252,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["CreateDraftDto"];
+                "application/json": components["schemas"]["BirthRequestBodyDto"];
             };
         };
         responses: {
@@ -3102,7 +3261,32 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RegistrationDto"];
+                    "application/json": components["schemas"]["BirthRequestsDto"];
+                };
+            };
+        };
+    };
+    Registrations_updateBirthRegistrationRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BirthRequestNamesDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BirthRequestDto"];
                 };
             };
         };
@@ -3813,6 +3997,75 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MyFamilyBookDto"];
+                };
+            };
+        };
+    };
+    Camdigikey_birthCertificateRequests: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BirthRequestsDto"];
+                };
+            };
+        };
+    };
+    Camdigikey_requestBirthCertificate: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BirthRequestsDto"];
+                };
+            };
+        };
+    };
+    Camdigikey_updateBirthCertificateRequest: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BirthRequestNamesInDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BirthRequestDto"];
                 };
             };
         };

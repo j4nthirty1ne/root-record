@@ -1,16 +1,10 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { AREA_LEVELS, AREA_TYPES } from '@rr/shared';
 import { AdminCodesDto, ReceivingCommuneDto } from '../common/admin-codes.dto';
-import { FamilyBookOutcomeDto, OBJ, ParentRecordDto, PlaceDto, ResidenceDto, RootRecordDto } from '../common/api-docs';
+import { FamilyBookOutcomeDto, OBJ, ParentRecordDto, PlaceDto, ResidenceDto, RootRecordDto, ValidationIssueDto } from '../common/api-docs';
+export { BirthRequestDto, BirthRequestsDto } from '../common/api-docs';
 
-export class ValidationIssueDto {
-  @ApiProperty({ example: 'GENDER_MISMATCH_HOSPITAL' }) code!: string;
-  @ApiProperty({ enum: ['ERROR', 'WARNING'] }) severity!: 'ERROR' | 'WARNING';
-  @ApiProperty({ example: 'gender', description: 'Field path, e.g. firstNameEn or mother.dob' }) field!: string;
-  @ApiProperty({ example: 'GENDER' }) errorType!: string;
-  @ApiProperty() message!: string;
-  @ApiPropertyOptional({ nullable: true }) details?: unknown;
-}
+export { ValidationIssueDto };
 
 export class DraftFieldsDto {
   @ApiProperty() lastNameKh!: string;
@@ -92,6 +86,15 @@ export class VerificationViewDto {
   @ApiProperty({ type: RegisterBookCheckViewDto, nullable: true }) check!: RegisterBookCheckViewDto | null;
 }
 
+/** The parent asked for the birth certificate in the citizen portal; MoI pulled the hospital notice only then. */
+export class PortalRequestViewDto {
+  @ApiProperty({ enum: ['MOTHER', 'FATHER'], description: 'Which parent asked (CamDigiKey vouched for the ID number)' }) requestedBy!: 'MOTHER' | 'FATHER';
+  @ApiProperty() requestedByNid!: string;
+  @ApiProperty() requestedAt!: string;
+  @ApiProperty({ enum: ['PORTAL'] }) channel!: string;
+  @ApiProperty({ type: String, nullable: true, description: 'The parent last changed the child’s names in the portal' }) parentEditedAt!: string | null;
+}
+
 export class RegistrationDto {
   @ApiProperty() registrationId!: string;
   @ApiProperty({ enum: ['DRAFT', 'NEEDS_VERIFICATION', 'AWAITING_PARENT', 'CONFIRMED'] }) status!: string;
@@ -112,6 +115,7 @@ export class RegistrationDto {
   @ApiProperty({ type: PlaceDto, description: 'Place of birth resolved to names' }) placeOfBirth!: PlaceDto;
   @ApiProperty({ type: ResidenceDto, description: 'Residence at birth resolved to names' }) residenceAtBirth!: ResidenceDto;
   @ApiProperty({ type: NotifiedDto, nullable: true }) notified!: NotifiedDto | null;
+  @ApiProperty({ type: PortalRequestViewDto, nullable: true, description: 'Only when a parent asked in the citizen portal' }) request!: PortalRequestViewDto | null;
   @ApiProperty({ type: [ValidationIssueDto] }) issues!: ValidationIssueDto[];
   @ApiProperty({ type: String, nullable: true, description: 'KIDC, once confirmed' }) kidc!: string | null;
   @ApiProperty() createdAt!: string;

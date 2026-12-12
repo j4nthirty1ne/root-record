@@ -36,7 +36,12 @@ test.beforeAll(async () => {
 
 /** What must become visible after each step (English UI for stable assertions). */
 const PLAN_ALL: Plan[] = [
-  { scenario: 'A', step: 'A1', expect: [{ pane: 'L', text: 'Sent to Tonle Basak via CamDX' }, { pane: 'R', text: 'All checks passed' }, { exchange: /createDraft/ }] },
+  { scenario: 'A', step: 'A1', expect: [{ pane: 'L', text: 'Birth notice saved' }, { pane: 'L', text: 'Kept at MoH' }, { pane: 'R', text: 'Request a birth certificate' }] },
+  {
+    scenario: 'A',
+    step: 'A1b',
+    expect: [{ pane: 'L', text: 'All checks passed' }, { pane: 'L', text: 'Asked for in the citizen portal by the mother' }, { pane: 'R', text: 'The commune is checking' }, { exchange: /requestBirthRegistration/ }, { exchange: /findBirthNotices/ }],
+  },
   { scenario: 'A', step: 'A2', expect: [{ pane: 'L', text: 'Waiting for the parents' }, { pane: 'R', text: 'Confirm your baby’s birth registration' }, { exchange: /registration\.awaiting_parent/ }] },
   { scenario: 'A', step: 'A3', familyBook: false, expect: [{ pane: 'L', text: 'Registered — birth record issued' }, { pane: 'L', text: /\b1\d{9}\b/ }, { exchange: /confirmRegistration/ }] },
   {
@@ -79,6 +84,13 @@ const PLAN_ALL: Plan[] = [
   { scenario: 'F', step: 'F1', expect: [{ pane: 'L', text: 'Court order required' }, { exchange: /COURT_ORDER_REQUIRED/ }] },
   // With the court decision number the change applies, and the holders pull it like any correction.
   { scenario: 'F', step: 'F2', expect: [{ pane: 'L', text: /Ordered by court decision/ }, { pane: 'R', text: 'SAO VICHEKA' }, { exchange: /getRecordUpdate/ }] },
+  { scenario: 'G', step: 'G1', expect: [{ pane: 'L', text: 'Birth notice saved' }, { pane: 'L', text: 'Kept at MoH' }] },
+  { scenario: 'G', step: 'G2', expect: [{ pane: 'L', text: 'No birth notice found yet' }] },
+  { scenario: 'G', step: 'G3', expect: [{ pane: 'L', text: 'Asked for in the citizen portal by the mother' }, { pane: 'R', text: 'The commune is checking' }, { exchange: /findBirthNotices/ }] },
+  { scenario: 'G', step: 'G4', expect: [{ pane: 'L', text: 'Names changed by the parent' }, { pane: 'R', text: 'You changed the names' }, { exchange: /updateBirthRegistrationRequest/ }] },
+  { scenario: 'G', step: 'G5', expect: [{ pane: 'L', text: 'Waiting for the parents' }, { pane: 'R', text: 'Waiting for your confirmation' }] },
+  { scenario: 'G', step: 'G6', expect: [{ pane: 'R', text: 'Registered' }, { exchange: /confirmRegistration/ }] },
+  { scenario: 'G', step: 'G7', expect: [{ pane: 'L', text: 'Copy of birth certificate — prototype' }, { pane: 'R', text: 'Valid certificate' }] },
 ];
 
 const frame = (page: Page, pane: 'L' | 'R'): FrameLocator => page.frameLocator('iframe').nth(pane === 'L' ? 0 : 1);
@@ -166,7 +178,7 @@ test('rehearse the full demo through /presenter', async ({ page, context, reques
     if (stepMs > 6000) findings.push(`SLOW ${p.step}: step took ${stepMs}ms`);
     note(`${p.step} [${status}] ${stepMs}ms · exchange +${newRows} rows · "${message.trim()}"\n    ${checks.join('\n    ')}`);
     await page.screenshot({ path: path.join(OUT, `${p.step}-presenter.png`) });
-    if (['A1', 'A5', 'C1', 'C6', 'D4', 'D5', 'D7', 'E2', 'F1', 'F2'].includes(p.step)) await exchange.screenshot({ path: path.join(OUT, `${p.step}-exchange.png`) });
+    if (['A1b', 'A5', 'C1', 'C6', 'D4', 'D5', 'D7', 'E2', 'F1', 'F2'].includes(p.step)) await exchange.screenshot({ path: path.join(OUT, `${p.step}-exchange.png`) });
   }
 
   // Exchange drill-down: signed headers + stripped fields on a minimised read.
@@ -202,7 +214,7 @@ test('rehearse the full demo through /presenter', async ({ page, context, reques
   expect(findings.filter((f) => f.startsWith('BROKEN'))).toEqual([]);
 });
 
-test('CamDX lane: A1 puts a packet with a consent chip on the lane; it opens with headers and its hash-chain entry', async ({ page, context, request }) => {
+test('CamDX lane: A1b puts the pull MOI → MOH on the lane; it opens with headers and its hash-chain entry', async ({ page, context, request }) => {
   await request.post(`${GW}/admin/reset`);
   await request.post(`${INST}/admin/reset`);
   await context.addInitScript(() => {
@@ -214,30 +226,35 @@ test('CamDX lane: A1 puts a packet with a consent chip on the lane; it opens wit
   await expect(lane).toBeVisible();
   await expect(lane.getByText('Waiting for messages…')).toBeVisible();
 
+  // A1: the hospital saves the notice; it stays at MoH, so nothing crosses CamDX.
   const li = page.locator('li[data-step="A1"]');
   await li.getByRole('button', { name: 'Run A1' }).click();
   await expect(li).toHaveAttribute('data-status', 'done', { timeout: 60_000 });
+  await expect(lane.getByTestId('lane-packet').filter({ hasText: /createDraft|findBirthNotices/ })).toHaveCount(0);
 
-  // The birth notice MOH → MOI: signed, with its consent chip and the service name.
-  const packet = lane.getByTestId('lane-packet').filter({ hasText: 'createDraft' }).first();
+  // A1b: the mother asks in the portal; MOI pulls the notice from MOH. Signed, with its consent chip and the service name.
+  const lib = page.locator('li[data-step="A1b"]');
+  await lib.getByRole('button', { name: 'Run A1b' }).click();
+  await expect(lib).toHaveAttribute('data-status', 'done', { timeout: 60_000 });
+  const packet = lane.getByTestId('lane-packet').filter({ hasText: 'findBirthNotices' }).first();
   await expect(packet).toBeVisible({ timeout: 10_000 });
   await expect(packet).toHaveAttribute('data-status', 'ok');
   await expect(packet.getByTestId('chip-consent')).toBeVisible();
   await expect(packet.getByTestId('chip-signed')).toHaveText('✓ signed');
-  await expect(packet.getByTestId('chip-service')).toHaveText('moi-civil-registry/createDraft');
-  await expect(packet.getByText('MOH')).toBeVisible();
+  await expect(packet.getByTestId('chip-service')).toHaveText('moh-birth-notify/findBirthNotices');
+  await expect(packet.getByText('MOI')).toBeVisible();
 
   // Click → drawer: X-Road headers, minimised payload, hash-chain entry.
   mkdirSync(OUT, { recursive: true });
-  await page.screenshot({ path: path.join(OUT, 'lane-A1.png') });
+  await page.screenshot({ path: path.join(OUT, 'lane-A1b.png') });
   await packet.click();
   const drawer = page.getByTestId('message-drawer');
-  await expect(drawer.getByText(/X-Road-Client: CAMBODIA\/GOV\/MOH\//)).toBeVisible();
+  await expect(drawer.getByText(/X-Road-Client: CAMBODIA\/GOV\/MOI\//)).toBeVisible();
   await expect(drawer.getByTestId('payload-shape')).toBeVisible();
   await expect(drawer.getByTestId('chain-entry')).toContainText('Unchanged and linked');
   await expect(drawer.getByTestId('chain-status')).toContainText('intact');
   await page.waitForTimeout(400); // let the drawer finish sliding in
-  await page.screenshot({ path: path.join(OUT, 'lane-A1-message.png') });
+  await page.screenshot({ path: path.join(OUT, 'lane-A1b-message.png') });
   await page.keyboard.press('Escape');
   await expect(drawer).toBeHidden();
 });
@@ -281,8 +298,8 @@ test('backup plan: realtime stream down → polling, manual refresh, paste inste
  * The family-book step A5 is on both paths only with FEATURE_FAMILY_BOOK on.
  */
 const PATH_RUNS: { key: '3' | '5'; minutes: number; steps: (fb: boolean) => string[] }[] = [
-  { key: '3', minutes: 3, steps: (fb) => ['A1', 'A2', 'A3', 'A4', ...(fb ? ['A5'] : []), 'C1', 'C2', 'C4', 'E1', 'E2'] },
-  { key: '5', minutes: 5, steps: (fb) => ['A1', 'A2', 'A3', 'A4', ...(fb ? ['A5'] : []), 'C1', 'C2', 'C4', 'D1', 'D2', 'D3', 'D4', 'D5', 'E1', 'E2', 'F1'] },
+  { key: '3', minutes: 3, steps: (fb) => ['A1', 'A1b', 'A2', 'A3', 'A4', ...(fb ? ['A5'] : []), 'C1', 'C2', 'C4', 'E1', 'E2'] },
+  { key: '5', minutes: 5, steps: (fb) => ['A1', 'A1b', 'A2', 'A3', 'A4', ...(fb ? ['A5'] : []), 'C1', 'C2', 'C4', 'D1', 'D2', 'D3', 'D4', 'D5', 'E1', 'E2', 'F1'] },
 ];
 for (const run of PATH_RUNS) {
   test(`${run.minutes}-minute path: clicker only (ArrowRight), from reset to the end of the path`, async ({ page, context, request }) => {

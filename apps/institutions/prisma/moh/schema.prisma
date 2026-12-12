@@ -33,8 +33,8 @@ model BirthNotification {
   /// ទីកន្លែងសម្រាល: village code of the health facility where the baby was delivered (from the hospital).
   /// MoH data — it is NOT the place of birth on the certificate.
   placeOfDeliveryCode String @map("place_of_delivery_code")
-  /// ទីលំនៅអចិន្ត្រៃយ៍របស់ឪពុកម្តាយ: the parents' permanent residence (admin codes). It decides the commune the
-  /// notice is sent to, and becomes the child's place of birth and residence at birth (MoI handbook).
+  /// ទីលំនៅអចិន្ត្រៃយ៍របស់ឪពុកម្តាយ: the parents' permanent residence (admin codes). It decides the commune that
+  /// registers the birth, and becomes the child's place of birth and residence at birth (MoI handbook).
   parentsResidenceProvinceCode String @map("parents_residence_province_code")
   parentsResidenceDistrictCode String @map("parents_residence_district_code")
   parentsResidenceCommuneCode  String @map("parents_residence_commune_code")
@@ -46,11 +46,11 @@ model BirthNotification {
   proposedFirstNameKh String @map("proposed_first_name_kh")
   proposedLastNameEn  String @map("proposed_last_name_en")
   proposedFirstNameEn String @map("proposed_first_name_en")
-  /// RECEIVED | SENT_TO_MOI | MOI_UNREACHABLE | REGISTERED
-  status            String   @default("RECEIVED")
-  moiRegistrationId String?  @map("moi_registration_id")
+  /// RECORDED (kept at MoH) | PULLED_BY_MOI (a parent asked; the commune fetched it) | REGISTERED.
+  /// The notice is never pushed: MoI pulls it over CamDX when a parent requests the birth certificate.
+  status            String   @default("RECORDED")
+  pulledAt          DateTime? @map("pulled_at")
   rootRecordId      String?  @map("root_record_id")
-  lastError         String?  @map("last_error")
   createdAt         DateTime @default(now()) @map("created_at")
   updatedAt         DateTime @updatedAt @map("updated_at")
   hospital          Hospital @relation(fields: [hospitalId], references: [id])

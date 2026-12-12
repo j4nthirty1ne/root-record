@@ -1,4 +1,5 @@
 import { ApiProperty, ApiPropertyOptional, OmitType } from '@nestjs/swagger';
+import { ReceivingCommuneDto } from './admin-codes.dto';
 
 /** Shared response shapes used in Swagger so the frontend client (openapi-typescript) is fully typed. */
 export const OBJ = { type: 'object', additionalProperties: true } as const;
@@ -195,4 +196,38 @@ export class FamilyBookAddResultDto {
 export class FamilyBookOutcomeDto extends OmitType(FamilyBookAddResultDto, ['status'] as const) {
   @ApiProperty({ enum: ['ADDED', 'ALREADY_MEMBER', 'PENDING_TASK', 'FAILED'] }) status!: 'ADDED' | 'ALREADY_MEMBER' | 'PENDING_TASK' | 'FAILED';
   @ApiProperty({ type: String, nullable: true, description: 'CamDX request id of the call' }) gatewayRequestId!: string | null;
+}
+
+export class ValidationIssueDto {
+  @ApiProperty({ example: 'GENDER_MISMATCH_HOSPITAL' }) code!: string;
+  @ApiProperty({ enum: ['ERROR', 'WARNING'] }) severity!: 'ERROR' | 'WARNING';
+  @ApiProperty({ example: 'gender', description: 'Field path, e.g. firstNameEn or mother.dob' }) field!: string;
+  @ApiProperty({ example: 'GENDER' }) errorType!: string;
+  @ApiProperty() message!: string;
+  @ApiPropertyOptional({ nullable: true }) details?: unknown;
+}
+
+/** What a parent sees of a birth certificate request in the citizen portal. */
+export class BirthRequestDto {
+  @ApiProperty() registrationId!: string;
+  @ApiProperty({ type: String, nullable: true, description: 'The MoH birth notice it came from' }) notificationRef!: string | null;
+  @ApiProperty({ enum: ['DRAFT', 'AWAITING_PARENT', 'CONFIRMED'], description: 'DRAFT: the commune checks it; AWAITING_PARENT: confirm in CamDigiKey' }) status!: string;
+  @ApiProperty() requestedAt!: string;
+  @ApiProperty({ description: 'This person asked (only they may change the names)' }) requestedByYou!: boolean;
+  @ApiProperty({ description: 'The names can still be changed: a draft, and this person asked' }) canEditNames!: boolean;
+  @ApiProperty({ type: String, nullable: true }) parentEditedAt!: string | null;
+  @ApiProperty() lastNameKh!: string;
+  @ApiProperty() firstNameKh!: string;
+  @ApiProperty() lastNameEn!: string;
+  @ApiProperty() firstNameEn!: string;
+  @ApiProperty({ enum: ['M', 'F'] }) gender!: string;
+  @ApiProperty() dob!: string;
+  @ApiProperty({ type: ReceivingCommuneDto, description: 'The commune/sangkat that registers the birth' }) commune!: ReceivingCommuneDto;
+  @ApiProperty({ type: ResidenceDto }) residenceAtBirth!: ResidenceDto;
+  @ApiProperty({ type: [ValidationIssueDto], description: 'Rule checks on the names (other issues are for the clerk)' }) issues!: ValidationIssueDto[];
+  @ApiProperty({ type: String, nullable: true, description: 'KIDC, once confirmed' }) kidc!: string | null;
+}
+
+export class BirthRequestsDto {
+  @ApiProperty({ type: [BirthRequestDto] }) requests!: BirthRequestDto[];
 }

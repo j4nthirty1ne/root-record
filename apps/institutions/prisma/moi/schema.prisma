@@ -119,6 +119,14 @@ model Registration {
   createdByCommuneCode String?  @map("created_by_commune_code")
   /// The person's own national ID card number (15+): with it, only they confirm in CamDigiKey.
   subjectIdNumber     String?   @map("subject_id_number")
+  /// Citizen portal: the parent who asked for the birth certificate (CamDigiKey vouches for the ID number). MoI pulled
+  /// the hospital notice from MoH only then; the hospital no longer pushes it.
+  requestedByNid      String?   @map("requested_by_nid")
+  requestedAt         DateTime? @map("requested_at")
+  /// PORTAL (asked in the citizen portal through CamDigiKey)
+  requestChannel      String?   @map("request_channel")
+  /// The parent last changed the child's names in the portal (before the clerk sent it for confirmation).
+  parentEditedAt      DateTime? @map("parent_edited_at")
   issues            Json      @default("[]")
   rootRecordId      String?   @unique @map("root_record_id")
   confirmedByNid    String?   @map("confirmed_by_nid")
@@ -127,6 +135,7 @@ model Registration {
   updatedAt         DateTime  @updatedAt @map("updated_at")
 
   @@index([motherIdNumber, dob])
+  @@index([requestedByNid])
   @@map("registration")
   @@schema("moi")
 }

@@ -1,8 +1,8 @@
-import { Body, Controller, Get, Headers, HttpCode, Module, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Headers, HttpCode, Module, Param, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiProperty, ApiPropertyOptional, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { RECORD_PATHS } from '@rr/shared';
 import { ArrayNotEmpty, IsArray, IsIn, IsNotEmpty, IsOptional, IsString, Matches } from 'class-validator';
-import { FamilyBookDto, FamilyBookOutcomeDto, NationalIdCardDto } from '../common/api-docs';
+import { BirthRequestDto, BirthRequestsDto, FamilyBookDto, FamilyBookOutcomeDto, NationalIdCardDto } from '../common/api-docs';
 import { GatewayEventDto } from '../common/event.dto';
 import { GatewayRequest, GatewayRequestGuard } from '../common/gateway-request.guard';
 import { CamdigikeyPrisma, CamdigikeyService } from './camdigikey.service';
@@ -169,6 +169,13 @@ class ConfirmedDto {
   familyBook!: FamilyBookOutcomeDto | null;
 }
 
+class BirthRequestNamesInDto {
+  @ApiPropertyOptional({ example: 'កែវ' }) @IsOptional() @IsString() @IsNotEmpty() lastNameKh?: string;
+  @ApiPropertyOptional({ example: 'សុវណ្ណ' }) @IsOptional() @IsString() @IsNotEmpty() firstNameKh?: string;
+  @ApiPropertyOptional({ example: 'KEO' }) @IsOptional() @IsString() @IsNotEmpty() lastNameEn?: string;
+  @ApiPropertyOptional({ example: 'SOVANN' }) @IsOptional() @IsString() @IsNotEmpty() firstNameEn?: string;
+}
+
 class MyFamilyBookDto {
   @ApiProperty({ type: FamilyBookDto, nullable: true }) book!: FamilyBookDto | null;
 }
@@ -255,6 +262,41 @@ export class CamdigikeyController {
   @ApiOkResponse({ type: MyFamilyBookDto })
   familyBook(@Headers('authorization') auth?: string) {
     return this.cdk.familyBook(auth);
+  }
+
+  @Post('me/birth-requests')
+  @ApiTags(TAG_APP)
+  @HttpCode(200)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary:
+      EXT +
+      'Citizen portal: ask for the birth certificate of my newborn. CamDigiKey sends my ID number (from my session) to MOI (requestBirthRegistration via CamDX); MOI pulls the hospital notice from MoH and creates the commune’s draft. No notice → 404 NO_BIRTH_NOTICE',
+  })
+  @ApiOkResponse({ type: BirthRequestsDto })
+  requestBirthCertificate(@Headers('authorization') auth?: string) {
+    return this.cdk.requestBirthCertificate(auth);
+  }
+
+  @Get('me/birth-requests')
+  @ApiTags(TAG_APP)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: EXT + 'Citizen portal: my birth certificate requests and where they are (MOI listBirthRegistrationRequests via CamDX)' })
+  @ApiOkResponse({ type: BirthRequestsDto })
+  birthCertificateRequests(@Headers('authorization') auth?: string) {
+    return this.cdk.birthCertificateRequests(auth);
+  }
+
+  @Patch('me/birth-requests/:id')
+  @ApiTags(TAG_APP)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: EXT + 'Citizen portal: fix the child’s names while the commune has not sent it yet (MOI updateBirthRegistrationRequest via CamDX). Any ERROR → 422, nothing saved',
+  })
+  @ApiOkResponse({ type: BirthRequestDto })
+  updateBirthCertificateRequest(@Param('id') id: string, @Body() dto: BirthRequestNamesInDto, @Headers('authorization') auth?: string) {
+    const { lastNameKh, firstNameKh, lastNameEn, firstNameEn } = dto;
+    return this.cdk.updateBirthCertificateRequest(id, { lastNameKh, firstNameKh, lastNameEn, firstNameEn }, auth);
   }
 
   @Post('me/registrations/:id/confirm')
