@@ -465,6 +465,8 @@ families A, C, D, E (A and C in Tonle Basak; used only with the family book on).
 
 ## TODOs, stubs and simplifications
 
+Open bugs and gaps to fix later are listed in [docs/known-issues.md](docs/known-issues.md).
+
 | Area | Status |
 |---|---|
 | **Lunar date** | **Real, not stubbed.** npm has no package named `momentkh`; uses `@thyrith/momentkh@3.0.3` (`fromGregorian` + `format`), computed at local noon. Fallback string `UNAVAILABLE(date)` only on library error. TODO: spot-check against an official Khmer calendar. |
