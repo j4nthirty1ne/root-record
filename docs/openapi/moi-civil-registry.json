@@ -4038,6 +4038,18 @@
             "items": {
               "type": "string"
             }
+          },
+          "outdatedFields": {
+            "description": "Printed fields a later birth-record correction changed: the card differs from the record (replacement needed)",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "outdatedSince": {
+            "type": "string",
+            "nullable": true,
+            "description": "When the first such correction was made"
           }
         },
         "required": [

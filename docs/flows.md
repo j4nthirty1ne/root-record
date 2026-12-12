@@ -19,6 +19,7 @@ how the prototype works. See the [README](../README.md) for the data model and A
 3. [Reusing the record (school, ID office, passport)](#3-reusing-the-record-school-id-office-passport)
    - [Enrolling at school from the school's QR form (Flow 2)](#enrolling-at-school-from-the-schools-qr-form-flow-2)
    - [First national ID card, applied for in the portal (Flow 3)](#first-national-id-card-applied-for-in-the-portal-flow-3)
+   - [A passport, applied for in the portal (Flow 4)](#a-passport-applied-for-in-the-portal-flow-4)
 4. [Corrections](#4-corrections)
 5. [CamDigiKey KYC](#5-camdigikey-kyc)
 
@@ -535,6 +536,50 @@ Today's office-starts flow (the ID office types the KIDC and asks for consent) s
 renewed cards, time slots and a teen with no parent on the birth record are a future plan (see
 [known-issues.md](known-issues.md#future-plan)).
 
+### A passport, applied for in the portal (Flow 4)
+
+The adult applies for themself: from 18 they have an ID card, so CamDigiKey and a portal account. Their details come
+from their ID card (the register at MoI) and their ID number was verified by CamDigiKey at sign-in; they pick a
+passport office and confirm once (their own consent). The passport office pulls the birth record from MoI (CamDX
+releases it only for 18+), the person comes in for the photo and fingerprints, and the office issues the passport
+(valid 10 years). Notifications go to the person only: for an adult, never to the parents.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant A as Adult (18+)
+  participant W as Citizen portal
+  participant G as CamDX gateway
+  participant P as Passport office
+  participant M as Commune registry (MoI)
+
+  A->>W: Login with CamDigiKey (ID number verified)
+  W->>G: getPassportApplicationForm · listPassportApplications · getIdCard
+  W-->>A: My details (from my ID card), may I apply (18+, a birth record, once)
+  A->>W: Passport office → Confirm (= my consent)
+  W->>G: storeConsentRequest (requester PASSPORT, PASSPORT_APPLICATION)
+  W->>G: submitPassportApplication { office, my ID number, consent request }
+  G->>P: application SENT
+  W->>G: approve → consent.decided
+  P->>G: getConsentToken (once) → getRecord
+  G->>M: the record (PASSPORT's ACL ∩ consent, 18+ only)
+  P->>G: notifyCitizen { subjects: [KIDC], PASSPORT_APPLICATION_READY }
+  Note over P: Photo, fingerprints at the counter
+  P->>P: Issue: number, valid 10 years
+  P->>G: notifyCitizen PASSPORT_ISSUED (the person, not the parents)
+```
+
+| Owner | What | New or existing |
+|---|---|---|
+| **Citizen portal** (ours) | Passport section (my details from my ID card, office, one confirm = my consent, status) | New |
+| **Passport office must** | Serve its offices (`getPassportApplicationForm`); take the person's application (`submitPassportApplication`); report status (`listPassportApplications`); notify the person; issue at the counter | New |
+| | Pull the record with the consent (18+) | Existing |
+| **MoI must** | Send the record with consent; the person's own ID card to the portal | Existing |
+| **CamDX** | Register the passport office's three services; let it notify by person | New entries |
+| **Web** | A minimal passport office screen (`/passport`) | New |
+
+Minors' passports, fees, express service, other passport types, renewal, lost passports and delivery are a future plan.
+
 ## 4. Corrections
 
 The commune corrects a record once. Only institutions that already hold the record are told, and only about the fields
@@ -561,6 +606,20 @@ flowchart TD
   Gd --> P
   P --> U[Update the copy + change log]
 ```
+
+### After a correction: ID cards and passports already issued
+
+A printed ID card or passport cannot change itself. When a correction changes a field printed on it (names, sex, date
+or place of birth, nationality), it stays valid but now differs from the birth record:
+
+- **The national ID register (MoI)** marks the person's card ("differs from the birth record: replacement needed") and
+  tells whoever decides for the person in the portal (`ID_CARD_REPLACEMENT_NEEDED`).
+- **The passport office** (a holder, told by the usual `record.corrected` notice) marks an issued passport and tells
+  the person (`PASSPORT_REPLACEMENT_NEEDED`).
+- **The portal** shows the warning on "My national ID card" and on the passport.
+- **CamDigiKey** keeps checking against the card as printed, which still matches the card in the person's pocket.
+
+Replacing the card or passport is a future plan (with lost and renewed cards).
 
 ## 5. CamDigiKey KYC
 

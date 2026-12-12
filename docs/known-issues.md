@@ -92,7 +92,12 @@ Moved out of the MVP on 2026-12-13 to reach it sooner. Not built; listed so they
   - checking the current address against the commune police's residence book through CamDX (today the office checks
     it at the counter);
   - a teen with no parent on the birth record.
+- **After a correction (Flow 5):** replacing an ID card or passport that differs from the corrected birth record (today
+  it is only marked and the holder is told).
+- **Passport (Flow 4):** minors' passports, fees and payment, express service, passport types other than ordinary,
+  renewal, lost or stolen passports, home delivery.
 - **Flow 2:** a parent without a phone approving the school's request (known issue 4).
-- **Flows not yet confirmed with the user:** correction made once (E), a new name needs a court (F), paper
-  certificates and declared births, the passport (18+), the family book (behind `FEATURE_FAMILY_BOOK`). They work in
+- **Other documents (moved to the future plan on 2026-12-13):** the family book (behind `FEATURE_FAMILY_BOOK`), the
+  residence book, marriage and death. Paper certificates and declared births stay built (Flow 1 uses the declaration
+  form) but are not confirmed yet. They work in
   the prototype but were designed before the "portal only, no personal data in the portal" rules.

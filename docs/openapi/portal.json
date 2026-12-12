@@ -711,7 +711,89 @@
             "gateway-signature": []
           }
         ],
-        "summary": "[Root Record assumption] [gateway only, MOH, MOI, MOEYS or GDI] notifyCitizen: notify these people if they have a portal account (a kind and a link: never personal data)",
+        "summary": "[Root Record assumption] [gateway only, MOH, MOI, MOEYS, GDI or PASSPORT] notifyCitizen: notify these people if they have a portal account (a kind and a link: never personal data)",
+        "tags": [
+          "Portal",
+          "portal"
+        ]
+      }
+    },
+    "/portal/me/passport": {
+      "get": {
+        "operationId": "Portal_passport",
+        "parameters": [
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortalPassportDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "[Root Record assumption] Flow 4: passport: the passport offices, my own details (my ID card), whether I may apply now (18+, a birth record, once) and my applications",
+        "tags": [
+          "Portal",
+          "portal"
+        ]
+      },
+      "post": {
+        "operationId": "Portal_applyForPassport",
+        "parameters": [
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyForPassportInDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortalPassportApplicationDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "[Root Record assumption] Flow 4: apply for my passport. Confirm = my consent (requester PASSPORT); my ID number (verified by CamDigiKey) goes with it; the office pulls the record from MoI",
         "tags": [
           "Portal",
           "portal"
@@ -1357,6 +1439,18 @@
           "kidc",
           "officeId",
           "residenceVillageCode"
+        ]
+      },
+      "ApplyForPassportInDto": {
+        "type": "object",
+        "properties": {
+          "officeId": {
+            "type": "string",
+            "example": "PP-PNH"
+          }
+        },
+        "required": [
+          "officeId"
         ]
       },
       "ApplyToSchoolInDto": {
@@ -2759,6 +2853,18 @@
             "items": {
               "type": "string"
             }
+          },
+          "outdatedFields": {
+            "description": "Printed fields a later birth-record correction changed: the card differs from the record (replacement needed)",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "outdatedSince": {
+            "type": "string",
+            "nullable": true,
+            "description": "When the first such correction was made"
           }
         },
         "required": [
@@ -2937,7 +3043,11 @@
               "SCHOOL_APPLICATION_ACCEPTED",
               "SCHOOL_APPLICATION_REFUSED",
               "ID_APPLICATION_READY",
-              "ID_CARD_ISSUED"
+              "ID_CARD_ISSUED",
+              "PASSPORT_APPLICATION_READY",
+              "PASSPORT_ISSUED",
+              "ID_CARD_REPLACEMENT_NEEDED",
+              "PASSPORT_REPLACEMENT_NEEDED"
             ]
           },
           "link": {
@@ -3492,6 +3602,202 @@
           "firstNameKh",
           "lastNameEn",
           "firstNameEn"
+        ]
+      },
+      "PortalPassportApplicationDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "rootRecordId": {
+            "type": "string"
+          },
+          "office": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PortalPassportOfficeDto"
+              }
+            ]
+          },
+          "origin": {
+            "type": "string",
+            "enum": [
+              "OFFICE",
+              "PORTAL"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "SENT",
+              "READY_FOR_COUNTER",
+              "ISSUED",
+              "FAILED",
+              "WITHDRAWN"
+            ]
+          },
+          "passportNumber": {
+            "type": "string",
+            "nullable": true
+          },
+          "issuedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "expiresAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "outdatedFields": {
+            "description": "Printed fields a later birth-record correction changed (replacement needed)",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "createdAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "rootRecordId",
+          "office",
+          "origin",
+          "status",
+          "passportNumber",
+          "issuedAt",
+          "expiresAt",
+          "outdatedFields",
+          "createdAt"
+        ]
+      },
+      "PortalPassportDto": {
+        "type": "object",
+        "properties": {
+          "form": {
+            "$ref": "#/components/schemas/PortalPassportFormDto"
+          },
+          "me": {
+            "$ref": "#/components/schemas/PortalPassportMeDto"
+          },
+          "eligibility": {
+            "$ref": "#/components/schemas/PortalPassportEligibilityDto"
+          },
+          "applications": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PortalPassportApplicationDto"
+            }
+          }
+        },
+        "required": [
+          "form",
+          "me",
+          "eligibility",
+          "applications"
+        ]
+      },
+      "PortalPassportEligibilityDto": {
+        "type": "object",
+        "properties": {
+          "selectable": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "TOO_YOUNG",
+              "NO_BIRTH_RECORD",
+              "ALREADY_APPLIED",
+              "HAS_PASSPORT"
+            ]
+          }
+        },
+        "required": [
+          "selectable",
+          "reason"
+        ]
+      },
+      "PortalPassportFormDto": {
+        "type": "object",
+        "properties": {
+          "offices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PortalPassportOfficeDto"
+            }
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "minAge": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "offices",
+          "fields",
+          "minAge"
+        ]
+      },
+      "PortalPassportMeDto": {
+        "type": "object",
+        "properties": {
+          "nid": {
+            "type": "string",
+            "nullable": true,
+            "description": "Verified by CamDigiKey at sign-in"
+          },
+          "rootRecordId": {
+            "type": "string",
+            "nullable": true
+          },
+          "age": {
+            "type": "number"
+          },
+          "card": {
+            "nullable": true,
+            "description": "The person’s own ID card, from the register at MoI",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/NationalIdCardDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "nid",
+          "rootRecordId",
+          "age",
+          "card"
+        ]
+      },
+      "PortalPassportOfficeDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "nameKh": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "nameKh"
         ]
       },
       "PortalSchoolApplicationDto": {
