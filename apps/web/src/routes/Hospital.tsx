@@ -1,7 +1,9 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { CheckCircle2, Lock, Save, ShieldCheck } from 'lucide-react';
+import { QRCodeSVG } from 'qrcode.react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { toast } from 'sonner';
 import { call, inst, type I } from '../api/client';
 import { EMPTY_CHAIN, communeLabel, useAreaPath, type AreaChainValue } from '../lib/areas';
 import { toastError } from '../lib/errors';
@@ -24,10 +26,6 @@ export interface NoticeForm {
   /** ទីលំនៅអចិន្ត្រៃយ៍របស់ឪពុកម្តាយ: decides the receiving commune and becomes the place of birth. */
   parentsResidence: AreaChainValue;
   birthWeightGrams: number;
-  proposedLastNameKh: string;
-  proposedFirstNameKh: string;
-  proposedLastNameEn: string;
-  proposedFirstNameEn: string;
 }
 
 export type PresetKey = 'A' | 'B' | 'G';
@@ -40,12 +38,8 @@ export const PRESETS: Record<PresetKey, Omit<NoticeForm, 'birthLocal'>> = {
     childGender: 'M',
     parentsResidence: { provinceCode: '12', districtCode: '1201', communeCode: '120101', villageCode: '12010103' },
     birthWeightGrams: 3250,
-    proposedLastNameKh: 'កែវ',
-    proposedFirstNameKh: 'សុវណ្ណ',
-    proposedLastNameEn: 'KEO',
-    proposedFirstNameEn: 'SOVANN',
   },
-  // Scenario B: the Latin family name was typed inconsistently (KHAN for ចាន់)
+  // Scenario B: the parent names the child; the clerk later fixes a spelling and the parent re-confirms once
   B: {
     hospitalId: 'H-PP-001',
     motherNid: '100000003',
@@ -53,13 +47,8 @@ export const PRESETS: Record<PresetKey, Omit<NoticeForm, 'birthLocal'>> = {
     childGender: 'F',
     parentsResidence: { provinceCode: '12', districtCode: '1202', communeCode: '120202', villageCode: '12020205' },
     birthWeightGrams: 2900,
-    proposedLastNameKh: 'ចាន់',
-    proposedFirstNameKh: 'សុភា',
-    proposedLastNameEn: 'KHAN',
-    proposedFirstNameEn: 'SOPHEA',
   },
-  // Scenario G (request online): family C lives in សង្កាត់ទន្លេបាសាក់. The midwife typed the Latin given name VISSAL;
-  // the mother fixes it to VISAL herself in the citizen portal.
+  // Scenario G (request online): family C lives in សង្កាត់ទន្លេបាសាក់; the mother starts the request with the slip.
   G: {
     hospitalId: 'H-PP-001',
     motherNid: '100000004',
@@ -67,10 +56,6 @@ export const PRESETS: Record<PresetKey, Omit<NoticeForm, 'birthLocal'>> = {
     childGender: 'M',
     parentsResidence: { provinceCode: '12', districtCode: '1201', communeCode: '120101', villageCode: '12010103' },
     birthWeightGrams: 3100,
-    proposedLastNameKh: 'ហេង',
-    proposedFirstNameKh: 'វិសាល',
-    proposedLastNameEn: 'HENG',
-    proposedFirstNameEn: 'VISSAL',
   },
 };
 
@@ -79,10 +64,6 @@ const empty = (): NoticeForm => ({
   motherNid: '',
   fatherNid: '',
   parentsResidence: EMPTY_CHAIN,
-  proposedLastNameKh: '',
-  proposedFirstNameKh: '',
-  proposedLastNameEn: '',
-  proposedFirstNameEn: '',
   birthLocal: localDateTimeInput(5),
 });
 
@@ -190,10 +171,6 @@ export default function Hospital() {
             // The place of delivery is not sent from here: MoH takes it from the hospital's own village.
             parentsResidence: f.parentsResidence,
             birthWeightGrams: Number(f.birthWeightGrams),
-            proposedLastNameKh: f.proposedLastNameKh,
-            proposedFirstNameKh: f.proposedFirstNameKh,
-            proposedLastNameEn: f.proposedLastNameEn,
-            proposedFirstNameEn: f.proposedFirstNameEn,
           },
         }),
       ),
@@ -223,10 +200,6 @@ export default function Hospital() {
   const result: I['CreateNotificationResultDto'] | undefined = send.data;
   const valid =
     form.motherNid.length === 9 &&
-    form.proposedLastNameKh &&
-    form.proposedFirstNameKh &&
-    form.proposedLastNameEn &&
-    form.proposedFirstNameEn &&
     hospital &&
     form.parentsResidence.villageCode;
 
@@ -344,18 +317,6 @@ export default function Hospital() {
             <Field label={t('hospital.weight')}>
               <Input type="number" min={300} max={7000} value={form.birthWeightGrams} onChange={(e) => set({ birthWeightGrams: Number(e.target.value) })} />
             </Field>
-            <Field label={t('fields.lastNameKh')}>
-              <Input value={form.proposedLastNameKh} onChange={(e) => set({ proposedLastNameKh: e.target.value })} lang="km" />
-            </Field>
-            <Field label={t('fields.firstNameKh')}>
-              <Input value={form.proposedFirstNameKh} onChange={(e) => set({ proposedFirstNameKh: e.target.value })} lang="km" />
-            </Field>
-            <Field label={t('fields.lastNameEn')}>
-              <Input value={form.proposedLastNameEn} onChange={(e) => set({ proposedLastNameEn: e.target.value.toUpperCase() })} />
-            </Field>
-            <Field label={t('fields.firstNameEn')}>
-              <Input value={form.proposedFirstNameEn} onChange={(e) => set({ proposedFirstNameEn: e.target.value.toUpperCase() })} />
-            </Field>
             <Button type="submit" className="col-span-2" icon={<Save className="size-4" />} loading={send.isPending} disabled={!valid} data-testid="send-notice">
               {t('hospital.save')}
             </Button>
@@ -365,10 +326,13 @@ export default function Hospital() {
               <Notice tone="success" title={t('hospital.saved', { reference: result.reference })}>
                 {t('hospital.keptAtMoh', { commune: targetName ?? t('hospital.theirCommune') })}
               </Notice>
+              <Slip reference={result.reference} signalled={result.signalled} />
             </div>
           )}
         </Card>
 
+        <div className="space-y-4">
+        <CorrectionRequests />
         <Card title={t('hospital.recent')}>
           {recent.isLoading ? (
             <Spinner />
@@ -379,9 +343,9 @@ export default function Hospital() {
               {recent.data.map((r) => (
                 <li key={r.id} className="flex items-center justify-between gap-2 py-2">
                   <div>
-                    <div className="font-semibold">
-                      {fullNameKh({ lastNameKh: r.proposedLastNameKh, firstNameKh: r.proposedFirstNameKh })}{' '}
-                      <span className="text-slate-500">· {fullNameEn({ lastNameEn: r.proposedLastNameEn, firstNameEn: r.proposedFirstNameEn })}</span>
+                    <div className="font-mono font-semibold">
+                      {r.reference}
+                      {r.version > 1 && <span className="ml-1 text-xs font-normal text-slate-500">v{r.version}</span>}
                     </div>
                     <div className="text-xs text-slate-500">
                       {time(r.createdAt)} · {t(`common.sex_${r.childGender}`)}
@@ -397,7 +361,120 @@ export default function Hospital() {
             </ul>
           )}
         </Card>
+        </div>
       </div>
     </Shell>
+  );
+}
+
+/** The slip the mother takes home: the reference and a QR of it (it opens the citizen portal with the reference filled in). */
+function Slip({ reference, signalled }: { reference: string; signalled: boolean }) {
+  const { t } = useTranslation();
+  const url = `${window.location.origin}/portal?notice=${encodeURIComponent(reference)}`;
+  return (
+    <div className="mt-2 flex items-center gap-4 rounded-lg border border-dashed border-slate-300 bg-white p-3" data-testid="notice-slip" data-reference={reference}>
+      <QRCodeSVG value={url} size={96} level="M" />
+      <div className="space-y-1">
+        <div className="text-xs font-semibold uppercase text-slate-500">{t('hospital.slip')}</div>
+        <div className="font-mono text-xl font-bold tracking-wide">{reference}</div>
+        <p className="text-xs text-slate-600">{t('hospital.slipHint')}</p>
+        <p className="flex items-center gap-1 text-xs text-slate-500">
+          <ShieldCheck className="size-3.5" /> {t(signalled ? 'hospital.signalled' : 'hospital.notSignalled')}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+const FIELD_INPUT: Record<I['CorrectionRequestDto']['field'], 'gender' | 'datetime' | 'number' | 'hospital'> = {
+  childGender: 'gender',
+  birthAt: 'datetime',
+  birthWeightGrams: 'number',
+  placeOfDelivery: 'hospital',
+};
+
+/** សំណើកែតម្រូវ: a parent reported a mistake in hospital data. Only the hospital corrects its notice (a new version). */
+function CorrectionRequests() {
+  const { t } = useTranslation();
+  const interval = useLiveInterval();
+  const q = useQuery({ queryKey: ['live', 'moh-corrections'], queryFn: () => call(inst.GET('/moh/correction-requests')), refetchInterval: interval });
+  const open = (q.data ?? []).filter((c) => c.status === 'OPEN');
+  return (
+    <Card title={t('hospital.corrections')}>
+      {q.isLoading ? (
+        <Spinner />
+      ) : !open.length ? (
+        <Empty>{t('hospital.noCorrections')}</Empty>
+      ) : (
+        <ul className="space-y-3" data-testid="correction-requests">
+          {open.map((c) => (
+            <CorrectionItem key={c.id} c={c} onDone={() => void q.refetch()} />
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
+function CorrectionItem({ c, onDone }: { c: I['CorrectionRequestDto']; onDone: () => void }) {
+  const { t } = useTranslation();
+  const { prefs, time } = usePrefs();
+  const kind = FIELD_INPUT[c.field];
+  const [value, setValue] = useState(() => (kind === 'datetime' ? localDateTimeInput(0, new Date(c.currentValue)) : c.currentValue));
+  const hospitals = useQuery({ queryKey: ['hospitals'], queryFn: () => call(inst.GET('/moh/hospitals')), enabled: kind === 'hospital' });
+  const resolve = useMutation({
+    mutationFn: (body: I['ResolveCorrectionDto']) => call(inst.POST('/moh/correction-requests/{id}/resolve', { params: { path: { id: c.id } }, body })),
+    onSuccess: (_r, body) => {
+      toast.success(t(body.reject ? 'hospital.correctionRejected' : 'hospital.corrected'));
+      onDone();
+    },
+    onError: (e) => toastError(e),
+  });
+  const shown = (v: string) => (kind === 'datetime' ? time(v) : kind === 'gender' ? t(`common.sex_${v}`) : v);
+  return (
+    <li className="rounded-lg border border-amber-200 bg-amber-50 p-3" data-testid="correction-request" data-ref={c.noticeRef} data-field={c.field}>
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <span className="font-mono font-semibold">{c.noticeRef}</span>
+        <span className="text-xs text-slate-500">{time(c.createdAt)}</span>
+      </div>
+      <div className="mt-1 text-sm">
+        <span className="font-semibold">{t(`birth.f_${c.field}`)}</span>: {shown(c.currentValue)}
+      </div>
+      <p className="mt-1 text-sm italic text-slate-700">“{c.note}”</p>
+      <div className="mt-2 flex flex-wrap items-end gap-2">
+        {kind === 'gender' ? (
+          <Select value={value} onChange={(e) => setValue(e.target.value)} className="w-auto">
+            <option value="M">{t('common.sex_M')}</option>
+            <option value="F">{t('common.sex_F')}</option>
+          </Select>
+        ) : kind === 'hospital' ? (
+          <Select value={value} onChange={(e) => setValue(e.target.value)} className="w-auto">
+            {(hospitals.data ?? []).map((h) => (
+              <option key={h.id} value={h.id}>
+                {prefs.lang === 'km' ? h.nameKh : h.name}
+              </option>
+            ))}
+          </Select>
+        ) : (
+          <Input
+            type={kind === 'datetime' ? 'datetime-local' : 'number'}
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+            className="w-auto"
+            data-testid="correction-value"
+          />
+        )}
+        <Button
+          loading={resolve.isPending && !resolve.variables?.reject}
+          onClick={() => resolve.mutate({ value: kind === 'datetime' ? new Date(value).toISOString() : value })}
+          data-testid="correction-apply"
+        >
+          {t('hospital.correct')}
+        </Button>
+        <Button variant="secondary" loading={resolve.isPending && !!resolve.variables?.reject} onClick={() => resolve.mutate({ reject: true })}>
+          {t('hospital.rejectCorrection')}
+        </Button>
+      </div>
+    </li>
   );
 }

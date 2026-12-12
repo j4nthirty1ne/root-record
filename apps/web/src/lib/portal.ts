@@ -47,6 +47,16 @@ export async function signInWithCamDigiKey(userId: string): Promise<PortalSessio
   return openPortalSession(identityAssertion);
 }
 
+/**
+ * Demo shortcut for "confirm with CamDigiKey": a fresh identity assertion for the demo user (single use, two
+ * minutes). The portal sends its id to MoI as the informant's confirmation. The QR flow gets one from the phone.
+ */
+export async function camDigiKeyAssertion(userId: string): Promise<string> {
+  const cdk = await call(inst.POST('/camdigikey/login', { body: { userId } }));
+  const { identityAssertion } = await call(inst.POST('/camdigikey/me/identity-assertion', { params: cdkHeader(cdk.sessionToken) }));
+  return identityAssertion;
+}
+
 /** The portal session of a demo user: the stored one if it still works, else a new sign-in with CamDigiKey. */
 export async function portalSession(userId: string): Promise<PortalSession> {
   try {

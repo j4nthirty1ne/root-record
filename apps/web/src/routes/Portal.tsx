@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Ban,
   Baby,
+  Bell,
   BadgeCheck,
   Building2,
   Check,
@@ -24,23 +25,24 @@ import {
   XCircle,
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router';
 import { call, gw, inst, isApiError, type I } from '../api/client';
 import { explain, toastError } from '../lib/errors';
 import { fullNameEn, fullNameKh, useFieldLabel } from '../lib/fields';
-import { forgetPortalSession, openPortalSession, portalHeader, usePortalSession } from '../lib/portal';
+import { camDigiKeyAssertion, forgetPortalSession, openPortalSession, portalHeader, usePortalSession } from '../lib/portal';
 import { usePrefs } from '../lib/prefs';
 import { useDemoUsers } from '../lib/queries';
 import { useRemoteCommand } from '../lib/remote';
 import { spotlight } from '../lib/spotlight';
 import { useExchange, useLiveInterval } from '../realtime/ExchangeProvider';
 import { NationalIdCard } from '../ui/IdCard';
+import { BirthRequestPreview } from '../ui/BirthRequestPreview';
 import { Shell } from '../ui/Shell';
 import { KhDate, Kidc } from '../ui/widgets';
-import { Badge, Button, Card, Chip, Empty, Field, Input, IssueLine, Notice, Spinner, cx } from '../ui/ui';
+import { Badge, Button, Card, Chip, Empty, Field, Input, Notice, Select, Spinner, cx } from '../ui/ui';
 
 /**
  * Citizen portal: the government's online service for people, a CamDX member of its own. People sign in with
@@ -53,15 +55,31 @@ const H = portalHeader;
 
 // ── Sign in: Login with CamDigiKey (QR code + 6-digit code, approved on the phone) ──
 const PORTAL_CLIENT = 'Citizen portal';
+const CONFIRM_CLIENT = 'Citizen portal · confirm birth request';
 
-function LoginWithCamDigiKey({ onSignedIn }: { onSignedIn: (userId: string) => void }) {
+/**
+ * Approve on the phone with CamDigiKey (QR code + 6-digit code): CamDigiKey hands over a signed identity assertion.
+ * Used to sign in, and again as the informant's confirmation when submitting a birth request.
+ */
+function CamDigiKeyApproval({
+  client,
+  startLabel,
+  hint,
+  onAssertion,
+  testid,
+}: {
+  client: string;
+  startLabel: string;
+  hint?: string;
+  onAssertion: (assertion: string) => Promise<unknown>;
+  testid: string;
+}) {
   const { t } = useTranslation();
   const { n } = usePrefs();
-  const qc = useQueryClient();
   const [requestId, setRequestId] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const open = useMutation({
-    mutationFn: () => call(inst.POST('/camdigikey/login-requests', { body: { client: PORTAL_CLIENT } })),
+    mutationFn: () => call(inst.POST('/camdigikey/login-requests', { body: { client } })),
     onSuccess: (r) => setRequestId(r.requestId),
     onError: (e) => toastError(e),
   });
@@ -74,19 +92,12 @@ function LoginWithCamDigiKey({ onSignedIn }: { onSignedIn: (userId: string) => v
   });
   const r = poll.data;
   const handedOver = useRef<string | null>(null);
-  // CamDigiKey hands over who the holder is (a signed identity assertion); the portal opens its own session with it.
+  // CamDigiKey hands over who the holder is (a signed identity assertion, used once).
   useEffect(() => {
     if (r?.status !== 'APPROVED' || !r.identityAssertion || handedOver.current === r.requestId) return;
     handedOver.current = r.requestId;
-    openPortalSession(r.identityAssertion).then(
-      (s) => {
-        qc.setQueryData(['portal-session', s.user.id], s);
-        toast.success(t('portal.signedIn', { name: s.user.nameLatin }));
-        onSignedIn(s.user.id);
-      },
-      (e: unknown) => toastError(e),
-    );
-  }, [r, qc, onSignedIn, t]);
+    onAssertion(r.identityAssertion).catch((e: unknown) => toastError(e));
+  }, [r, onAssertion]);
   useEffect(() => {
     if (!requestId) return;
     const id = window.setInterval(() => setNow(Date.now()), 1000);
@@ -96,9 +107,9 @@ function LoginWithCamDigiKey({ onSignedIn }: { onSignedIn: (userId: string) => v
   if (!requestId || !r) {
     return (
       <div className="space-y-4">
-        <p className="text-sm text-slate-600">{t('portal.signInHint')}</p>
-        <Button className="w-full !bg-[#1e3a8a] py-3 text-base" icon={<KeyRound className="size-5" />} loading={open.isPending || (!!requestId && poll.isLoading)} onClick={() => open.mutate()} data-testid="portal-login-cdk">
-          {t('portal.signIn')}
+        {hint && <p className="text-sm text-slate-600">{hint}</p>}
+        <Button className="w-full !bg-[#1e3a8a] py-3 text-base" icon={<KeyRound className="size-5" />} loading={open.isPending || (!!requestId && poll.isLoading)} onClick={() => open.mutate()} data-testid={testid}>
+          {startLabel}
         </Button>
       </div>
     );
@@ -137,6 +148,72 @@ function LoginWithCamDigiKey({ onSignedIn }: { onSignedIn: (userId: string) => v
       <a href={`/citizen?login=${encodeURIComponent(r.requestId)}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-sm font-semibold text-[#1e3a8a] underline">
         <Smartphone className="size-4" /> {t('portal.openOnThisDevice')}
       </a>
+    </div>
+  );
+}
+
+function LoginWithCamDigiKey({ onSignedIn }: { onSignedIn: (userId: string) => void }) {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const signIn = useCallback(
+    async (assertion: string) => {
+      // The portal opens its own session with the assertion.
+      const s = await openPortalSession(assertion);
+      qc.setQueryData(['portal-session', s.user.id], s);
+      toast.success(t('portal.signedIn', { name: s.user.nameLatin }));
+      onSignedIn(s.user.id);
+    },
+    [qc, onSignedIn, t],
+  );
+  return <CamDigiKeyApproval client={PORTAL_CLIENT} startLabel={t('portal.signIn')} hint={t('portal.signInHint')} onAssertion={signIn} testid="portal-login-cdk" />;
+}
+
+/**
+ * Confirm with CamDigiKey: the informant's confirmation of a birth request (submit, or re-confirm a clerk's change).
+ * On the phone (QR), or with the demo shortcut on this device.
+ */
+function ConfirmWithCamDigiKey({ userId, label, onConfirm, testid }: { userId: string; label: string; onConfirm: (assertion: string) => Promise<unknown>; testid: string }) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const done = useCallback(
+    async (assertion: string) => {
+      await onConfirm(assertion);
+      setOpen(false);
+    },
+    [onConfirm],
+  );
+  if (!open) {
+    return (
+      <Button className="!bg-[#1e3a8a]" icon={<KeyRound className="size-4" />} onClick={() => setOpen(true)} data-testid={testid}>
+        {label}
+      </Button>
+    );
+  }
+  return (
+    <div className="w-full space-y-3 rounded-xl border border-[#1e3a8a]/30 bg-[#eff6ff] p-4" data-testid={`${testid}-panel`}>
+      <p className="text-sm text-slate-700">{t('birth.confirmHint')}</p>
+      <CamDigiKeyApproval client={CONFIRM_CLIENT} startLabel={label} onAssertion={done} testid={`${testid}-qr`} />
+      <div className="flex flex-wrap gap-2 border-t border-slate-200 pt-2">
+        <Button
+          variant="secondary"
+          className="text-sm"
+          loading={busy}
+          onClick={() => {
+            setBusy(true);
+            camDigiKeyAssertion(userId)
+              .then(done)
+              .catch((e: unknown) => toastError(e))
+              .finally(() => setBusy(false));
+          }}
+          data-testid={`${testid}-demo`}
+        >
+          {t('birth.confirmDemo')}
+        </Button>
+        <Button variant="secondary" className="text-sm" onClick={() => setOpen(false)}>
+          {t('portal.cancel')}
+        </Button>
+      </div>
     </div>
   );
 }
@@ -334,8 +411,6 @@ function Waiting({ inbox, token, onDone }: { inbox: Inbox; token: string; onDone
 
 // ── Birth registrations of this person ─────────────────────────────────────
 const STEPS = ['stepRecorded', 'stepChecked', 'stepConfirm', 'stepRegistered'] as const;
-/** A request made in the portal: the hospital's notice stays at MoH until the parent asks. */
-const REQUEST_STEPS = ['stepRequested', 'stepChecked', 'stepConfirm', 'stepRegistered'] as const;
 
 function Steps({ done, keys = STEPS }: { done: number; keys?: readonly string[] }) {
   const { t } = useTranslation();
@@ -417,39 +492,48 @@ function Registrations({ userId, regs, token, onDone }: { userId: string; regs: 
   );
 }
 
-// ── Request a birth certificate online (portal → CamDX → MoI, which pulls the notice from MoH) ──
+// ── Request a birth certificate online (confirmed Flow 1) ──────────────────
+// The parent starts with the slip's reference; MoI pulls the notice (MOH) and the parents (GDI) for each view. The
+// parent types the child's name, checks the full preview and submits with CamDigiKey: that is the confirmation.
 type BirthRequest = I['BirthRequestDto'];
-type Names = Pick<BirthRequest, 'lastNameKh' | 'firstNameKh' | 'lastNameEn' | 'firstNameEn'>;
+type Names = I['ChildNameDto'];
 const NAME_KEYS = ['lastNameKh', 'firstNameKh', 'lastNameEn', 'firstNameEn'] as const;
-const requestDone = (status: string) => (status === 'CONFIRMED' ? 4 : status === 'AWAITING_PARENT' ? 2 : 1);
+/** Steps: started → you confirmed → commune checks → registered. */
+const REQUEST_STEPS = ['stepStarted', 'stepConfirm', 'stepChecked', 'stepRegistered'] as const;
+const requestDone = (status: BirthRequest['status']) =>
+  status === 'CONFIRMED' ? 4 : status === 'SUBMITTED' ? 2 : status === 'AWAITING_RECONFIRMATION' ? 1 : 0;
+const STATUS_TONE: Record<BirthRequest['status'], 'blue' | 'amber' | 'green' | 'slate'> = {
+  DRAFT_UNSUBMITTED: 'slate',
+  SUBMITTED: 'blue',
+  AWAITING_RECONFIRMATION: 'amber',
+  CONFIRMED: 'green',
+};
 
-/** The parent who asked fixes the child's names while the commune is still checking (same rules as the clerk). */
-function NamesForm({ req, token, userId, onDone }: { req: BirthRequest; token: string; userId: string; onDone: () => void }) {
+/** The child's name (Khmer + Latin): the only thing the parent types. Saved under the same rules as at the commune. */
+function NamesForm({ req, token, onSaved }: { req: BirthRequest; token: string; onSaved: (r: BirthRequest) => void }) {
   const { t } = useTranslation();
-  const qc = useQueryClient();
-  const [names, setNames] = useState<Names>(() => Object.fromEntries(NAME_KEYS.map((k) => [k, req[k]])) as Names);
-  const [issues, setIssues] = useState<I['ValidationIssueDto'][]>(req.issues);
+  const [names, setNames] = useState<Names>(() => ({ ...req.child }));
+  const [issues, setIssues] = useState<I['ValidationIssueDto'][]>([]);
   const save = useMutation({
     mutationFn: () => {
-      const changed = Object.fromEntries(NAME_KEYS.filter((k) => names[k].trim() !== req[k]).map((k) => [k, names[k].trim()]));
+      const changed = Object.fromEntries(NAME_KEYS.filter((k) => names[k].trim() !== req.child[k]).map((k) => [k, names[k].trim()]));
       return call(inst.PATCH('/portal/me/birth-requests/{id}', { params: { ...H(token), path: { id: req.registrationId } }, body: changed }));
     },
     onSuccess: (r) => {
-      setIssues(r.issues);
+      setIssues([]);
       toast.success(t('portal.namesSaved'));
-      void qc.invalidateQueries({ queryKey: ['portal-requests', userId] });
-      onDone();
+      onSaved(r);
     },
     onError: (e) => {
       const found = isApiError(e) ? (e.details as { issues?: I['ValidationIssueDto'][] } | undefined)?.issues : undefined;
-      if (found) setIssues(found.filter((i) => (NAME_KEYS as readonly string[]).includes(i.field)));
+      if (found) setIssues(found);
       else toastError(e);
     },
   });
-  const issuesOf = (k: string) => issues.filter((i) => i.field === k);
+  const issuesOf = (k: string) => [...issues, ...req.issues].filter((i) => i.field === k);
   return (
     <form
-      className="mt-3 grid gap-3 rounded-lg bg-slate-50 p-3 sm:grid-cols-2"
+      className="grid gap-3 rounded-lg bg-slate-50 p-3 sm:grid-cols-2"
       data-testid="portal-names-form"
       onSubmit={(e) => {
         e.preventDefault();
@@ -468,134 +552,333 @@ function NamesForm({ req, token, userId, onDone }: { req: BirthRequest; token: s
         </Field>
       ))}
       <p className="text-xs text-slate-500 sm:col-span-2">{t('portal.namesHint')}</p>
-      <div className="flex gap-2 sm:col-span-2">
+      <div className="sm:col-span-2">
         <Button type="submit" loading={save.isPending} data-testid="portal-names-save">
           {t('portal.saveNames')}
-        </Button>
-        <Button type="button" variant="secondary" onClick={onDone}>
-          {t('portal.cancel')}
         </Button>
       </div>
     </form>
   );
 }
 
-function BirthRequestItem({ req, token, userId, canConfirm, onConfirmed }: { req: BirthRequest; token: string; userId: string; canConfirm: boolean; onConfirmed: () => void }) {
+/** The father's ID number, when the hospital notice has none (his identity then comes from GDI). */
+function FatherIdForm({ req, token, onSaved }: { req: BirthRequest; token: string; onSaved: (r: BirthRequest) => void }) {
   const { t } = useTranslation();
-  const [editing, setEditing] = useState(false);
+  const [nid, setNid] = useState(req.parents.father?.idNumber ?? '');
+  const save = useMutation({
+    mutationFn: () => call(inst.PATCH('/portal/me/birth-requests/{id}', { params: { ...H(token), path: { id: req.registrationId } }, body: { fatherIdNumber: nid } })),
+    onSuccess: onSaved,
+    onError: (e) => toastError(e),
+  });
   return (
-    <article className="rounded-xl border border-slate-200 p-4" data-testid="portal-request" data-request={req.registrationId}>
+    <div className="mt-2 flex flex-wrap items-end gap-2">
+      <Field label={t('birth.fatherId')} className="min-w-48 flex-1">
+        <Input value={nid} onChange={(e) => setNid(e.target.value.replace(/\D/g, '').slice(0, 9))} inputMode="numeric" className="font-mono" data-testid="portal-father-id" />
+      </Field>
+      <Button variant="secondary" loading={save.isPending} disabled={nid.length !== 0 && nid.length !== 9} onClick={() => save.mutate()}>
+        {t('common.save')}
+      </Button>
+    </div>
+  );
+}
+
+function BirthRequestItem({ initial, token, userId, highlight }: { initial: BirthRequest; token: string; userId: string; highlight: boolean }) {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  // Each open shows a fresh preview: MOH and GDI data are pulled again (the portal stores none of it).
+  const q = useQuery({
+    queryKey: ['portal-request', initial.registrationId],
+    queryFn: () => call(inst.GET('/portal/me/birth-requests/{id}', { params: { ...H(token), path: { id: initial.registrationId } } })),
+    initialData: initial,
+  });
+  const req = q.data;
+  const update = (r: BirthRequest) => {
+    qc.setQueryData(['portal-request', r.registrationId], r);
+    void qc.invalidateQueries({ queryKey: ['portal-requests', userId] });
+  };
+  const report = useMutation({
+    mutationFn: (p: I['ReportMistakeInDto']) =>
+      call(inst.POST('/portal/me/birth-requests/{id}/report-mistake', { params: { ...H(token), path: { id: req.registrationId } }, body: p })),
+    onSuccess: () => {
+      toast.success(t('birth.reported'));
+      void q.refetch();
+    },
+    onError: (e) => toastError(e),
+  });
+  const submit = async (assertion: string) => {
+    const r = await call(inst.POST('/portal/me/birth-requests/{id}/submit', { params: { ...H(token), path: { id: req.registrationId } }, body: { assertion } }));
+    toast.success(t('birth.submitted'));
+    update(r);
+  };
+  const reconfirm = async (assertion: string) => {
+    const r = await call(inst.POST('/portal/me/birth-requests/{id}/reconfirm', { params: { ...H(token), path: { id: req.registrationId } }, body: { assertion } }));
+    toast.success(t('birth.reconfirmed'));
+    update(r);
+  };
+  const named = req.child.lastNameKh || req.child.firstNameKh;
+  const editable = req.canEdit;
+  const openCorrection = req.notice?.corrections.some((c) => c.status === 'OPEN');
+  return (
+    <article className={cx('rounded-xl border p-4', highlight ? 'border-accent ring-2 ring-accent/30' : 'border-slate-200')} data-testid="portal-request" data-request={req.registrationId} data-status={req.status}>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <div className="text-xs font-semibold uppercase text-slate-500">{t(req.requestedByYou ? 'portal.requestedByYou' : 'portal.requestedByOther')}</div>
+          <div className="text-xs font-semibold uppercase text-slate-500">
+            {t(req.requestedByYou ? 'portal.requestedByYou' : 'portal.requestedByOther')} · <span className="font-mono normal-case">{req.noticeRef}</span>
+          </div>
           <div className="text-lg font-bold" lang="km">
-            {req.lastNameKh} {req.firstNameKh}
+            {named ? `${req.child.lastNameKh} ${req.child.firstNameKh}` : t('birth.nameMissing')}
           </div>
-          <div className="font-semibold text-slate-600">
-            {req.lastNameEn} {req.firstNameEn}
-          </div>
-          <div className="text-sm">
-            {t(`common.sex_${req.gender}`)} · <KhDate date={req.dob} />
-          </div>
-          <div className="text-sm text-slate-600" lang="km">
-            {t('portal.registeredBy')} {req.commune.nameKh}
-          </div>
+          {named && (
+            <div className="font-semibold text-slate-600">
+              {req.child.lastNameEn} {req.child.firstNameEn}
+            </div>
+          )}
         </div>
-        <Badge tone={req.status === 'CONFIRMED' ? 'green' : req.status === 'AWAITING_PARENT' ? 'amber' : 'blue'}>
-          {t(req.status === 'CONFIRMED' ? 'portal.statusRegistered' : req.status === 'AWAITING_PARENT' ? 'portal.statusPending' : 'portal.statusChecking')}
-        </Badge>
+        <Badge tone={STATUS_TONE[req.status]}>{t(`birth.status_${req.status}`)}</Badge>
       </div>
       <Steps done={requestDone(req.status)} keys={REQUEST_STEPS} />
-      {req.status === 'DRAFT' && (
-        <div className="mt-3 rounded-lg bg-blue-50 p-3 text-sm text-blue-900">
-          <p>{t('portal.checkingHint')}</p>
-          {req.parentEditedAt && <p className="mt-1 font-semibold">{t('portal.namesEdited')}</p>}
-          {!editing && req.issues.map((i) => <IssueLine key={i.code + i.field} issue={i} />)}
-          {req.canEditNames && !editing && (
-            <Button variant="secondary" className="mt-2" onClick={() => setEditing(true)} data-testid="portal-names-edit">
-              {t('portal.fixNames')}
-            </Button>
+      <div className="mt-4">
+        <BirthRequestPreview
+          req={req}
+          onReport={editable ? (field, note) => report.mutate({ field: field as I['ReportMistakeInDto']['field'], note }) : undefined}
+          reporting={report.isPending}
+          childSlot={editable ? <NamesForm key={req.registrationId} req={req} token={token} onSaved={update} /> : undefined}
+          fatherSlot={editable && !req.parents.fatherFromNotice ? <FatherIdForm req={req} token={token} onSaved={update} /> : undefined}
+        />
+      </div>
+      {req.status === 'DRAFT_UNSUBMITTED' && editable && (
+        <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-slate-100 pt-3">
+          {req.canSubmit ? (
+            <>
+              <p className="min-w-60 flex-1 text-sm text-slate-700">{t('birth.submitHint')}</p>
+              <ConfirmWithCamDigiKey userId={userId} label={t('birth.submit')} onConfirm={submit} testid="portal-submit" />
+            </>
+          ) : (
+            <p className="text-sm text-amber-800">{t(openCorrection ? 'birth.waitHospital' : 'birth.notReady')}</p>
           )}
         </div>
       )}
-      {editing && <NamesForm req={req} token={token} userId={userId} onDone={() => setEditing(false)} />}
-      {req.status === 'AWAITING_PARENT' && <ConfirmHere registrationId={req.registrationId} canConfirm={canConfirm} token={token} onDone={onConfirmed} />}
+      {req.status === 'SUBMITTED' && <p className="mt-3 rounded-lg bg-blue-50 p-3 text-sm text-blue-900">{t('birth.submittedHint')}</p>}
+      {req.status === 'AWAITING_RECONFIRMATION' && (
+        <div className="mt-3 flex flex-wrap items-center gap-3 rounded-lg bg-amber-50 p-3">
+          <p className="min-w-60 flex-1 text-sm text-amber-900">{t('birth.reconfirmHint')}</p>
+          {req.channel === 'PORTAL' && req.requestedByYou && <ConfirmWithCamDigiKey userId={userId} label={t('birth.reconfirm')} onConfirm={reconfirm} testid="portal-reconfirm" />}
+        </div>
+      )}
       {req.status === 'CONFIRMED' && req.kidc && (
-        <div className="mt-3 flex flex-wrap items-center gap-3">
+        <div className="mt-3 flex flex-wrap items-center gap-4 rounded-lg bg-emerald-50 p-3" data-testid="portal-registered">
           <Kidc id={req.kidc} />
-          <Link to={`/portal/certificate/${encodeURIComponent(req.kidc)}?as=${encodeURIComponent(userId)}`} className="inline-flex items-center gap-1 font-semibold text-accent underline">
-            <FileText className="size-4" /> {t('portal.viewCertificate')}
-          </Link>
+          {req.qrToken && <QRCodeSVG value={`${window.location.origin}/verify?code=${encodeURIComponent(req.qrToken)}`} size={88} level="M" />}
+          <div className="flex flex-col gap-1">
+            <Link to={`/portal/certificate/${encodeURIComponent(req.kidc)}?as=${encodeURIComponent(userId)}`} className="inline-flex items-center gap-1 font-semibold text-accent underline">
+              <FileText className="size-4" /> {t('portal.viewCertificate')}
+            </Link>
+            {req.qrToken && (
+              <Link to={`/verify?code=${encodeURIComponent(req.qrToken)}`} className="inline-flex items-center gap-1 text-sm font-semibold text-accent underline">
+                <QrCode className="size-4" /> {t('portal.checkQr')}
+              </Link>
+            )}
+          </div>
         </div>
       )}
     </article>
   );
 }
 
-function BirthRequests({ userId, token, inbox, onConfirmed }: { userId: string; token: string; inbox: Inbox | undefined; onConfirmed: () => void }) {
+/** Start: the reference on the slip the hospital gave (BN-…), or, without it, the mother's ID + birth date + hospital. */
+function StartRequest({ token, userId, nid, initialRef }: { token: string; userId: string; nid: string | null; initialRef: string }) {
   const { t } = useTranslation();
+  const { prefs } = usePrefs();
   const qc = useQueryClient();
-  const [noNotice, setNoNotice] = useState(false);
-  // Not polled: each read is a CamDX message. It is read again when the commune moves a request on (the confirmations
-  // in the inbox change) and after the parent acts.
-  const changes = (inbox?.registrations ?? []).map((r) => r.registrationId + r.status).join(',');
-  const toConfirm = new Set((inbox?.registrations ?? []).filter((r) => r.status === 'PENDING').map((r) => r.registrationId));
-  const q = useQuery({
-    queryKey: ['portal-requests', userId, changes],
-    queryFn: () => call(inst.GET('/portal/me/birth-requests', { params: H(token) })),
-  });
-  const ask = useMutation({
-    mutationFn: () => call(inst.POST('/portal/me/birth-requests', { params: H(token) })),
+  const [ref, setRef] = useState(initialRef);
+  const [noSlip, setNoSlip] = useState(false);
+  const [match, setMatch] = useState({ motherNid: nid ?? '', birthDate: '', hospitalId: 'H-PP-001' });
+  const [problem, setProblem] = useState<{ code: string; days?: number } | null>(null);
+  const hospitals = useQuery({ queryKey: ['hospitals'], queryFn: () => call(inst.GET('/moh/hospitals')), enabled: noSlip });
+  const start = useMutation({
+    mutationFn: (body: { noticeRef?: string; match?: typeof match }) => call(inst.POST('/portal/me/birth-requests', { params: H(token), body })),
     onSuccess: (r) => {
-      setNoNotice(false);
-      qc.setQueryData(['portal-requests', userId, changes], r);
-      toast.success(t('portal.requestSent'));
+      setProblem(null);
+      qc.setQueryData(['portal-request', r.registrationId], r);
+      void qc.invalidateQueries({ queryKey: ['portal-requests', userId] });
+      toast.success(t('birth.started'));
     },
     onError: (e) => {
-      if (isApiError(e) && e.code === 'NO_BIRTH_NOTICE') setNoNotice(true);
-      else toastError(e);
+      if (isApiError(e) && ['NO_BIRTH_NOTICE', 'NOT_FOUND', 'LATE_REGISTRATION', 'NOTICE_ALREADY_CLAIMED'].includes(e.code)) {
+        setProblem({ code: e.code === 'NOT_FOUND' ? 'NO_BIRTH_NOTICE' : e.code, days: (e.details as { daysSinceBirth?: number } | undefined)?.daysSinceBirth });
+      } else toastError(e);
     },
   });
-  // Presenter remote: the parent presses "Request" in this pane.
-  useRemoteCommand<{ userId: string }>('portal.request', async (p) => {
+  // Presenter remote: the parent types the slip's reference in this pane.
+  useRemoteCommand<{ userId: string; noticeRef: string }>('portal.request', async (p) => {
     if (p.userId !== userId) throw new Error(`The portal is signed in as ${userId}, not ${p.userId}`);
+    setRef(p.noticeRef);
     spotlight('[data-testid="portal-request-birth"]');
-    return ask.mutateAsync();
+    return start.mutateAsync({ noticeRef: p.noticeRef });
   });
-  // Presenter remote: the parent who asked fixes the names in this pane.
-  useRemoteCommand<{ userId: string; registrationId: string; names: Partial<Names> }>('portal.fixNames', async (p) => {
-    if (p.userId !== userId) throw new Error(`The portal is signed in as ${userId}, not ${p.userId}`);
-    spotlight(`[data-request="${p.registrationId}"]`);
-    const r = await call(inst.PATCH('/portal/me/birth-requests/{id}', { params: { ...H(token), path: { id: p.registrationId } }, body: p.names }));
-    await qc.invalidateQueries({ queryKey: ['portal-requests', userId] });
-    toast.success(t('portal.namesSaved'));
-    return r;
-  });
-  const requests = q.data?.requests ?? [];
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-3">
-        <p className="min-w-60 flex-1 text-sm text-slate-600">{t('portal.requestOnlineHint')}</p>
-        <Button icon={<Send className="size-4" />} loading={ask.isPending} onClick={() => ask.mutate()} data-testid="portal-request-birth">
-          {t('portal.requestButton')}
-        </Button>
-      </div>
-      {noNotice && (
-        <Notice tone="info" title={t('portal.noNotice')}>
-          {t('portal.noNoticeHint')}
+      <p className="text-sm text-slate-600">{t('birth.startHint')}</p>
+      {!noSlip ? (
+        <form
+          className="flex flex-wrap items-end gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (ref.trim()) start.mutate({ noticeRef: ref.trim().toUpperCase() });
+          }}
+        >
+          <Field label={t('birth.slipRef')} className="min-w-56 flex-1">
+            <Input value={ref} onChange={(e) => setRef(e.target.value.toUpperCase())} placeholder="BN-XXXXXXXX" className="font-mono" data-testid="portal-notice-ref" />
+          </Field>
+          <Button type="submit" icon={<Send className="size-4" />} loading={start.isPending} disabled={!ref.trim()} data-testid="portal-request-birth">
+            {t('birth.start')}
+          </Button>
+        </form>
+      ) : (
+        <form
+          className="grid gap-2 sm:grid-cols-[1fr_1fr_1.4fr_auto] sm:items-end"
+          onSubmit={(e) => {
+            e.preventDefault();
+            start.mutate({ match });
+          }}
+        >
+          <Field label={t('fields.motherNid')}>
+            <Input value={match.motherNid} onChange={(e) => setMatch((m) => ({ ...m, motherNid: e.target.value.replace(/\D/g, '').slice(0, 9) }))} className="font-mono" />
+          </Field>
+          <Field label={t('fields.dob')}>
+            <Input type="date" value={match.birthDate} onChange={(e) => setMatch((m) => ({ ...m, birthDate: e.target.value }))} required />
+          </Field>
+          <Field label={t('hospital.hospital')}>
+            <Select value={match.hospitalId} onChange={(e) => setMatch((m) => ({ ...m, hospitalId: e.target.value }))}>
+              {(hospitals.data ?? []).map((h) => (
+                <option key={h.id} value={h.id}>
+                  {prefs.lang === 'km' ? h.nameKh : h.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Button type="submit" icon={<Send className="size-4" />} loading={start.isPending} disabled={match.motherNid.length !== 9 || !match.birthDate} data-testid="portal-request-match">
+            {t('birth.find')}
+          </Button>
+        </form>
+      )}
+      <button type="button" className="text-sm font-semibold text-accent underline" onClick={() => setNoSlip((v) => !v)} data-testid="portal-no-slip">
+        {t(noSlip ? 'birth.haveSlip' : 'birth.noSlip')}
+      </button>
+      {problem && (
+        <Notice tone={problem.code === 'LATE_REGISTRATION' ? 'warning' : 'info'} title={t(`birth.problem_${problem.code}`)}>
+          {t(`birth.problemHint_${problem.code}`, { n: problem.days ?? 0 })}
         </Notice>
       )}
+    </div>
+  );
+}
+
+function BirthRequests({ userId, token, nid }: { userId: string; token: string; nid: string | null }) {
+  const { t } = useTranslation();
+  const [params] = useSearchParams();
+  // Deep links from notifications: ?notice=BN-… (a reminder) prefills the reference, ?request=<id> highlights it.
+  const noticeParam = params.get('notice') ?? '';
+  const requestParam = params.get('request');
+  const q = useQuery({
+    queryKey: ['portal-requests', userId],
+    queryFn: () => call(inst.GET('/portal/me/birth-requests', { params: H(token) })),
+  });
+  const requests = q.data?.requests ?? [];
+  const qc = useQueryClient();
+  const asked = (who: string) => {
+    if (who !== userId) throw new Error(`The portal is signed in as ${userId}, not ${who}`);
+  };
+  const shown = (r: BirthRequest) => {
+    qc.setQueryData(['portal-request', r.registrationId], r);
+    void qc.invalidateQueries({ queryKey: ['portal-requests', userId] });
+    window.setTimeout(() => spotlight(`[data-request="${r.registrationId}"]`), 50);
+    return r;
+  };
+  // Presenter remote: the parent types the child's name, then approves in CamDigiKey (submit or re-confirm).
+  useRemoteCommand<{ userId: string; registrationId: string; names: Partial<Names> }>('portal.fixNames', async (p) => {
+    asked(p.userId);
+    return shown(await call(inst.PATCH('/portal/me/birth-requests/{id}', { params: { ...H(token), path: { id: p.registrationId } }, body: p.names })));
+  });
+  useRemoteCommand<{ userId: string; registrationId: string; action: 'submit' | 'reconfirm' }>('portal.confirm', async (p) => {
+    asked(p.userId);
+    const params = { ...H(token), path: { id: p.registrationId } };
+    const body = { assertion: await camDigiKeyAssertion(userId) };
+    return shown(
+      await call(
+        p.action === 'submit'
+          ? inst.POST('/portal/me/birth-requests/{id}/submit', { params, body })
+          : inst.POST('/portal/me/birth-requests/{id}/reconfirm', { params, body }),
+      ),
+    );
+  });
+  return (
+    <div className="space-y-4">
+      <StartRequest key={noticeParam} token={token} userId={userId} nid={nid} initialRef={noticeParam} />
       {q.isLoading ? (
         <Spinner />
       ) : q.isError ? (
         <Notice tone="error" title={explain(q.error)} />
       ) : (
-        requests.map((r) => <BirthRequestItem key={r.registrationId} req={r} token={token} userId={userId} canConfirm={toConfirm.has(r.registrationId)} onConfirmed={onConfirmed} />)
+        requests.map((r) => <BirthRequestSummaryItem key={r.registrationId} id={r.registrationId} token={token} userId={userId} highlight={requestParam === r.registrationId} />)
       )}
       <p className="flex items-center gap-1 text-xs text-slate-500">
-        <ShieldCheck className="size-4" /> {t('portal.privacy')}
+        <ShieldCheck className="size-4" /> {t('birth.privacy')}
       </p>
     </div>
+  );
+}
+
+/** One request from the list: its full preview is fetched (and pulled from MOH and GDI) when it is shown. */
+function BirthRequestSummaryItem({ id, token, userId, highlight }: { id: string; token: string; userId: string; highlight: boolean }) {
+  const q = useQuery({
+    queryKey: ['portal-request', id],
+    queryFn: () => call(inst.GET('/portal/me/birth-requests/{id}', { params: { ...H(token), path: { id } } })),
+  });
+  if (q.isLoading) return <Spinner />;
+  if (q.isError || !q.data) return <Notice tone="error" title={explain(q.error)} />;
+  return <BirthRequestItem initial={q.data} token={token} userId={userId} highlight={highlight} />;
+}
+
+// ── Notifications: a kind and a link only (the portal keeps no personal data) ──
+function Notifications({ token, userId }: { token: string; userId: string }) {
+  const { t } = useTranslation();
+  const { time } = usePrefs();
+  const [, setParams] = useSearchParams();
+  const interval = useLiveInterval();
+  const q = useQuery({ queryKey: ['live', 'portal-notifications', userId], queryFn: () => call(inst.GET('/portal/me/notifications', { params: H(token) })), refetchInterval: interval });
+  const read = useMutation({
+    mutationFn: (id: string) => call(inst.POST('/portal/me/notifications/{id}/read', { params: { ...H(token), path: { id } } })),
+    onSuccess: () => void q.refetch(),
+  });
+  const items = q.data?.notifications ?? [];
+  if (!items.length) return <Empty>{t('birth.noNotifications')}</Empty>;
+  return (
+    <ul className="divide-y divide-slate-100" data-testid="portal-notifications">
+      {items.map((n) => (
+        <li key={n.id} className={cx('flex flex-wrap items-center gap-3 py-2', !n.read && 'font-semibold')} data-kind={n.kind}>
+          <Bell className={cx('size-4', n.read ? 'text-slate-300' : 'text-accent')} />
+          <span className="min-w-48 flex-1">{t(`birth.notif_${n.kind}`)}</span>
+          <span className="text-xs text-slate-500">{time(n.createdAt)}</span>
+          <Button
+            variant="secondary"
+            className="text-sm"
+            onClick={() => {
+              read.mutate(n.id);
+              const url = new URL(n.link, window.location.origin);
+              setParams((p) => {
+                const next = new URLSearchParams(p);
+                for (const k of ['notice', 'request', 'confirm']) next.delete(k);
+                url.searchParams.forEach((v, k) => next.set(k, v));
+                return next;
+              });
+            }}
+          >
+            {t('birth.open')}
+          </Button>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -889,8 +1172,12 @@ export default function Portal() {
             {inbox.isLoading ? <Spinner /> : inbox.isError ? <Notice tone="error" title={explain(inbox.error)} /> : <Waiting inbox={inbox.data!} token={token} onDone={refresh} />}
           </Card>
 
+          <Card title={title(Bell, t('birth.notifications'))}>
+            <Notifications token={token} userId={userId} />
+          </Card>
+
           <Card title={title(Send, t('portal.requestOnline'))}>
-            <BirthRequests userId={userId} token={token} inbox={inbox.data} onConfirmed={refresh} />
+            <BirthRequests userId={userId} token={token} nid={user.nid} />
           </Card>
 
           <Card title={title(Baby, t('portal.registrations'))}>

@@ -1,5 +1,5 @@
-import { useMutation, useQuery } from '@tanstack/react-query';
-import { CheckCircle2, CloudDownload, FileText, Gavel, Hourglass, Inbox, PenLine, Save, ScrollText, Search, Send, ShieldCheck, UserCheck } from 'lucide-react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Bell, CheckCircle2, CloudDownload, FileText, Fingerprint, Gavel, Hourglass, Inbox, PenLine, Save, ScrollText, Search, Send, ShieldCheck, UserCheck } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router';
@@ -14,6 +14,7 @@ import { spotlight, spotlightWhenReady } from '../lib/spotlight';
 import { useLiveInterval } from '../realtime/ExchangeProvider';
 import { EMPTY_CHAIN, type AreaChainValue } from '../lib/areas';
 import { AreaName, VillagePicker } from '../ui/AreaPicker';
+import { BirthRequestPreview, ClerkDiff, ConfirmationLine } from '../ui/BirthRequestPreview';
 import { Shell } from '../ui/Shell';
 import { KhDate, Kidc } from '../ui/widgets';
 import { Badge, Button, Card, Empty, Field, Input, IssueLine, Notice, Select, SourceBadge, Spinner, StatusBadge, cx } from '../ui/ui';
@@ -162,7 +163,7 @@ function ParentColumn({
       <div className="flex flex-wrap items-center gap-2 font-bold">
         {t(`fields.${role}`)}
         {fromRegisterAt && value.idNumber && !forField('idNumber').some((i) => i.code.endsWith('_ID_NOT_FOUND')) && (
-          <SourceBadge source="GDI" what={t('commune.fromIdRegister')} service="MOI/CIVIL_REGISTRY/requestBirthRegistration" at={fromRegisterAt} />
+          <SourceBadge source="GDI" what={t('commune.fromIdRegister')} service="GDI/ID_REGISTRY/getParentIdentity" at={fromRegisterAt} />
         )}
       </div>
       <Field label={label('idNumber')} issues={forField('idNumber')} hint={t('commune.idRefills')} locked={!editable}>
@@ -280,6 +281,17 @@ function RegistrationEditor({ id, pending, onPendingDone }: { id: string; pendin
     onSuccess: (r) => setShownIssues(r.issues),
     onError: (e) => toastError(e),
   });
+  const approve = useMutation({
+    mutationFn: () => call(inst.POST('/moi/registrations/{id}/approve', { params: { path: { id } } })),
+    onSuccess: () => void reg.refetch(),
+    onError: (e) => toastError(e),
+  });
+  // Commune office: the informant re-confirms the clerk's change with a thumbprint (registered at once).
+  const thumbReconfirm = useMutation({
+    mutationFn: () => call(inst.POST('/moi/registrations/office-requests/{id}/reconfirm', { params: { path: { id } }, body: { thumbprint: true } })),
+    onSuccess: () => void reg.refetch(),
+    onError: (e) => toastError(e),
+  });
   const send = useMutation({
     mutationFn: () => call(inst.POST('/moi/registrations/{id}/send-to-parents', { params: { path: { id } } })),
     onSuccess: () => void reg.refetch(),
@@ -294,7 +306,7 @@ function RegistrationEditor({ id, pending, onPendingDone }: { id: string; pendin
   const status = reg.data?.status;
   useEffect(() => {
     if (status === 'CONFIRMED') spotlightWhenReady('[data-testid="registered"]');
-    else if (status === 'DRAFT') spotlightWhenReady('[data-testid="hospital-notice"]');
+    else if (status === 'DRAFT' || status === 'SUBMITTED') spotlightWhenReady('[data-testid="hospital-notice"]');
   }, [status]);
 
   // Presenter remote edit: type into this form, then press Save — the audience sees the inline rule.
@@ -313,8 +325,13 @@ function RegistrationEditor({ id, pending, onPendingDone }: { id: string; pendin
   if (reg.isLoading || !form) return <Spinner />;
   if (reg.isError || !reg.data) return <Notice tone="error" title={explain(reg.error)} />;
   const r = reg.data;
-  const editable = r.status === 'DRAFT' || r.status === 'NEEDS_VERIFICATION';
+  // A submitted request (confirmed Flow 1) is approved, not sent to the parents. A clerk change sends it back to the
+  // parent for one re-confirmation; hospital data and register-backed parents are never editable here.
+  const isRequest = r.status === 'SUBMITTED' || r.status === 'AWAITING_RECONFIRMATION';
+  const editable = r.status === 'DRAFT' || r.status === 'NEEDS_VERIFICATION' || isRequest;
+  const lk = (k: string) => !editable || r.lockedFields.includes(k);
   const unverified = r.status === 'NEEDS_VERIFICATION';
+  const checksFailed = (r.autoChecks ?? []).some((c) => c.status === 'FAIL');
   const issues = shownIssues ?? r.issues;
   const forField = (...fs: string[]) => issues.filter((i) => fs.includes(i.field));
   const errs = issues.filter((i) => i.severity === 'ERROR').length;
@@ -331,11 +348,32 @@ function RegistrationEditor({ id, pending, onPendingDone }: { id: string; pendin
           <Hourglass className="inline size-4 animate-pulse" /> {t('screens.portal')}
         </Notice>
       )}
+      {isRequest && (
+        <div className="space-y-2 rounded-lg border border-slate-200 p-3" data-testid="request-panel" data-status={r.status}>
+          {r.confirmation && <ConfirmationLine c={r.confirmation} />}
+          {r.autoChecks && <AutoChecks checks={r.autoChecks} />}
+          {r.status === 'AWAITING_RECONFIRMATION' && (
+            <Notice tone="warning" title={t('commune.waitingReconfirm')}>
+              <ClerkDiff changes={r.clerkChanges} />
+              {r.request?.channel === 'COMMUNE_OFFICE' && (
+                <Button className="mt-2" icon={<Fingerprint className="size-4" />} loading={thumbReconfirm.isPending} onClick={() => thumbReconfirm.mutate()} data-testid="office-reconfirm">
+                  {t('commune.thumbReconfirm')}
+                </Button>
+              )}
+            </Notice>
+          )}
+          {r.status === 'SUBMITTED' && <p className="text-xs text-slate-500">{t('commune.editSendsBack')}</p>}
+        </div>
+      )}
       {r.status === 'CONFIRMED' && r.kidc && (
         <div data-testid="registered">
         <Notice tone="success" title={t('commune.confirmed')}>
           <div className="flex flex-wrap items-center gap-3">
-            <SourceBadge source="Portal" what={t('commune.confirmedVia')} service="MOI/CIVIL_REGISTRY/confirmRegistration" at={r.updatedAt} />
+            {r.confirmation ? (
+              <ConfirmationLine c={r.reconfirmation ? { method: r.reconfirmation.method, confirmedAt: r.reconfirmation.at } : r.confirmation} />
+            ) : (
+              <SourceBadge source="Portal" what={t('commune.confirmedVia')} service="MOI/CIVIL_REGISTRY/confirmRegistration" at={r.updatedAt} />
+            )}
             <Kidc id={r.kidc} className="text-base" />
             <Link to={`/commune/certificate/${r.kidc}`} className="inline-flex items-center gap-1 font-semibold text-accent underline">
               <FileText className="size-4" /> {t('commune.printCertificate')}
@@ -352,16 +390,22 @@ function RegistrationEditor({ id, pending, onPendingDone }: { id: string; pendin
             {r.notificationRef?.startsWith('SBX-') ? (
               <SourceBadge source="CamDX sandbox" what={t('commune.fromSandbox')} service={`MOH birth-notices/${r.notificationRef.slice(4)}`} at={r.createdAt} />
             ) : (
-              <SourceBadge source="MOH" what={t('commune.fromHospitalNotice')} service="MOH/BIRTH_NOTIFY/findBirthNotices" at={r.createdAt} />
+              <SourceBadge source="MOH" what={t('commune.fromHospitalNotice')} service="MOH/BIRTH_NOTIFY/getBirthNotice" at={r.createdAt} />
             )}
           </div>
           {r.request && (
             <div className="mt-1 font-semibold" data-testid="portal-request-line">
-              {t(r.request.channel === 'CAMDX_SANDBOX' ? 'commune.sandboxRequest' : 'commune.portalRequest', { who: t(`fields.${r.request.requestedBy === 'FATHER' ? 'father' : 'mother'}`).toLowerCase() })}
+              {t(r.request.channel === 'CAMDX_SANDBOX' ? 'commune.sandboxRequest' : r.request.channel === 'COMMUNE_OFFICE' ? 'commune.officeRequest' : 'commune.portalRequest', { who: t(`fields.${r.request.requestedBy === 'FATHER' ? 'father' : 'mother'}`).toLowerCase() })}
               {r.request.parentEditedAt && <span className="ml-2 rounded bg-amber-100 px-1.5 text-amber-900">{t('commune.parentEditedNames')}</span>}
             </div>
           )}
           <div className="mt-1 flex flex-wrap gap-x-4">
+            {r.notificationRef && !r.notificationRef.startsWith('SBX-') && (
+              <span className="font-mono">
+                {r.notificationRef}
+                {r.noticeVersion && r.noticeVersion > 1 && <span className="ml-1 font-sans text-xs">v{r.noticeVersion}</span>}
+              </span>
+            )}
             <span>
               {t('fields.gender')}: <b>{t(`common.sex_${r.notified.gender}`)}</b>
             </span>
@@ -458,14 +502,14 @@ function RegistrationEditor({ id, pending, onPendingDone }: { id: string; pendin
         <Field label={label('firstNameEn')} issues={forField('firstNameEn')} locked={!editable}>
           <Input value={form.firstNameEn} onChange={(e) => set({ firstNameEn: e.target.value.toUpperCase() })} disabled={!editable} />
         </Field>
-        <Field label={label('gender')} issues={forField('gender')} locked={!editable} name="gender">
-          <Select value={form.gender} onChange={(e) => set({ gender: e.target.value as Fields['gender'] })} disabled={!editable}>
+        <Field label={label('gender')} issues={forField('gender')} locked={lk('gender')} name="gender">
+          <Select value={form.gender} onChange={(e) => set({ gender: e.target.value as Fields['gender'] })} disabled={lk('gender')}>
             <option value="M">{t('common.sex_M')}</option>
             <option value="F">{t('common.sex_F')}</option>
           </Select>
         </Field>
-        <Field label={label('dob')} issues={forField('dob')} locked={!editable}>
-          <Input type="date" value={form.dob} onChange={(e) => set({ dob: e.target.value })} disabled={!editable} />
+        <Field label={label('dob')} issues={forField('dob')} locked={lk('dob')}>
+          <Input type="date" value={form.dob} onChange={(e) => set({ dob: e.target.value })} disabled={lk('dob')} />
         </Field>
         <Field label={label('lunarDob')} issues={forField('lunarDob')} hint={t('commune.lunarAuto')} locked>
           <Input value={form.lunarDob ?? ''} readOnly lang="km" />
@@ -499,7 +543,7 @@ function RegistrationEditor({ id, pending, onPendingDone }: { id: string; pendin
             value={form[role]}
             onChange={(p) => set({ [role]: p } as Partial<Fields>)}
             issues={issues}
-            editable={editable}
+            editable={editable && !r.lockedFields.includes(role)}
             fromRegisterAt={r.notified ? r.createdAt : undefined}
           />
         ))}
@@ -520,9 +564,21 @@ function RegistrationEditor({ id, pending, onPendingDone }: { id: string; pendin
           <Button variant="secondary" icon={<Save className="size-4" />} loading={save.isPending} onClick={() => save.mutate(diff(form))}>
             {t('common.save')}
           </Button>
-          <Button icon={<Send className="size-4" />} loading={send.isPending} disabled={errs > 0 || unverified} onClick={() => send.mutate()} data-testid="send-to-parents">
-            {t('commune.sendToParents')}
-          </Button>
+          {isRequest ? (
+            <Button
+              icon={<CheckCircle2 className="size-4" />}
+              loading={approve.isPending}
+              disabled={errs > 0 || checksFailed || r.status !== 'SUBMITTED'}
+              onClick={() => approve.mutate()}
+              data-testid="approve"
+            >
+              {t('commune.approve')}
+            </Button>
+          ) : (
+            <Button icon={<Send className="size-4" />} loading={send.isPending} disabled={errs > 0 || unverified} onClick={() => send.mutate()} data-testid="send-to-parents">
+              {t('commune.sendToParents')}
+            </Button>
+          )}
           {r.confirmerRole === 'SUBJECT' && <Badge tone="blue">{t('commune.confirmer_SUBJECT')}</Badge>}
           <span className="ml-auto text-sm">
             {savedState === 'notSaved' && <Badge tone="red">{t('commune.notSaved')}</Badge>}
@@ -530,6 +586,176 @@ function RegistrationEditor({ id, pending, onPendingDone }: { id: string; pendin
             {errs === 0 ? <Badge tone="green">{t('commune.noIssues')}</Badge> : <Badge tone="red">{t('commune.issues', { n: errs })}</Badge>}
           </span>
         </div>
+      )}
+    </div>
+  );
+}
+
+// ── Confirmed Flow 1: automatic checks, unclaimed notices, the commune-office request ──
+/** Step 8: notice valid at MOH, IDs valid at GDI, the 30-day rule, duplicates, marriage record. */
+function AutoChecks({ checks }: { checks: I['AutoCheckDto'][] }) {
+  const { t } = useTranslation();
+  return (
+    <ul className="grid gap-1 sm:grid-cols-2" data-testid="auto-checks">
+      {checks.map((c) => (
+        <li key={c.code} className="flex items-start gap-1.5 text-sm" data-check={c.code} data-status={c.status} title={c.detail}>
+          <span className={cx('mt-0.5 font-bold', c.status === 'PASS' ? 'text-emerald-600' : c.status === 'FAIL' ? 'text-red-600' : 'text-slate-400')}>
+            {c.status === 'PASS' ? '✓' : c.status === 'FAIL' ? '✗' : '–'}
+          </span>
+          <span>
+            {t(`commune.check_${c.code}`)}
+            {c.status !== 'PASS' && <span className="block text-xs text-slate-500">{c.detail}</span>}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Birth signals nobody has claimed yet (no names, no ID numbers). From 20 days: highlighted, with “រំលឹក”. */
+function UnclaimedNotices() {
+  const { t } = useTranslation();
+  const { time } = usePrefs();
+  const interval = useLiveInterval();
+  const q = useQuery({ queryKey: ['live', 'moi-signals'], queryFn: () => call(inst.GET('/moi/birth-signals')), refetchInterval: interval });
+  const remind = useMutation({
+    mutationFn: (ref: string) => call(inst.POST('/moi/birth-signals/{ref}/remind', { params: { path: { ref } } })),
+    onSuccess: (r) => {
+      toast.success(t(`commune.reminded_${r.channel}`));
+      void q.refetch();
+    },
+    onError: (e) => toastError(e),
+  });
+  const items = q.data ?? [];
+  if (!items.length) return null;
+  return (
+    <div className="mt-4 border-t border-slate-100 pt-3" data-testid="unclaimed">
+      <h4 className="mb-2 text-sm font-bold text-slate-700">{t('commune.unclaimed')}</h4>
+      <ul className="space-y-1.5">
+        {items.map((s) => (
+          <li
+            key={s.noticeRef}
+            className={cx('rounded-md border p-2 text-sm', s.late ? 'border-red-200 bg-red-50' : s.remind ? 'border-amber-300 bg-amber-50' : 'border-slate-200')}
+            data-signal={s.noticeRef}
+            data-remind={s.remind}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-mono font-semibold">{s.noticeRef}</span>
+              <span className="text-xs text-slate-500">{t('commune.daysOld', { n: s.daysSinceBirth })}</span>
+            </div>
+            {s.late && <div className="text-xs text-red-800">{t('commune.lateRules')}</div>}
+            {s.reminderSentAt ? (
+              <div className="text-xs text-slate-600">
+                {t(`commune.reminded_${s.reminderChannel ?? 'PORTAL'}`)} · {time(s.reminderSentAt)}
+              </div>
+            ) : (
+              s.remind && (
+                <Button variant="secondary" className="mt-1 py-1 text-xs" icon={<Bell className="size-3.5" />} loading={remind.isPending && remind.variables === s.noticeRef} onClick={() => remind.mutate(s.noticeRef)} data-testid="remind">
+                  {t('commune.remind')}
+                </Button>
+              )
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+const OFFICE_NAME_KEYS = ['lastNameKh', 'firstNameKh', 'lastNameEn', 'firstNameEn'] as const;
+
+/**
+ * The commune office: the clerk opens the same request form for the parent at the counter (the slip's reference and
+ * the informant's ID number). Same locked MOH and GDI data; the family gives the name; the informant confirms with a
+ * thumbprint on the printed form.
+ */
+function OfficeRequestForm({ onDone, onCancel }: { onDone: (regId: string) => void; onCancel: () => void }) {
+  const { t } = useTranslation();
+  const label = useFieldLabel();
+  const [ref, setRef] = useState('');
+  const [nid, setNid] = useState('');
+  const [req, setReq] = useState<I['BirthRequestDto'] | null>(null);
+  const [names, setNames] = useState({ lastNameKh: '', firstNameKh: '', lastNameEn: '', firstNameEn: '' });
+  const [issues, setIssues] = useState<Issue[]>([]);
+  const start = useMutation({
+    mutationFn: () => call(inst.POST('/moi/registrations/office-requests', { body: { informantNid: nid, noticeRef: ref.trim().toUpperCase() } })),
+    onSuccess: (r) => {
+      setReq(r);
+      setNames({ ...r.child });
+    },
+    onError: (e) => toastError(e),
+  });
+  const save = useMutation({
+    mutationFn: () => call(inst.PATCH('/moi/registrations/office-requests/{id}', { params: { path: { id: req!.registrationId } }, body: names })),
+    onSuccess: (r) => {
+      setIssues([]);
+      setReq(r);
+    },
+    onError: (e) => {
+      const iss = issuesOf(e);
+      if (iss) setIssues(iss);
+      else toastError(e);
+    },
+  });
+  const submit = useMutation({
+    mutationFn: () => call(inst.POST('/moi/registrations/office-requests/{id}/submit', { params: { path: { id: req!.registrationId } }, body: { thumbprint: true } })),
+    onSuccess: (r) => onDone(r.registrationId),
+    onError: (e) => toastError(e),
+  });
+  return (
+    <div className="space-y-4" data-testid="office-form">
+      <div className="flex items-center justify-between">
+        <h3 className="font-display text-lg font-bold">{t('commune.officeTitle')}</h3>
+        <Button variant="secondary" onClick={onCancel}>
+          {t('common.cancel')}
+        </Button>
+      </div>
+      <p className="text-sm text-slate-600">{t('commune.officeHint')}</p>
+      {!req ? (
+        <form
+          className="flex flex-wrap items-end gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            start.mutate();
+          }}
+        >
+          <Field label={t('birth.slipRef')} className="min-w-48 flex-1">
+            <Input value={ref} onChange={(e) => setRef(e.target.value.toUpperCase())} placeholder="BN-XXXXXXXX" className="font-mono" data-testid="office-ref" />
+          </Field>
+          <Field label={t('commune.informantNid')} className="min-w-40">
+            <Input value={nid} onChange={(e) => setNid(e.target.value.replace(/\D/g, '').slice(0, 9))} className="font-mono" data-testid="office-nid" />
+          </Field>
+          <Button type="submit" loading={start.isPending} disabled={!ref.trim() || nid.length !== 9} data-testid="office-start">
+            {t('birth.start')}
+          </Button>
+        </form>
+      ) : (
+        <BirthRequestPreview
+          req={req}
+          childSlot={
+            <form
+              className="grid gap-3 rounded-lg bg-slate-50 p-3 sm:grid-cols-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                save.mutate();
+              }}
+            >
+              {OFFICE_NAME_KEYS.map((k) => (
+                <Field key={k} label={label(k)} issues={issues.filter((i) => i.field === k)} name={k}>
+                  <Input value={names[k]} lang={k.endsWith('Kh') ? 'km' : undefined} onChange={(e) => setNames((n) => ({ ...n, [k]: k.endsWith('En') ? e.target.value.toUpperCase() : e.target.value }))} required />
+                </Field>
+              ))}
+              <div className="flex flex-wrap gap-2 sm:col-span-2">
+                <Button type="submit" variant="secondary" icon={<Save className="size-4" />} loading={save.isPending}>
+                  {t('common.save')}
+                </Button>
+                <Button icon={<Fingerprint className="size-4" />} loading={submit.isPending} disabled={!req.canSubmit} onClick={() => submit.mutate()} data-testid="office-submit">
+                  {t('commune.thumbSubmit')}
+                </Button>
+              </div>
+            </form>
+          }
+        />
       )}
     </div>
   );
@@ -1420,6 +1646,7 @@ export default function Commune() {
   const newParam = params.get('new');
   const clerkMode: ClerkMode | null = newParam === 'paper' || newParam === 'declaration' ? newParam : null;
   const sandboxMode = newParam === 'sandbox' && FEATURES.camdxSandbox;
+  const officeMode = newParam === 'office';
   const recordParam = params.get('record');
   const [pendingEdit, setPendingEdit] = useState<PendingEdit | null>(null);
   const [pendingCorrection, setPendingCorrection] = useState<PendingCorrection | null>(null);
@@ -1436,6 +1663,14 @@ export default function Commune() {
   useRemoteCommand<{ regId: string; patch: Patch }>('commune.editAndSave', ({ regId: id, patch }) => {
     go({ tab: 'inbox', reg: id });
     return new Promise((resolve, reject) => setPendingEdit({ regId: id, patch, resolve, reject }));
+  });
+  const qcPage = useQueryClient();
+  useRemoteCommand<{ noticeRef: string }>('commune.remind', async ({ noticeRef }) => {
+    go({ tab: 'inbox' });
+    window.setTimeout(() => spotlight(`[data-signal="${noticeRef}"]`), 50);
+    const r = await call(inst.POST('/moi/birth-signals/{ref}/remind', { params: { path: { ref: noticeRef } } }));
+    void qcPage.invalidateQueries({ queryKey: ['live', 'moi-signals'] });
+    return r;
   });
   useRemoteCommand<{ regId: string }>('commune.open', async ({ regId: id }) => go({ tab: 'inbox', reg: id }));
   useRemoteCommand<{ rootRecordId: string; type: CorrectionType; changes: Record<string, string>; courtDecisionNo?: string }>('commune.correct', (p) => {
@@ -1461,9 +1696,12 @@ export default function Commune() {
     }
     knownIds.current = ids;
   }, [inbox.data, t]);
-  const waiting = tab === 'inbox' && !regId && !clerkMode && !sandboxMode && inbox.data?.length === 0;
+  const waiting = tab === 'inbox' && !regId && !clerkMode && !sandboxMode && !officeMode && inbox.data?.length === 0;
   const clerkButtons = (
     <div className="flex flex-wrap gap-2">
+      <Button variant="secondary" icon={<Fingerprint className="size-4" />} onClick={() => go({ reg: null, new: 'office' })} data-testid="office-open">
+        {t('commune.officeButton')}
+      </Button>
       <Button variant="secondary" icon={<UserCheck className="size-4" />} onClick={() => go({ reg: null, new: 'declaration' })} data-testid="declaration-open">
         {t('commune.declareButton')}
       </Button>
@@ -1512,6 +1750,7 @@ export default function Commune() {
             {t('commune.waitingNotice')}
           </div>
           <div className="flex justify-center pb-4">{clerkButtons}</div>
+          <UnclaimedNotices />
         </Card>
       )}
       {tab === 'inbox' && !waiting && (
@@ -1519,9 +1758,12 @@ export default function Commune() {
           <Card title={t('commune.inbox')}>
             <div className="mb-3">{clerkButtons}</div>
             <InboxList selected={regId} onSelect={(id) => go({ reg: id, new: null })} />
+            <UnclaimedNotices />
           </Card>
           <Card>
-            {sandboxMode ? (
+            {officeMode ? (
+              <OfficeRequestForm onDone={(id) => go({ new: null, reg: id })} onCancel={() => go({ new: null })} />
+            ) : sandboxMode ? (
               <SandboxImport onOpen={(id) => go({ new: null, reg: id })} onCancel={() => go({ new: null })} />
             ) : clerkMode ? (
               <ClerkDraftForm key={clerkMode} mode={clerkMode} onCreated={(id) => go({ new: null, reg: id })} onCancel={() => go({ new: null })} />

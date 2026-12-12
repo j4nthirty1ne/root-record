@@ -1,18 +1,20 @@
 import { ApiError, call, gw, inst, type I } from '../../api/client';
 import type { Features } from '../../lib/features';
 import { localDateTimeInput } from '../../lib/format';
-import { portalSession, signInWithCamDigiKey } from '../../lib/portal';
+import { camDigiKeyAssertion, portalSession, signInWithCamDigiKey } from '../../lib/portal';
 import { sendRemote } from '../../lib/remote';
 import { PRESETS, type PresetKey } from '../Hospital';
 
 /** Mutable demo context (persisted in sessionStorage by the presenter). */
 export interface DemoCtx {
-  /** The MoH notice of A1 (the commune has nothing until the mother asks in A1b). */
+  /** The slip reference of A1 (MoI holds only the birth signal until the mother starts the request in A1b). */
   noticeA?: string;
   regA?: string;
   ridA?: string;
   qrA?: string;
   regB?: string;
+  /** B6: the seeded BN-FIX00303 request (hospital correction). */
+  regFix?: string;
   arC?: string;
   crC?: string;
   arD?: string;
@@ -21,8 +23,7 @@ export interface DemoCtx {
   ids?: { C: string; D: string; E: string };
   /** PICH MAKARA's CamDigiKey account, opened with his new ID card in D5 (he then signs in to the portal with it). */
   teenD?: string;
-  /** G: the MoH notice, the draft the commune pulled on the mother's request, then the record and its QR. */
-  noticeG?: string;
+  /** G: the commune-office request on the seeded BN-OLD00025, then the record and its QR. */
   regG?: string;
   ridG?: string;
   qrG?: string;
@@ -64,7 +65,7 @@ export interface Scenario {
   steps: Step[];
 }
 
-const U = { motherA: 'U-100000001', motherB: 'U-100000003', motherC: 'U-100000004', stranger: 'U-100000010', fatherD: 'U-100000007', motherE: 'U-100000008' };
+const U = { motherA: 'U-100000001', motherB: 'U-100000003', motherC: 'U-100000004', motherD: 'U-100000006', stranger: 'U-100000010', fatherD: 'U-100000007', motherE: 'U-100000008' };
 
 /** What the ID office records at the counter for PICH MAKARA (same as FIRST_CARD_D in the seed fixtures). */
 const FIRST_CARD_D = { heightCm: 168, distinguishingMarks: 'ប្រជ្រុយ ០,២ស.ម ក្រោមត្រចៀកស្តាំ' };
@@ -126,12 +127,12 @@ async function issuedCardD(ctx: DemoCtx) {
   return { idNumber: nid, lastNameKh, firstNameKh, lastNameEn, firstNameEn, gender: gender as 'M' | 'F', dob, issuedDate, expiredDate };
 }
 
-/** The hospital saves the notice; it stays at MoH (nothing goes to the commune). Returns the MoH notice id. */
-async function sendPreset(preset: PresetKey): Promise<string> {
+/** The hospital saves the notice and prints the mother's slip (ref + QR); MoI gets only the birth signal. */
+async function sendPreset(preset: PresetKey): Promise<{ notificationId: string; reference: string }> {
   const r = await sendRemote('hospital.sendPreset', { preset }, 'L');
   if (r.handled) {
     if (!r.ok) throw new ApiError(0, 'REMOTE', r.error ?? 'failed');
-    return (r.data as { notificationId: string }).notificationId;
+    return r.data as { notificationId: string; reference: string };
   }
   const p = PRESETS[preset];
   const res = await call(
@@ -144,63 +145,57 @@ async function sendPreset(preset: PresetKey): Promise<string> {
         birthDatetime: new Date(localDateTimeInput(5)).toISOString(),
         parentsResidence: p.parentsResidence,
         birthWeightGrams: p.birthWeightGrams,
-        proposedLastNameKh: p.proposedLastNameKh,
-        proposedFirstNameKh: p.proposedFirstNameKh,
-        proposedLastNameEn: p.proposedLastNameEn,
-        proposedFirstNameEn: p.proposedFirstNameEn,
       },
     }),
   );
-  return res.notification.id;
+  return { notificationId: res.notification.id, reference: res.reference };
 }
+
+const bearer = async (userId: string) => ({ header: { authorization: `Bearer ${await login(userId)}` } });
 
 /**
- * The parent asks for the birth certificate in the citizen portal (right pane, or straight through the portal API):
- * MoI pulls the notice from MoH and creates the commune's draft. Returns the draft made from `notificationId`.
+ * The parent starts the request in the citizen portal with the slip's reference (right pane, or the portal API):
+ * MoI pulls the notice from MOH and the parents from GDI. Returns the request (a DRAFT_UNSUBMITTED at MoI).
  */
-async function requestInPortal(userId: string, notificationId: string | undefined, pane: 'L' | 'R' = 'R'): Promise<string> {
-  if (!notificationId) throw new ApiError(0, 'ORDER', 'Run the hospital step first');
-  const requests = await askInPortal(userId, pane);
-  const mine = requests.find((q) => q.notificationRef === notificationId);
-  if (!mine) throw new ApiError(0, 'NO_BIRTH_NOTICE', 'The portal request did not return this notice');
-  return mine.registrationId;
-}
-
-/** Press "Request a birth certificate" in the portal pane (or ask straight through the portal API); returns the requests. */
-async function askInPortal(userId: string, pane: 'L' | 'R'): Promise<I['BirthRequestDto'][]> {
-  const r = await sendRemote('portal.request', { userId }, pane);
-  let requests: I['BirthRequestDto'][];
+async function requestInPortal(userId: string, noticeRef: string | undefined, pane: 'L' | 'R' = 'R'): Promise<I['BirthRequestDto']> {
+  if (!noticeRef) throw new ApiError(0, 'ORDER', 'Run the hospital step first');
+  const r = await sendRemote('portal.request', { userId, noticeRef }, pane);
   if (r.handled) {
-    if (!r.ok) throw new ApiError(0, /birth notice/i.test(r.error ?? '') ? 'NO_BIRTH_NOTICE' : 'REMOTE', r.error ?? 'failed');
-    requests = (r.data as I['BirthRequestsDto']).requests;
-  } else {
-    const token = await login(userId);
-    requests = (await call(inst.POST('/portal/me/birth-requests', { params: { header: { authorization: `Bearer ${token}` } } }))).requests;
-  }
-  return requests;
-}
-
-/** The parent who asked fixes the child's names in the portal pane (or straight through the portal API). */
-async function fixNamesInPortal(userId: string, registrationId: string, names: Record<string, string>): Promise<I['BirthRequestDto']> {
-  const r = await sendRemote('portal.fixNames', { userId, registrationId, names }, 'R');
-  if (r.handled) {
-    if (!r.ok) throw new ApiError(422, 'REMOTE', r.error ?? 'failed');
+    if (!r.ok) throw new ApiError(0, /notice/i.test(r.error ?? '') ? 'NO_BIRTH_NOTICE' : 'REMOTE', r.error ?? 'failed');
     return r.data as I['BirthRequestDto'];
   }
-  const token = await login(userId);
-  return call(inst.PATCH('/portal/me/birth-requests/{id}', { params: { path: { id: registrationId }, header: { authorization: `Bearer ${token}` } }, body: names }));
+  return call(inst.POST('/portal/me/birth-requests', { params: await bearer(userId), body: { noticeRef } }));
 }
+
+/** The parent types the child's name in the portal pane (or through the portal API): the only thing the parent enters. */
+async function namesInPortal(userId: string, registrationId: string, names: Partial<I['ChildNameDto']>): Promise<I['BirthRequestDto']> {
+  const r = await sendRemote('portal.fixNames', { userId, registrationId, names }, 'R');
+  if (r.handled) {
+    if (!r.ok) throw new ApiError(422, /romanis|latin/i.test(r.error ?? '') ? 'NAME_ROMANISATION_MISMATCH' : 'REMOTE', r.error ?? 'failed');
+    return r.data as I['BirthRequestDto'];
+  }
+  return call(inst.PATCH('/portal/me/birth-requests/{id}', { params: { ...(await bearer(userId)), path: { id: registrationId } }, body: names }));
+}
+
+/** Submit (or re-confirm) with CamDigiKey: a fresh identity assertion is the informant's confirmation. */
+async function confirmInPortal(userId: string, registrationId: string, action: 'submit' | 'reconfirm'): Promise<I['BirthRequestDto']> {
+  const r = await sendRemote('portal.confirm', { userId, registrationId, action }, 'R');
+  if (r.handled) {
+    if (!r.ok) throw new ApiError(0, 'REMOTE', r.error ?? 'failed');
+    return r.data as I['BirthRequestDto'];
+  }
+  const params = { ...(await bearer(userId)), path: { id: registrationId } };
+  const body = { assertion: await camDigiKeyAssertion(userId) };
+  return action === 'submit'
+    ? call(inst.POST('/portal/me/birth-requests/{id}/submit', { params, body }))
+    : call(inst.POST('/portal/me/birth-requests/{id}/reconfirm', { params, body }));
+}
+
+/** The clerk approves: KIDC, register entry, certificate and QR; MoI tells MOH "registered". */
+const approve = (registrationId: string) => call(inst.POST('/moi/registrations/{id}/approve', { params: { path: { id: registrationId } } }));
 
 const portal = (userId: string) => `/portal?as=${encodeURIComponent(userId)}`;
-
-async function confirmAs(userId: string, registrationId: string): Promise<I['ConfirmedDto']> {
-  const token = await login(userId);
-  await waitFor(async () => {
-    const inbox = await call(inst.GET('/portal/me/inbox', { params: { header: { authorization: `Bearer ${token}` } } }));
-    return inbox.registrations.some((r) => r.registrationId === registrationId);
-  });
-  return call(inst.POST('/portal/me/registrations/{id}/confirm', { params: { path: { id: registrationId }, header: { authorization: `Bearer ${token}` } } }));
-}
+const childNames = (lastNameKh: string, firstNameKh: string, lastNameEn: string, firstNameEn: string) => ({ lastNameKh, firstNameKh, lastNameEn, firstNameEn });
 
 /** Run a correction in the commune pane (so the audience sees the diff) or straight through the API. */
 async function correct(
@@ -236,59 +231,64 @@ export const SCENARIOS: Scenario[] = [
         id: 'A1',
 
         secs: 15,
-        label: { en: 'Hospital saves the notice', km: 'មន្ទីរពេទ្យរក្សាទុកសេចក្តីជូនដំណឹង' },
+        label: { en: 'Hospital saves the notice, gives the slip', km: 'មន្ទីរពេទ្យរក្សាទុកសេចក្តីជូនដំណឹង ហើយផ្តល់ប័ណ្ណ' },
         say: {
-          en: 'A baby boy is born at Calmette, in Wat Phnom. The hospital saves the birth notice: it stays at MoH. Nothing is sent to the commune yet.',
-          km: 'ទារកប្រុសកើតនៅកាល់ម៉ែត (សង្កាត់វត្តភ្នំ)។ មន្ទីរពេទ្យរក្សាទុកសេចក្តីជូនដំណឹងកំណើត៖ វានៅក្រសួងសុខាភិបាល។ មិនទាន់ផ្ញើទៅឃុំ/សង្កាត់ទេ។',
+          en: 'A baby boy is born at Calmette, in Wat Phnom. The hospital saves the birth notice and gives the mother a slip with a reference and a QR. The commune gets only a birth signal: the reference, the commune and the date. No names, no ID numbers.',
+          km: 'ទារកប្រុសកើតនៅកាល់ម៉ែត (សង្កាត់វត្តភ្នំ)។ មន្ទីរពេទ្យរក្សាទុកសេចក្តីជូនដំណឹងកំណើត ហើយផ្តល់ប័ណ្ណដែលមានលេខយោង និង QR ដល់ម្តាយ។ ឃុំ/សង្កាត់ទទួលតែសញ្ញាកំណើត៖ លេខយោង ឃុំ និងថ្ងៃកំណើត។ គ្មានឈ្មោះ គ្មានលេខអត្តសញ្ញាណប័ណ្ណ។',
         },
-        panes: () => ['/hospital', portal(U.motherA)],
+        panes: () => ['/hospital', '/exchange'],
         run: async (ctx) => {
-          ctx.noticeA = await sendPreset('A');
+          ctx.noticeA = (await sendPreset('A')).reference;
           ctx.regA = undefined;
-          return { message: 'Kept at MoH · RECORDED' };
+          return { message: `Slip ${ctx.noticeA} · birth signal → MoI` };
         },
       },
       {
         id: 'A1b',
 
-        secs: 15,
-        label: { en: 'Mother asks in the portal', km: 'ម្តាយស្នើសុំនៅវិបផតថល' },
+        secs: 18,
+        label: { en: 'Mother starts with the slip, names the baby', km: 'ម្តាយចាប់ផ្តើមដោយប័ណ្ណ ហើយដាក់ឈ្មោះទារក' },
         say: {
-          en: 'The mother signs in to the citizen portal with CamDigiKey and asks for the birth certificate. Tonle Basak, where the family lives, fetches the notice from MoH through CamDX. Weight and hospital name stay at MoH.',
-          km: 'ម្តាយចូលវិបផតថលពលរដ្ឋដោយប្រើ CamDigiKey ហើយស្នើសុំសំបុត្រកំណើត។ សង្កាត់ទន្លេបាសាក់ ដែលគ្រួសាររស់នៅ ទាញយកសេចក្តីជូនដំណឹងពីក្រសួងសុខាភិបាលតាម CamDX។ ទម្ងន់ និងឈ្មោះមន្ទីរពេទ្យនៅតែក្រសួងសុខាភិបាល។',
+          en: 'The mother signs in with CamDigiKey and types the reference. The notice comes from MOH and the parents from GDI, locked. She only types the child’s name, in Khmer and Latin, and sees the full certificate preview.',
+          km: 'ម្តាយចូលដោយប្រើ CamDigiKey ហើយវាយលេខយោង។ សេចក្តីជូនដំណឹងមកពី MOH ហើយឪពុកម្តាយមកពី GDI ដោយចាក់សោ។ គាត់វាយតែឈ្មោះកុមារ ជាខ្មែរ និងឡាតាំង ហើយឃើញការមើលជាមុនពេញលេញ។',
         },
-        panes: () => ['/commune', portal(U.motherA)],
+        panes: () => ['/exchange', portal(U.motherA)],
         run: async (ctx) => {
-          ctx.regA = await requestInPortal(U.motherA, ctx.noticeA);
-          return { message: `Draft ${ctx.regA.slice(0, 8)} — 0 issues`, panes: [`/commune?reg=${ctx.regA}`, portal(U.motherA)] };
+          const req = await requestInPortal(U.motherA, ctx.noticeA);
+          ctx.regA = req.registrationId;
+          const named = await namesInPortal(U.motherA, req.registrationId, childNames('កែវ', 'សុវណ្ណ', 'KEO', 'SOVANN'));
+          return { message: `MOH ✓ GDI ✓ · KEO SOVANN · ${named.issues.length} issue(s)` };
         },
       },
       {
         id: 'A2',
 
         secs: 12,
-        label: { en: 'Registrar sends to parents', km: 'មន្ត្រីផ្ញើទៅឪពុកម្តាយ' },
-        say: { en: 'Everything was pre-filled and all checks pass. One click asks the parents in the citizen portal.', km: 'ទិន្នន័យបំពេញរួច និងត្រឹមត្រូវ។ ចុចម្តង ស្នើឪពុកម្តាយក្នុងវិបផតថលពលរដ្ឋ។' },
+        label: { en: 'Mother submits with CamDigiKey', km: 'ម្តាយដាក់ស្នើដោយប្រើ CamDigiKey' },
+        say: {
+          en: 'She approves in CamDigiKey: that is her confirmation as the informant. The request goes to Tonle Basak, where the family lives, and the commune checks it automatically.',
+          km: 'គាត់អនុម័តក្នុង CamDigiKey៖ នោះជាការបញ្ជាក់របស់គាត់ជាអ្នកប្រកាស។ សំណើទៅសង្កាត់ទន្លេបាសាក់ ដែលគ្រួសាររស់នៅ ហើយឃុំ/សង្កាត់ពិនិត្យដោយស្វ័យប្រវត្តិ។',
+        },
         panes: (ctx) => [`/commune?reg=${ctx.regA ?? ''}`, portal(U.motherA)],
         run: async (ctx) => {
-          if (!ctx.regA) throw new ApiError(0, 'ORDER', 'Run A1 first');
-          await call(inst.POST('/moi/registrations/{id}/send-to-parents', { params: { path: { id: ctx.regA } } }));
-          return { message: 'AWAITING_PARENT → portal: waiting for your decision' };
+          if (!ctx.regA) throw new ApiError(0, 'ORDER', 'Run A1b first');
+          const r = await confirmInPortal(U.motherA, ctx.regA, 'submit');
+          return { message: `${r.status} · confirmed with ${r.confirmation?.method ?? 'CAMDIGIKEY'}` };
         },
       },
       {
         id: 'A3',
 
         secs: 15,
-        label: { en: 'Mother confirms', km: 'ម្តាយបញ្ជាក់' },
+        label: { en: 'Clerk approves', km: 'មន្ត្រីអនុម័ត' },
         say: {
-          en: 'The mother confirms in the citizen portal. The birth record gets its KIDC, a register-book entry and a signed QR.',
-          km: 'ម្តាយបញ្ជាក់នៅវិបផតថលពលរដ្ឋ។ សំបុត្រកំណើតទទួលបាន KIDC លេខសៀវភៅចុះបញ្ជី និង QR ដែលមានហត្ថលេខា។',
+          en: 'All checks pass: notice valid at MOH, IDs valid at GDI, within 30 days, no duplicate. One click: KIDC, a register-book entry and a signed QR. MOH is told “registered”.',
+          km: 'ការពិនិត្យទាំងអស់ត្រឹមត្រូវ៖ សេចក្តីជូនដំណឹងត្រឹមត្រូវនៅ MOH អត្តសញ្ញាណប័ណ្ណត្រឹមត្រូវនៅ GDI ក្នុងរយៈពេល ៣០ថ្ងៃ គ្មានស្ទួន។ ចុចម្តង៖ KIDC លេខសៀវភៅចុះបញ្ជី និង QR ដែលមានហត្ថលេខា។ MOH ទទួលដំណឹងថា “បានចុះបញ្ជី”។',
         },
         panes: (ctx) => [`/commune?reg=${ctx.regA ?? ''}`, portal(U.motherA)],
         run: async (ctx) => {
           if (!ctx.regA) throw new ApiError(0, 'ORDER', 'Run A1 first');
-          const r = await confirmAs(U.motherA, ctx.regA);
+          const r = await approve(ctx.regA);
           ctx.ridA = r.kidc;
           ctx.qrA = r.qrToken;
           return { message: r.kidc };
@@ -337,94 +337,113 @@ export const SCENARIOS: Scenario[] = [
   },
   {
     key: 'B',
-    title: { en: 'B · Errors caught before saving', km: 'B · រកឃើញកំហុសមុនរក្សាទុក' },
-    short: { en: 'Errors caught', km: 'រកឃើញកំហុស' },
+    title: { en: 'B · Who fixes which mistake', km: 'B · អ្នកណាកែកំហុសណា' },
+    short: { en: 'Fixing mistakes', km: 'កែកំហុស' },
     steps: [
       {
         id: 'B1',
 
-        secs: 12,
-        label: { en: 'Hospital notice with a name typo', km: 'សេចក្តីជូនដំណឹងមានឈ្មោះខុស' },
+        secs: 14,
+        expectsRejection: true,
+        label: { en: 'Mother types a name that does not match', km: 'ម្តាយវាយឈ្មោះមិនត្រូវគ្នា' },
         say: {
-          en: 'At the hospital, family name “ចាន់” was typed as “KHAN”. The mother asks in the portal, and the commune sees the rule immediately.',
-          km: 'នៅមន្ទីរពេទ្យ នាមត្រកូល “ចាន់” ត្រូវបានវាយជា “KHAN”។ ម្តាយស្នើសុំនៅវិបផតថល ហើយឃុំឃើញច្បាប់ភ្លាមៗ។',
+          en: 'The child’s name is the parent’s to fix, before submitting. She types “KHAN” for “ចាន់”: not saved, the rule is shown inline.',
+          km: 'ឈ្មោះកុមារ ឪពុកម្តាយជាអ្នកកែ មុនពេលដាក់ស្នើ។ គាត់វាយ “KHAN” សម្រាប់ “ចាន់”៖ មិនរក្សាទុក ច្បាប់បង្ហាញភ្លាម។',
         },
         panes: () => ['/hospital', portal(U.motherB)],
         run: async (ctx) => {
-          // The hospital saves it; the mother asks in the portal; the commune's draft shows the rule.
-          const notice = await sendPreset('B');
-          ctx.regB = await requestInPortal(U.motherB, notice);
-          return { message: 'NAME_ROMANISATION_MISMATCH', panes: [`/commune?reg=${ctx.regB}`, portal(U.motherB)] };
+          const { reference } = await sendPreset('B');
+          ctx.regB = (await requestInPortal(U.motherB, reference)).registrationId;
+          await namesInPortal(U.motherB, ctx.regB, childNames('ចាន់', 'សុភា', 'KHAN', 'SOPHEA'));
+          return { message: 'Unexpectedly saved', panes: ['/exchange', portal(U.motherB)] };
         },
       },
       {
         id: 'B2',
 
         secs: 12,
-        label: { en: 'Clerk types the wrong gender', km: 'មន្ត្រីវាយភេទខុស' },
-        say: { en: 'The clerk changes gender to male; the hospital said female. Not saved — the rule is shown inline.', km: 'មន្ត្រីប្តូរភេទជាប្រុស ប៉ុន្តែមន្ទីរពេទ្យថាស្រី។ មិនរក្សាទុក — ច្បាប់បង្ហាញភ្លាម។' },
-        panes: (ctx) => [`/commune?reg=${ctx.regB ?? ''}`, '/exchange'],
-        expectsRejection: true,
+        label: { en: 'She fixes it and submits', km: 'គាត់កែ ហើយដាក់ស្នើ' },
+        say: { en: 'CHAN SOPHEA — all checks pass. She submits with CamDigiKey.', km: 'CHAN SOPHEA — ការត្រួតពិនិត្យទាំងអស់ត្រឹមត្រូវ។ គាត់ដាក់ស្នើដោយប្រើ CamDigiKey។' },
+        panes: (ctx) => [`/commune?reg=${ctx.regB ?? ''}`, portal(U.motherB)],
         run: async (ctx) => {
           if (!ctx.regB) throw new ApiError(0, 'ORDER', 'Run B1 first');
-          const r = await sendRemote('commune.editAndSave', { regId: ctx.regB, patch: { gender: 'M' } }, 'L');
-          if (!r.handled) {
-            await call(inst.PATCH('/moi/registrations/{id}', { params: { path: { id: ctx.regB } }, body: { gender: 'M' } }));
-          } else if (r.ok) return { message: 'Unexpectedly saved' };
-          throw new ApiError(422, 'VALIDATION_FAILED', 'GENDER_MISMATCH_HOSPITAL');
+          await namesInPortal(U.motherB, ctx.regB, childNames('ចាន់', 'សុភា', 'CHAN', 'SOPHEA'));
+          const r = await confirmInPortal(U.motherB, ctx.regB, 'submit');
+          return { message: r.status };
         },
       },
       {
         id: 'B3',
 
-        secs: 10,
-        optional: true,
-        label: { en: 'Clerk fixes the Latin family name', km: 'មន្ត្រីកែនាមត្រកូលឡាតាំង' },
-        say: { en: 'CHAN SOPHEA — all checks pass.', km: 'CHAN SOPHEA — ការត្រួតពិនិត្យទាំងអស់ត្រឹមត្រូវ។' },
+        secs: 12,
+        expectsRejection: true,
+        label: { en: 'Clerk cannot change hospital data', km: 'មន្ត្រីមិនអាចកែទិន្នន័យមន្ទីរពេទ្យ' },
+        say: {
+          en: 'The clerk tries to change the sex. Refused: that field belongs to the hospital. Only MOH corrects its notice.',
+          km: 'មន្ត្រីព្យាយាមប្តូរភេទ។ បដិសេធ៖ ទិន្នន័យនោះជារបស់មន្ទីរពេទ្យ។ មានតែ MOH ទេដែលកែសេចក្តីជូនដំណឹងរបស់ខ្លួន។',
+        },
         panes: (ctx) => [`/commune?reg=${ctx.regB ?? ''}`, '/exchange'],
         run: async (ctx) => {
           if (!ctx.regB) throw new ApiError(0, 'ORDER', 'Run B1 first');
-          const r = await sendRemote('commune.editAndSave', { regId: ctx.regB, patch: { lastNameEn: 'CHAN', gender: 'F' } }, 'L');
-          if (!r.handled) await call(inst.PATCH('/moi/registrations/{id}', { params: { path: { id: ctx.regB } }, body: { lastNameEn: 'CHAN' } }));
-          else if (!r.ok) throw new ApiError(422, 'VALIDATION_FAILED', r.error ?? 'failed');
-          return { message: 'Saved — 0 issues' };
+          await call(inst.PATCH('/moi/registrations/{id}', { params: { path: { id: ctx.regB } }, body: { gender: 'M' } }));
+          return { message: 'Unexpectedly saved' };
         },
       },
       {
         id: 'B4',
 
-        secs: 15,
-        optional: true,
-        withoutFeature: 'familyBook',
-        label: { en: 'Send to parents → mother confirms', km: 'ផ្ញើទៅឪពុកម្តាយ → ម្តាយបញ្ជាក់' },
-        say: { en: 'Only now are the parents asked, and the record is issued.', km: 'ទើបតែពេលនេះ ទើបស្នើឪពុកម្តាយ ហើយកំណត់ត្រាត្រូវបានចេញ។' },
-        panes: (ctx) => [`/commune?reg=${ctx.regB ?? ''}`, portal(U.motherB)],
-        run: async (ctx) => {
-          if (!ctx.regB) throw new ApiError(0, 'ORDER', 'Run B1 first');
-          await call(inst.POST('/moi/registrations/{id}/send-to-parents', { params: { path: { id: ctx.regB } } }));
-          await new Promise((r) => setTimeout(r, 1800)); // let the audience see the request arrive
-          const r = await confirmAs(U.motherB, ctx.regB);
-          return { message: r.kidc };
-        },
-      },
-      {
-        id: 'B4',
-
-        secs: 15,
-        optional: true,
-        feature: 'familyBook',
-        label: { en: 'Send to parents → mother confirms', km: 'ផ្ញើទៅឪពុកម្តាយ → ម្តាយបញ្ជាក់' },
+        secs: 14,
+        label: { en: 'Clerk corrects a spelling → back to the mother', km: 'មន្ត្រីកែអក្ខរាវិរុទ្ធ → ត្រឡប់ទៅម្តាយ' },
         say: {
-          en: 'Only now are the parents asked, and the record is issued. The mother has no family book yet, so the police post gets a task instead.',
-          km: 'ទើបតែពេលនេះ ទើបស្នើឪពុកម្តាយ ហើយកំណត់ត្រាត្រូវបានចេញ។ ម្តាយមិនទាន់មានសៀវភៅគ្រួសារ ដូច្នេះប៉ុស្តិ៍នគរបាលទទួលបានការងារ “ត្រូវបង្កើតសៀវភៅគ្រួសារ”។',
+          en: 'The clerk corrects SOPHEA to SOPHA. Any clerk change goes back to the parent, who sees old → new and re-confirms once.',
+          km: 'មន្ត្រីកែ SOPHEA ជា SOPHA។ ការកែប្រែណាមួយរបស់មន្ត្រីត្រឡប់ទៅឪពុកម្តាយ ដែលឃើញ ចាស់ → ថ្មី ហើយបញ្ជាក់ម្តងទៀតតែម្តង។',
         },
         panes: (ctx) => [`/commune?reg=${ctx.regB ?? ''}`, portal(U.motherB)],
         run: async (ctx) => {
           if (!ctx.regB) throw new ApiError(0, 'ORDER', 'Run B1 first');
-          await call(inst.POST('/moi/registrations/{id}/send-to-parents', { params: { path: { id: ctx.regB } } }));
-          await new Promise((r) => setTimeout(r, 1800)); // let the audience see the request arrive
-          const r = await confirmAs(U.motherB, ctx.regB);
-          return { message: `${r.kidc} · ${r.familyBook?.task?.titleKh ?? r.familyBook?.status ?? ''}`, panes: ['/police', portal(U.motherB)] };
+          const r = await sendRemote('commune.editAndSave', { regId: ctx.regB, patch: { firstNameEn: 'SOPHA' } }, 'L');
+          if (!r.handled) await call(inst.PATCH('/moi/registrations/{id}', { params: { path: { id: ctx.regB } }, body: { firstNameEn: 'SOPHA' } }));
+          else if (!r.ok) throw new ApiError(422, 'VALIDATION_FAILED', r.error ?? 'failed');
+          return { message: 'AWAITING_RECONFIRMATION · SOPHEA → SOPHA' };
+        },
+      },
+      {
+        id: 'B5',
+
+        secs: 14,
+        label: { en: 'Mother re-confirms → registered', km: 'ម្តាយបញ្ជាក់ម្តងទៀត → បានចុះបញ្ជី' },
+        say: { en: 'She sees SOPHEA → SOPHA and re-confirms once with CamDigiKey: the birth is registered.', km: 'គាត់ឃើញ SOPHEA → SOPHA ហើយបញ្ជាក់ម្តងទៀតតែម្តងដោយប្រើ CamDigiKey៖ កំណើតត្រូវបានចុះបញ្ជី។' },
+        panes: (ctx) => [`/commune?reg=${ctx.regB ?? ''}`, portal(U.motherB)],
+        run: async (ctx) => {
+          if (!ctx.regB) throw new ApiError(0, 'ORDER', 'Run B1 first');
+          const r = await confirmInPortal(U.motherB, ctx.regB, 'reconfirm');
+          return { message: `${r.status} · ${r.kidc ?? ''}` };
+        },
+      },
+      {
+        id: 'B6',
+
+        secs: 18,
+        optional: true,
+        label: { en: 'Wrong birth time: the hospital corrects it', km: 'ម៉ោងកំណើតខុស៖ មន្ទីរពេទ្យកែ' },
+        say: {
+          en: 'Seeded notice BN-FIX00303 says 03:15; the baby was born at 13:15. The mother cannot edit it: she clicks “រាយការណ៍កំហុស”. The hospital sees it under “សំណើកែតម្រូវ”, corrects the notice, and the preview pulls version 2.',
+          km: 'សេចក្តីជូនដំណឹង BN-FIX00303 សរសេរ ០៣:១៥ ប៉ុន្តែទារកកើតម៉ោង ១៣:១៥។ ម្តាយមិនអាចកែបានទេ៖ គាត់ចុច “រាយការណ៍កំហុស”។ មន្ទីរពេទ្យឃើញក្នុង “សំណើកែតម្រូវ” កែសេចក្តីជូនដំណឹង ហើយការមើលជាមុនទាញយកកំណែទី២។',
+        },
+        panes: () => ['/hospital', portal(U.motherD)],
+        run: async (ctx) => {
+          const req = await requestInPortal(U.motherD, 'BN-FIX00303');
+          ctx.regFix = req.registrationId;
+          if (!req.notice) throw new ApiError(0, 'MOH_UNREACHABLE', 'The notice could not be pulled from MOH');
+          const params = { ...(await bearer(U.motherD)), path: { id: req.registrationId } };
+          if (!req.notice.corrections.some((c) => c.status === 'OPEN')) {
+            await call(inst.POST('/portal/me/birth-requests/{id}/report-mistake', { params, body: { field: 'birthAt', note: 'The baby was born at 13:15, not 03:15' } }));
+          }
+          const open = (await call(inst.GET('/moh/correction-requests'))).find((c) => c.noticeRef === 'BN-FIX00303' && c.status === 'OPEN');
+          if (!open) throw new ApiError(0, 'NOT_FOUND', 'No open correction request for BN-FIX00303');
+          await call(inst.POST('/moh/correction-requests/{id}/resolve', { params: { path: { id: open.id } }, body: { value: new Date(Date.parse(req.notice.birthAt) + 10 * 3_600_000).toISOString() } }));
+          const after = await call(inst.GET('/portal/me/birth-requests/{id}', { params }));
+          return { message: `MOH v${after.notice?.version ?? '?'} · ${after.notice ? new Date(after.notice.birthAt).toLocaleTimeString() : ''}` };
         },
       },
     ],
@@ -762,123 +781,84 @@ export const SCENARIOS: Scenario[] = [
   },
   {
     key: 'G',
-    title: { en: 'G · Request a birth certificate online', km: 'G · ស្នើសុំសំបុត្រកំណើតតាមអនឡាញ' },
-    short: { en: 'Request online', km: 'ស្នើសុំអនឡាញ' },
+    title: { en: 'G · Unclaimed notices and the commune office', km: 'G · សេចក្តីជូនដំណឹងមិនទាន់ទាមទារ និងការិយាល័យឃុំ' },
+    short: { en: 'Unclaimed & office', km: 'មិនទាន់ទាមទារ' },
     steps: [
       {
         id: 'G1',
 
-        secs: 15,
-        label: { en: 'Hospital saves the notice', km: 'មន្ទីរពេទ្យរក្សាទុកសេចក្តីជូនដំណឹង' },
+        secs: 12,
+        optional: true,
+        expectsRejection: true,
+        label: { en: 'A stranger tries the reference', km: 'អ្នកដទៃសាកល្បងលេខយោង' },
         say: {
-          en: 'HENG VISAL is born at Calmette. The hospital saves the birth notice and gives the family a reference. It stays at MoH: the commune receives nothing, so no data moves before the family asks.',
-          km: 'ហេង វិសាល កើតនៅកាល់ម៉ែត។ មន្ទីរពេទ្យរក្សាទុកសេចក្តីជូនដំណឹងកំណើត ហើយផ្តល់លេខយោងដល់គ្រួសារ។ វានៅក្រសួងសុខាភិបាល៖ ឃុំ/សង្កាត់មិនទទួលអ្វីទេ ដូច្នេះគ្មានទិន្នន័យផ្លាស់ទីមុនពេលគ្រួសារស្នើសុំ។',
+          en: 'Someone else signs in and types the seeded reference BN-OLD00025. MoI asks MOH with their own ID number; they are not a parent on that notice, so nothing is released.',
+          km: 'អ្នកផ្សេងចូល ហើយវាយលេខយោង BN-OLD00025។ MoI សួរ MOH ដោយលេខអត្តសញ្ញាណប័ណ្ណរបស់គាត់ផ្ទាល់ គាត់មិនមែនជាឪពុកម្តាយលើសេចក្តីជូនដំណឹងនោះទេ ដូច្នេះគ្មានអ្វីត្រូវបានបញ្ចេញ។',
         },
-        panes: () => ['/hospital', '/commune'],
-        run: async (ctx) => {
-          ctx.noticeG = await sendPreset('G');
-          ctx.regG = ctx.ridG = ctx.qrG = undefined;
-          return { message: 'Kept at MoH · RECORDED · nothing sent' };
+        panes: () => [portal(U.stranger), '/exchange'],
+        run: async () => {
+          await requestInPortal(U.stranger, 'BN-OLD00025', 'L');
+          return { message: 'Unexpectedly found a notice' };
         },
       },
       {
         id: 'G2',
 
-        secs: 12,
-        optional: true,
-        expectsRejection: true,
-        label: { en: 'A stranger asks: nothing found', km: 'អ្នកដទៃស្នើសុំ៖ រកមិនឃើញ' },
+        secs: 14,
+        label: { en: 'Unclaimed 25 days → remind', km: 'មិនទាន់ទាមទារ ២៥ថ្ងៃ → រំលឹក' },
         say: {
-          en: 'Someone else signs in and asks. The portal sends their own ID number, and no notice names them: nothing is released.',
-          km: 'អ្នកផ្សេងចូល ហើយស្នើសុំ។ វិបផតថលផ្ញើលេខអត្តសញ្ញាណប័ណ្ណរបស់គាត់ផ្ទាល់ ហើយគ្មានសេចក្តីជូនដំណឹងណាមានឈ្មោះគាត់ទេ៖ គ្មានអ្វីត្រូវបានបញ្ចេញ។',
+          en: 'The commune sees birth signals nobody has claimed. BN-OLD00025 is 25 days old, highlighted. “រំលឹក” sends a portal notification, or asks the village chief when the family has no account.',
+          km: 'ឃុំ/សង្កាត់ឃើញសញ្ញាកំណើតដែលគ្មាននរណាទាមទារ។ BN-OLD00025 មានអាយុ ២៥ថ្ងៃ ត្រូវបានបន្លិច។ “រំលឹក” ផ្ញើការជូនដំណឹងតាមវិបផតថល ឬស្នើមេភូមិ ពេលគ្រួសារគ្មានគណនី។',
         },
-        panes: () => [portal(U.stranger), '/exchange'],
+        panes: () => ['/commune', portal(U.motherE)],
         run: async () => {
-          await askInPortal(U.stranger, 'L');
-          return { message: 'Unexpectedly found a notice' };
+          const r = await sendRemote('commune.remind', { noticeRef: 'BN-OLD00025' }, 'L');
+          if (r.handled) {
+            if (!r.ok) throw new ApiError(0, 'REMOTE', r.error ?? 'failed');
+            return { message: `Reminded · ${(r.data as { channel: string }).channel}` };
+          }
+          const res = await call(inst.POST('/moi/birth-signals/{ref}/remind', { params: { path: { ref: 'BN-OLD00025' } } }));
+          return { message: `Reminded · ${res.channel}` };
         },
       },
       {
         id: 'G3',
 
         secs: 18,
-        label: { en: 'Mother asks in the portal', km: 'ម្តាយស្នើសុំនៅវិបផតថល' },
+        label: { en: 'At the commune office, with a thumbprint', km: 'នៅការិយាល័យឃុំ ដោយស្នាមមេដៃ' },
         say: {
-          en: 'The mother signs in with CamDigiKey and presses one button. The portal sends her ID number; Tonle Basak pulls the notice from MoH over CamDX and the draft is pre-filled. Weight and hospital name stay at MoH.',
-          km: 'ម្តាយចូលដោយប្រើ CamDigiKey ហើយចុចប៊ូតុងតែមួយ។ វិបផតថលផ្ញើលេខអត្តសញ្ញាណប័ណ្ណរបស់គាត់ សង្កាត់ទន្លេបាសាក់ទាញយកសេចក្តីជូនដំណឹងពីក្រសួងសុខាភិបាលតាម CamDX ហើយសេចក្តីព្រាងត្រូវបានបំពេញរួច។ ទម្ងន់ និងឈ្មោះមន្ទីរពេទ្យនៅតែក្រសួងសុខាភិបាល។',
+          en: 'The mother comes to the office instead. The clerk opens the same form with her ID number: same locked MOH and GDI data, she says the name, and confirms with her thumbprint. Then the clerk approves.',
+          km: 'ម្តាយមកការិយាល័យជំនួសវិញ។ មន្ត្រីបើកទម្រង់ដដែលដោយលេខអត្តសញ្ញាណប័ណ្ណរបស់គាត់៖ ទិន្នន័យ MOH និង GDI ចាក់សោដដែល គាត់ប្រាប់ឈ្មោះ ហើយបញ្ជាក់ដោយស្នាមមេដៃ។ បន្ទាប់មកមន្ត្រីអនុម័ត។',
         },
-        panes: () => ['/commune', portal(U.motherC)],
+        panes: () => ['/commune', '/exchange'],
         run: async (ctx) => {
-          ctx.regG = await requestInPortal(U.motherC, ctx.noticeG);
-          return { message: `Draft ${ctx.regG.slice(0, 8)} at Tonle Basak`, panes: [`/commune?reg=${ctx.regG}`, portal(U.motherC)] };
+          const draft = await call(inst.POST('/moi/registrations/office-requests', { body: { informantNid: '100000008', noticeRef: 'BN-OLD00025' } }));
+          ctx.regG = draft.registrationId;
+          await call(inst.PATCH('/moi/registrations/office-requests/{id}', { params: { path: { id: draft.registrationId } }, body: childNames('ទេព', 'ចាន់រតនា', 'TEP', 'CHANRATANA') }));
+          await call(inst.POST('/moi/registrations/office-requests/{id}/submit', { params: { path: { id: draft.registrationId } }, body: { thumbprint: true } }));
+          const r = await approve(draft.registrationId);
+          ctx.ridG = r.kidc;
+          ctx.qrG = r.qrToken;
+          return { message: `THUMBPRINT · ${r.kidc}`, panes: [`/commune?reg=${draft.registrationId}`, '/exchange'] };
         },
       },
       {
         id: 'G4',
 
-        secs: 15,
-        label: { en: 'Mother fixes the Latin name', km: 'ម្តាយកែឈ្មោះឡាតាំង' },
-        say: {
-          en: 'She sees the hospital typed VISSAL and fixes it to VISAL herself, under the same rules as the clerk. The clerk sees that the parent changed the names.',
-          km: 'គាត់ឃើញមន្ទីរពេទ្យវាយ VISSAL ហើយកែជា VISAL ដោយខ្លួនឯង តាមច្បាប់ដូចមន្ត្រី។ មន្ត្រីឃើញថាឪពុកម្តាយបានកែឈ្មោះ។',
-        },
-        panes: (ctx) => [`/commune?reg=${ctx.regG ?? ''}`, portal(U.motherC)],
-        run: async (ctx) => {
-          if (!ctx.regG) throw new ApiError(0, 'ORDER', 'Run G3 first');
-          const r = await fixNamesInPortal(U.motherC, ctx.regG, { firstNameEn: 'VISAL' });
-          return { message: `${r.lastNameEn} ${r.firstNameEn} · ${r.issues.length} issue(s)` };
-        },
-      },
-      {
-        id: 'G5',
-
         secs: 12,
-        label: { en: 'Clerk checks and sends', km: 'មន្ត្រីពិនិត្យ និងផ្ញើ' },
-        say: {
-          en: 'The commune follows its usual process: all checks pass, one click asks the parents in the portal, which now shows “Your confirmation”.',
-          km: 'ឃុំ/សង្កាត់ធ្វើតាមនីតិវិធីធម្មតា៖ ការពិនិត្យទាំងអស់ត្រឹមត្រូវ ចុចម្តងស្នើឪពុកម្តាយក្នុងវិបផតថល ដែលឥឡូវបង្ហាញ “ការបញ្ជាក់របស់អ្នក”។',
-        },
-        panes: (ctx) => [`/commune?reg=${ctx.regG ?? ''}`, portal(U.motherC)],
-        run: async (ctx) => {
-          if (!ctx.regG) throw new ApiError(0, 'ORDER', 'Run G3 first');
-          await call(inst.POST('/moi/registrations/{id}/send-to-parents', { params: { path: { id: ctx.regG } } }));
-          return { message: 'AWAITING_PARENT → portal: waiting for your decision' };
-        },
-      },
-      {
-        id: 'G6',
-
-        secs: 15,
-        label: { en: 'Mother confirms in the portal', km: 'ម្តាយបញ្ជាក់នៅវិបផតថល' },
-        say: {
-          en: 'She confirms right there in the portal. The record gets its KIDC, register entry and signed QR, and the portal shows Registered with the certificate.',
-          km: 'គាត់បញ្ជាក់នៅវិបផតថលនោះផ្ទាល់។ កំណត់ត្រាទទួលបាន KIDC លេខចុះបញ្ជី និង QR ដែលមានហត្ថលេខា ហើយវិបផតថលបង្ហាញថាបានចុះបញ្ជី រួមជាមួយសំបុត្រកំណើត។',
-        },
-        panes: (ctx) => [`/commune?reg=${ctx.regG ?? ''}`, portal(U.motherC)],
-        run: async (ctx) => {
-          if (!ctx.regG) throw new ApiError(0, 'ORDER', 'Run G3 first');
-          const r = await confirmAs(U.motherC, ctx.regG);
-          ctx.ridG = r.kidc;
-          ctx.qrG = r.qrToken;
-          return { message: r.kidc };
-        },
-      },
-      {
-        id: 'G7',
-
-        secs: 15,
         optional: true,
-        label: { en: 'Certificate in the portal', km: 'សំបុត្រកំណើតនៅវិបផតថល' },
+        expectsRejection: true,
+        label: { en: 'More than 30 days: late registration', km: 'លើស ៣០ថ្ងៃ៖ ចុះបញ្ជីយឺត' },
         say: {
-          en: 'The family opens the certificate from the portal, and anyone can check its QR. The whole request took one sign-in and one button.',
-          km: 'គ្រួសារបើកសំបុត្រកំណើតពីវិបផតថល ហើយអ្នកណាក៏អាចពិនិត្យ QR បាន។ ការស្នើសុំទាំងមូលត្រូវការការចូលម្តង និងប៊ូតុងមួយ។',
+          en: 'A birth more than 30 days ago cannot use the online request: the commune registers it under the late-registration rules, with the declaration form.',
+          km: 'កំណើតលើសពី ៣០ថ្ងៃ មិនអាចប្រើការស្នើសុំអនឡាញបានទេ៖ ឃុំ/សង្កាត់ចុះបញ្ជីតាមច្បាប់ចុះបញ្ជីយឺត ដោយប្រើទម្រង់ប្រកាស។',
         },
-        panes: (ctx) => [`/portal/certificate/${ctx.ridG ?? ''}?as=${encodeURIComponent(U.motherC)}`, `/verify?code=${encodeURIComponent(ctx.qrG ?? '')}`],
-        run: async (ctx) => {
-          if (!ctx.ridG) throw new ApiError(0, 'ORDER', 'Run G6 first');
-          const c = await call(inst.GET('/moi/clerk/records/{rootRecordId}/certificate', { params: { path: { rootRecordId: ctx.ridG } } }));
-          ctx.qrG = c.qrToken;
-          return { message: 'QR valid', panes: [`/portal/certificate/${ctx.ridG}?as=${encodeURIComponent(U.motherC)}`, `/verify?code=${encodeURIComponent(c.qrToken)}`] };
+        panes: () => [portal(U.motherE), '/commune'],
+        run: async () => {
+          const token = await login(U.motherE);
+          const old = new Date(Date.now() - 40 * 86_400_000).toISOString().slice(0, 10);
+          await call(inst.POST('/portal/me/birth-requests', { params: { header: { authorization: `Bearer ${token}` } }, body: { match: { motherNid: '100000008', birthDate: old, hospitalId: 'H-PP-001' } } }));
+          return { message: 'Unexpectedly accepted' };
         },
       },
     ],

@@ -36,27 +36,24 @@ test.beforeAll(async () => {
 
 /** What must become visible after each step (English UI for stable assertions). */
 const PLAN_ALL: Plan[] = [
-  { scenario: 'A', step: 'A1', expect: [{ pane: 'L', text: 'Birth notice saved' }, { pane: 'L', text: 'Kept at MoH' }, { pane: 'R', text: 'Request a birth certificate' }] },
-  {
-    scenario: 'A',
-    step: 'A1b',
-    expect: [{ pane: 'L', text: 'All checks passed' }, { pane: 'L', text: 'Asked for in the citizen portal by the mother' }, { pane: 'R', text: 'The commune is checking' }, { exchange: /requestBirthRegistration/ }, { exchange: /findBirthNotices/ }],
-  },
-  { scenario: 'A', step: 'A2', expect: [{ pane: 'L', text: 'Waiting for the parents' }, { pane: 'R', text: 'Confirm your baby’s birth registration' }, { exchange: /registration\.awaiting_parent/ }] },
-  { scenario: 'A', step: 'A3', familyBook: false, expect: [{ pane: 'L', text: 'Registered — birth record issued' }, { pane: 'L', text: /\b1\d{9}\b/ }, { exchange: /confirmRegistration/ }] },
+  { scenario: 'A', step: 'A1', expect: [{ pane: 'L', text: 'Birth notice saved' }, { pane: 'L', text: 'Slip for the mother' }, { exchange: /sendBirthSignal/ }] },
+  { scenario: 'A', step: 'A1b', expect: [{ pane: 'R', text: 'From the hospital notice' }, { pane: 'R', text: 'KEO SOVANN' }, { exchange: /getBirthNotice/ }, { exchange: /getParentIdentity/ }] },
+  { scenario: 'A', step: 'A2', expect: [{ pane: 'L', text: 'Notice reference valid at MOH' }, { pane: 'R', text: 'Submitted' }, { exchange: /submitBirthRequest/ }] },
+  { scenario: 'A', step: 'A3', familyBook: false, expect: [{ pane: 'L', text: 'Registered — birth record issued' }, { pane: 'L', text: /\b1\d{9}\b/ }, { exchange: /setBirthNoticeStatus/ }] },
   {
     scenario: 'A',
     step: 'A3',
     familyBook: true,
-    expect: [{ pane: 'L', text: 'Registered — birth record issued' }, { pane: 'L', text: /\b1\d{9}\b/ }, { exchange: /confirmRegistration/ }, { exchange: /family-book-member-add/ }],
+    expect: [{ pane: 'L', text: 'Registered — birth record issued' }, { pane: 'L', text: /\b1\d{9}\b/ }, { exchange: /setBirthNoticeStatus/ }, { exchange: /family-book-member-add/ }],
   },
   { scenario: 'A', step: 'A4', expect: [{ pane: 'L', text: 'សេចក្តីចម្លងសំបុត្រកំណើត' }, { pane: 'L', text: 'Copy of birth certificate — prototype' }, { pane: 'R', text: 'Valid certificate' }] },
   { scenario: 'A', step: 'A5', familyBook: true, expect: [{ pane: 'L', text: 'From MOI ✓ — no need to bring the birth certificate' }, { pane: 'L', text: 'KEO SOVANN' }, { exchange: /family-book-member-add/ }] },
   { scenario: 'B', step: 'B1', expect: [{ pane: 'R', text: 'NAME_ROMANISATION_MISMATCH' }] },
-  { scenario: 'B', step: 'B2', expect: [{ pane: 'L', text: 'GENDER_MISMATCH_HOSPITAL' }, { pane: 'L', text: 'Not saved' }] },
-  { scenario: 'B', step: 'B3', expect: [{ pane: 'L', text: 'All checks passed' }] },
-  { scenario: 'B', step: 'B4', familyBook: false, expect: [{ pane: 'L', text: 'Registered — birth record issued' }, { pane: 'R', text: /\b1\d{9}\b/ }] },
-  { scenario: 'B', step: 'B4', familyBook: true, expect: [{ pane: 'L', text: 'ត្រូវបង្កើតសៀវភៅគ្រួសារ' }, { pane: 'R', text: /\b1\d{9}\b/ }] },
+  { scenario: 'B', step: 'B2', expect: [{ pane: 'R', text: 'Submitted' }, { exchange: /submitBirthRequest/ }] },
+  { scenario: 'B', step: 'B3', expect: [] },
+  { scenario: 'B', step: 'B4', expect: [{ pane: 'L', text: 'Waiting for the parent to re-confirm your change' }, { pane: 'R', text: 'SOPHA' }] },
+  { scenario: 'B', step: 'B5', expect: [{ pane: 'R', text: /\b1\d{9}\b/ }, { exchange: /reconfirmBirthRequest/ }] },
+  { scenario: 'B', step: 'B6', expect: [{ pane: 'L', text: 'Correction requests' }, { exchange: /reportBirthNoticeMistake/ }] },
   { scenario: 'C', step: 'C1', expect: [{ exchange: /CONSENT_REQUIRED/ }] },
   { scenario: 'C', step: 'C2', expect: [{ pane: 'L', text: 'Waiting for a parent to approve' }, { pane: 'R', text: 'School system (MoEYS)' }, { exchange: /createConsentRequest/ }] },
   { scenario: 'C', step: 'C3', expect: [] },
@@ -84,13 +81,10 @@ const PLAN_ALL: Plan[] = [
   { scenario: 'F', step: 'F1', expect: [{ pane: 'L', text: 'Court order required' }, { exchange: /COURT_ORDER_REQUIRED/ }] },
   // With the court decision number the change applies, and the holders pull it like any correction.
   { scenario: 'F', step: 'F2', expect: [{ pane: 'L', text: /Ordered by court decision/ }, { pane: 'R', text: 'SAO VICHEKA' }, { exchange: /getRecordUpdate/ }] },
-  { scenario: 'G', step: 'G1', expect: [{ pane: 'L', text: 'Birth notice saved' }, { pane: 'L', text: 'Kept at MoH' }] },
-  { scenario: 'G', step: 'G2', expect: [{ pane: 'L', text: 'No birth notice found yet' }] },
-  { scenario: 'G', step: 'G3', expect: [{ pane: 'L', text: 'Asked for in the citizen portal by the mother' }, { pane: 'R', text: 'The commune is checking' }, { exchange: /findBirthNotices/ }] },
-  { scenario: 'G', step: 'G4', expect: [{ pane: 'L', text: 'Names changed by the parent' }, { pane: 'R', text: 'You changed the names' }, { exchange: /updateBirthRegistrationRequest/ }] },
-  { scenario: 'G', step: 'G5', expect: [{ pane: 'L', text: 'Waiting for the parents' }, { pane: 'R', text: 'Waiting for your confirmation' }] },
-  { scenario: 'G', step: 'G6', expect: [{ pane: 'R', text: 'Registered' }, { exchange: /confirmRegistration/ }] },
-  { scenario: 'G', step: 'G7', expect: [{ pane: 'L', text: 'Copy of birth certificate — prototype' }, { pane: 'R', text: 'Valid certificate' }] },
+  { scenario: 'G', step: 'G1', expect: [{ exchange: /NO_BIRTH_NOTICE|NOT_FOUND/ }] },
+  { scenario: 'G', step: 'G2', expect: [{ pane: 'L', text: 'BN-OLD00025' }, { exchange: /remindBirthNotice/ }] },
+  { scenario: 'G', step: 'G3', expect: [{ pane: 'L', text: 'Registered — birth record issued' }, { exchange: /getBirthNotice/ }] },
+  { scenario: 'G', step: 'G4', expect: [] },
 ];
 
 const frame = (page: Page, pane: 'L' | 'R'): FrameLocator => page.frameLocator('iframe').nth(pane === 'L' ? 0 : 1);
@@ -152,7 +146,7 @@ test('rehearse the full demo through /presenter', async ({ page, context, reques
     }
     // The CamDX lane between the panes is the main view: the step's messages must land there too.
     // MVP (family book off): MOI never calls the commune police, so no police packet may reach the lane.
-    if (!FAMILY_BOOK && (p.step === 'A3' || p.step === 'B4')) {
+    if (!FAMILY_BOOK && (p.step === 'A3' || p.step === 'B5')) {
       if ((await page.getByTestId('lane-packet').filter({ hasText: 'family-book' }).count()) === 0) checks.push('lane ✓ no family-book packet (MVP)');
       else findings.push(`BROKEN ${p.step}: a family-book packet reached the lane with FEATURE_FAMILY_BOOK off`);
     }
