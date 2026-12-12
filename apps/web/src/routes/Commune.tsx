@@ -666,25 +666,43 @@ const OFFICE_NAME_KEYS = ['lastNameKh', 'firstNameKh', 'lastNameEn', 'firstNameE
 
 /**
  * The commune office: the clerk opens the same request form for the parent at the counter (the slip's reference and
- * the informant's ID number). Same locked MOH and GDI data; the family gives the name; the informant confirms with a
- * thumbprint on the printed form.
+ * the informant's ID number; without the slip, the mother's ID number + birth date + hospital). Same locked MOH and GDI
+ * data; the family gives the name; the informant confirms with a thumbprint on the printed form.
  */
 function OfficeRequestForm({ onDone, onCancel }: { onDone: (regId: string) => void; onCancel: () => void }) {
   const { t } = useTranslation();
   const label = useFieldLabel();
+  const { prefs } = usePrefs();
   const [ref, setRef] = useState('');
   const [nid, setNid] = useState('');
+  const [noSlip, setNoSlip] = useState(false);
+  const [match, setMatch] = useState({ motherNid: '', birthDate: '', hospitalId: 'H-PP-001' });
+  const [problem, setProblem] = useState<{ code: string; days?: number } | null>(null);
+  const hospitals = useQuery({ queryKey: ['hospitals'], queryFn: () => call(inst.GET('/moh/hospitals')), enabled: noSlip });
   const [req, setReq] = useState<I['BirthRequestDto'] | null>(null);
   const [names, setNames] = useState({ lastNameKh: '', firstNameKh: '', lastNameEn: '', firstNameEn: '' });
   const [issues, setIssues] = useState<Issue[]>([]);
   const start = useMutation({
-    mutationFn: () => call(inst.POST('/moi/registrations/office-requests', { body: { informantNid: nid, noticeRef: ref.trim().toUpperCase() } })),
+    mutationFn: () =>
+      call(
+        inst.POST('/moi/registrations/office-requests', {
+          // The mother's ID number defaults to the informant's: usually the mother is the one at the counter.
+          body: noSlip ? { informantNid: nid, match: { ...match, motherNid: match.motherNid || nid } } : { informantNid: nid, noticeRef: ref.trim().toUpperCase() },
+        }),
+      ),
     onSuccess: (r) => {
+      setProblem(null);
       setReq(r);
       setNames({ ...r.child });
     },
-    onError: (e) => toastError(e),
+    onError: (e) => {
+      // The answers a family can act on are shown in the form, as in the portal (the rest as a toast).
+      if (isApiError(e) && ['NO_BIRTH_NOTICE', 'NOT_FOUND', 'LATE_REGISTRATION', 'NOTICE_ALREADY_CLAIMED'].includes(e.code)) {
+        setProblem({ code: e.code === 'NOT_FOUND' ? 'NO_BIRTH_NOTICE' : e.code, days: (e.details as { daysSinceBirth?: number } | undefined)?.daysSinceBirth });
+      } else toastError(e);
+    },
   });
+  const ready = nid.length === 9 && (noSlip ? (match.motherNid === '' || match.motherNid.length === 9) && !!match.birthDate && !!match.hospitalId : !!ref.trim());
   const save = useMutation({
     mutationFn: () => call(inst.PATCH('/moi/registrations/office-requests/{id}', { params: { path: { id: req!.registrationId } }, body: names })),
     onSuccess: (r) => {
@@ -712,23 +730,70 @@ function OfficeRequestForm({ onDone, onCancel }: { onDone: (regId: string) => vo
       </div>
       <p className="text-sm text-slate-600">{t('commune.officeHint')}</p>
       {!req ? (
-        <form
-          className="flex flex-wrap items-end gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            start.mutate();
-          }}
-        >
-          <Field label={t('birth.slipRef')} className="min-w-48 flex-1">
-            <Input value={ref} onChange={(e) => setRef(e.target.value.toUpperCase())} placeholder="BN-XXXXXXXX" className="font-mono" data-testid="office-ref" />
-          </Field>
-          <Field label={t('commune.informantNid')} className="min-w-40">
-            <Input value={nid} onChange={(e) => setNid(e.target.value.replace(/\D/g, '').slice(0, 9))} className="font-mono" data-testid="office-nid" />
-          </Field>
-          <Button type="submit" loading={start.isPending} disabled={!ref.trim() || nid.length !== 9} data-testid="office-start">
-            {t('birth.start')}
-          </Button>
-        </form>
+        <div className="space-y-3">
+          <form
+            className="grid gap-2 sm:grid-cols-2 sm:items-start"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (ready) start.mutate();
+            }}
+          >
+            <Field label={t('commune.informantNid')}>
+              <Input value={nid} onChange={(e) => setNid(e.target.value.replace(/\D/g, '').slice(0, 9))} className="font-mono" inputMode="numeric" data-testid="office-nid" />
+            </Field>
+            {!noSlip ? (
+              <Field label={t('birth.slipRef')}>
+                <Input value={ref} onChange={(e) => setRef(e.target.value.toUpperCase())} placeholder="BN-XXXXXXXX" className="font-mono" data-testid="office-ref" />
+              </Field>
+            ) : (
+              <>
+                <Field label={t('fields.motherNid')} hint={t('commune.motherNidDefault')}>
+                  <Input
+                    value={match.motherNid}
+                    placeholder={nid || undefined}
+                    onChange={(e) => setMatch((m) => ({ ...m, motherNid: e.target.value.replace(/\D/g, '').slice(0, 9) }))}
+                    className="font-mono"
+                    inputMode="numeric"
+                    data-testid="office-mother-nid"
+                  />
+                </Field>
+                <Field label={t('fields.dob')}>
+                  <Input type="date" value={match.birthDate} onChange={(e) => setMatch((m) => ({ ...m, birthDate: e.target.value }))} required data-testid="office-birth-date" />
+                </Field>
+                <Field label={t('hospital.hospital')}>
+                  <Select value={match.hospitalId} onChange={(e) => setMatch((m) => ({ ...m, hospitalId: e.target.value }))} data-testid="office-hospital">
+                    {(hospitals.data ?? []).map((h) => (
+                      <option key={h.id} value={h.id}>
+                        {prefs.lang === 'km' ? h.nameKh : h.name}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+              </>
+            )}
+            <div className="sm:col-span-2">
+              <Button type="submit" icon={<Search className="size-4" />} loading={start.isPending} disabled={!ready} data-testid="office-start">
+                {t(noSlip ? 'birth.find' : 'birth.start')}
+              </Button>
+            </div>
+          </form>
+          <button
+            type="button"
+            className="text-sm font-semibold text-accent underline"
+            onClick={() => {
+              setNoSlip((v) => !v);
+              setProblem(null);
+            }}
+            data-testid="office-no-slip"
+          >
+            {t(noSlip ? 'commune.officeHaveSlip' : 'commune.officeNoSlip')}
+          </button>
+          {problem && (
+            <Notice tone={problem.code === 'LATE_REGISTRATION' ? 'warning' : 'info'} title={t(`birth.problem_${problem.code}`)}>
+              {t(`commune.officeProblem_${problem.code}`, { n: problem.days ?? 0 })}
+            </Notice>
+          )}
+        </div>
       ) : (
         <BirthRequestPreview
           req={req}

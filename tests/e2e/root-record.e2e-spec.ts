@@ -67,7 +67,7 @@ type Notice = Record<string, unknown> & { motherNid: string };
 /** The hospital saves the notice (it stays at MoH; MoI receives only the birth signal) and prints the slip (ref + QR). */
 async function hospitalNotice(notice: Notice) {
   const n = await request(INST).post('/moh/notifications').send({ birthDatetime: bornAt(notice.motherNid), ...notice }).expect(201);
-  return n.body as { notification: { id: string; status: string; placeOfDeliveryCode: string; parentsResidence: unknown }; reference: string; signalled: boolean };
+  return n.body as { notification: { id: string; status: string; birthAt: string; placeOfDeliveryCode: string; parentsResidence: unknown }; reference: string; signalled: boolean };
 }
 
 /** The parent starts the request in the portal with the slip's reference: MoI pulls the notice (MOH) and the parents (GDI). */
@@ -1142,6 +1142,21 @@ describe('Confirmed Flow 1: getting a birth certificate', () => {
     expect(sub).toMatchObject({ status: 'SUBMITTED', confirmation: { method: 'THUMBPRINT' } });
     const ok = (await request(INST).post(`/moi/registrations/${regId}/approve`).expect(200)).body;
     expect(isValidKidc(ok.kidc)).toBe(true);
+  });
+
+  it('commune office without the slip: the mother’s ID number + birth date + hospital find the notice, for a parent only', async () => {
+    const n = await hospitalNotice(BIRTH_E);
+    const birthDate = new Date(Date.parse(n.notification.birthAt) + 7 * 3_600_000).toISOString().slice(0, 10); // ICT date
+    const match = { motherNid: NID.E_MOTHER, birthDate, hospitalId: BIRTH_E.hospitalId };
+    // Someone who is not a parent on the notice gets nothing, even with the right details.
+    expect((await request(INST).post('/moi/registrations/office-requests').send({ informantNid: NID.STRANGER, match })).status).toBe(404);
+    // Another hospital: no notice.
+    expect((await request(INST).post('/moi/registrations/office-requests').send({ informantNid: NID.E_MOTHER, match: { ...match, hospitalId: 'H-SR-001' } })).status).toBe(404);
+    const start = (await request(INST).post('/moi/registrations/office-requests').send({ informantNid: NID.E_MOTHER, match }).expect(201)).body;
+    expect(start).toMatchObject({ noticeRef: n.reference, channel: 'COMMUNE_OFFICE', status: 'DRAFT_UNSUBMITTED', notice: { source: 'MOH' } });
+    // The same notice again (slip or no slip) is the same request.
+    const again = (await request(INST).post('/moi/registrations/office-requests').send({ informantNid: NID.E_MOTHER, noticeRef: n.reference }).expect(201)).body;
+    expect(again.registrationId).toBe(start.registrationId);
   });
 
   it('a notice unclaimed 20+ days is highlighted; រំលឹក reaches the mother in the portal, or via the village chief without an account', async () => {

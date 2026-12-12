@@ -449,6 +449,12 @@ export const en = {
     open: 'Open',
   },
   commune: {
+    officeNoSlip: 'No slip? Find the notice with the mother’s ID number, the birth date and the hospital',
+    officeHaveSlip: 'The family has the slip',
+    motherNidDefault: 'Empty = the informant’s ID number',
+    officeProblem_NO_BIRTH_NOTICE: 'Check the details with the family. Only a parent named on the hospital notice can request it; without a hospital notice (home birth), use the birth declaration form.',
+    officeProblem_LATE_REGISTRATION: 'The birth was {{n}} days ago: register it with the birth declaration form (late-registration rules).',
+    officeProblem_NOTICE_ALREADY_CLAIMED: 'A parent has already submitted a request for this birth: find it under Incoming notices.',
     approve: 'Approve and register',
     editSendsBack: 'Any change you save goes back to the parent, who sees old → new and re-confirms once. Hospital data and the parents’ identity are locked.',
     waitingReconfirm: 'Waiting for the parent to re-confirm your change',
