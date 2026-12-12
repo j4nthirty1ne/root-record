@@ -22,9 +22,14 @@ model Hospital {
   @@schema("moh")
 }
 
-/// Hospital birth notification (legal duty to notify the commune).
+/// Hospital birth notice (MOH owns it). MoI gets only a birth signal (ref, residence commune, birth date) and pulls
+/// the notice by its reference when a parent asks; the hospital alone corrects it.
 model BirthNotification {
   id                String   @id @default(uuid())
+  /// The reference printed on the mother's slip (BN-XXXXXXXX), with a QR of it.
+  reference         String   @unique
+  /// Goes up each time the hospital corrects the notice (MoI keeps the version it used as evidence).
+  version           Int      @default(1)
   hospitalId        String   @map("hospital_id")
   motherNid         String   @map("mother_nid")
   fatherNid         String?  @map("father_nid")
@@ -39,22 +44,51 @@ model BirthNotification {
   parentsResidenceDistrictCode String @map("parents_residence_district_code")
   parentsResidenceCommuneCode  String @map("parents_residence_commune_code")
   parentsResidenceVillageCode  String @map("parents_residence_village_code")
-  /// Clinical data — stays at MOH, never sent to MOI.
+  /// Shown read-only to the parent in the preview; MoI keeps it only as evidence of the notice it used.
   birthWeightGrams  Int      @map("birth_weight_grams")
-  /// Names the parents gave at the hospital (family name first, as on the certificate).
-  proposedLastNameKh  String @map("proposed_last_name_kh")
-  proposedFirstNameKh String @map("proposed_first_name_kh")
-  proposedLastNameEn  String @map("proposed_last_name_en")
-  proposedFirstNameEn String @map("proposed_first_name_en")
-  /// RECORDED (kept at MoH) | PULLED_BY_MOI (a parent asked; the commune fetched it) | REGISTERED.
-  /// The notice is never pushed: MoI pulls it over CamDX when a parent requests the birth certificate.
+  /// Names some hospitals wrote down before the confirmed flow. Unused now: the parent enters the child's name.
+  proposedLastNameKh  String? @map("proposed_last_name_kh")
+  proposedFirstNameKh String? @map("proposed_first_name_kh")
+  proposedLastNameEn  String? @map("proposed_last_name_en")
+  proposedFirstNameEn String? @map("proposed_first_name_en")
+  /// RECORDED (kept at MoH, signal sent) | CLAIMED (a parent submitted the request) | REGISTERED (KIDC issued).
   status            String   @default("RECORDED")
-  pulledAt          DateTime? @map("pulled_at")
+  /// When the birth signal reached MoI (null: CamDX could not be reached; sent again on the next save).
+  signalledAt       DateTime? @map("signalled_at")
+  /// The commune asked MOH to remind the mother (unclaimed for 20 days or more).
+  reminderSentAt    DateTime? @map("reminder_sent_at")
+  /// PORTAL (she has a portal account: notification sent) | VILLAGE_CHIEF (no account: contact via the village chief)
+  reminderChannel   String?  @map("reminder_channel")
   rootRecordId      String?  @map("root_record_id")
   createdAt         DateTime @default(now()) @map("created_at")
   updatedAt         DateTime @updatedAt @map("updated_at")
   hospital          Hospital @relation(fields: [hospitalId], references: [id])
+  corrections       NoticeCorrectionRequest[]
 
+  @@index([motherNid])
   @@map("birth_notification")
+  @@schema("moh")
+}
+
+/// សំណើកែតម្រូវ: a parent found a mistake in the hospital data of a notice. Only the hospital corrects it.
+model NoticeCorrectionRequest {
+  id             String    @id @default(uuid())
+  notificationId String    @map("notification_id")
+  /// childGender | birthAt | birthWeightGrams | placeOfDelivery
+  field          String
+  note           String
+  /// The mother or father named on the notice (MOH already holds their ID numbers).
+  requestedByNid String    @map("requested_by_nid")
+  /// OPEN | CORRECTED | REJECTED
+  status         String    @default("OPEN")
+  /// The value before and after the hospital's correction (as text, for the hospital's own history).
+  oldValue       String?   @map("old_value")
+  newValue       String?   @map("new_value")
+  resolvedAt     DateTime? @map("resolved_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  notification   BirthNotification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+
+  @@index([notificationId])
+  @@map("notice_correction_request")
   @@schema("moh")
 }

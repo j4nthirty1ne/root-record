@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { IdentityAssertionClaims, generateEd25519KeyPair, signJwt } from '@rr/shared';
 import { approverRuleFor, checkIdentityAssertion, decideApprover } from './portal.service';
 
@@ -58,5 +60,40 @@ describe('Sign in with a CamDigiKey identity assertion', () => {
     expect(checkIdentityAssertion(signJwt({ ...claims, iss: 'PORTAL' }, cdk.privateKey), cdk.publicKey)).toEqual({ ok: false, reason: 'WRONG_ISSUER' });
     expect(checkIdentityAssertion(signJwt(claims, cdk.privateKey), cdk.publicKey, now + 121)).toEqual({ ok: false, reason: 'EXPIRED' });
     expect(checkIdentityAssertion(signJwt({ ...claims, nid: '' }, cdk.privateKey), cdk.publicKey)).toEqual({ ok: false, reason: 'BAD_CLAIMS' });
+  });
+});
+
+describe('The portal stores no personal data', () => {
+  const schema = readFileSync(join(__dirname, '../../prisma/portal/schema.prisma'), 'utf8');
+
+  /** Every scalar column of every portal model: [model, field, type]. */
+  const columns = [...schema.matchAll(/^model (\w+) \{([\s\S]*?)^\}/gm)].flatMap(([, model, body]) =>
+    body!
+      .split('\n')
+      .map((l) => l.trim())
+      .filter((l) => l && !l.startsWith('//') && !l.startsWith('@@'))
+      .map((l) => l.split(/\s+/))
+      .map(([field, type]) => [model!, field!, type!] as const),
+  );
+  /** Words that mean a name, a date of birth, an ID number, a record id, a sex, an address or a health detail. */
+  const PERSONAL = /name|dob|birth|nid|idnumber|national|rootrecord|kidc|gender|sex|address|residence|village|phone|email|weight|mother|father|guardian|token|payload|consent/i;
+  /** The one allowed exception: the account link keeps the ID number CamDigiKey proved for the subject. */
+  const ALLOWED = new Set(['AccountLink.nid']);
+
+  it('finds the portal models', () => {
+    expect(new Set(columns.map(([m]) => m))).toEqual(new Set(['AccountLink', 'Session', 'Notification', 'UserSettings', 'UsedAssertion']));
+  });
+
+  it('no portal column holds personal data (except the account link’s ID number)', () => {
+    const offending = columns.filter(([m, f]) => PERSONAL.test(f) && !ALLOWED.has(`${m}.${f}`)).map(([m, f]) => `${m}.${f}`);
+    expect(offending).toEqual([]);
+  });
+
+  it('no Json column (which could carry anything)', () => {
+    expect(columns.filter(([, , t]) => t.startsWith('Json')).map(([m, f]) => `${m}.${f}`)).toEqual([]);
+  });
+
+  it('the check would catch a personal column', () => {
+    expect(PERSONAL.test('motherNid') && PERSONAL.test('nameLatin') && PERSONAL.test('dateOfBirth') && PERSONAL.test('rootRecordId')).toBe(true);
   });
 });

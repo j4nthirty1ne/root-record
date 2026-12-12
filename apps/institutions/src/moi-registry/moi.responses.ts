@@ -1,8 +1,8 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { AREA_LEVELS, AREA_TYPES } from '@rr/shared';
 import { AdminCodesDto, ReceivingCommuneDto } from '../common/admin-codes.dto';
-import { FamilyBookOutcomeDto, OBJ, ParentRecordDto, PlaceDto, ResidenceDto, RootRecordDto, ValidationIssueDto } from '../common/api-docs';
-export { BirthRequestDto, BirthRequestsDto } from '../common/api-docs';
+import { AutoCheckDto, ConfirmationViewDto, FamilyBookOutcomeDto, OBJ, ParentRecordDto, PlaceDto, ResidenceDto, RootRecordDto, ValidationIssueDto, ValueChangeDto } from '../common/api-docs';
+export { AutoCheckDto, BirthRequestDto, BirthRequestsDto, ConfirmationListDto } from '../common/api-docs';
 
 export { ValidationIssueDto };
 
@@ -91,14 +91,21 @@ export class PortalRequestViewDto {
   @ApiProperty({ enum: ['MOTHER', 'FATHER'], description: 'Which parent asked (in the portal, signed in with CamDigiKey; or in the CamDX sandbox)' }) requestedBy!: 'MOTHER' | 'FATHER';
   @ApiProperty() requestedByNid!: string;
   @ApiProperty() requestedAt!: string;
-  @ApiProperty({ enum: ['PORTAL', 'CAMDX_SANDBOX'], description: 'Our citizen portal, or a request imported from the CamDX Hackathon sandbox' }) channel!: string;
+  @ApiProperty({ enum: ['PORTAL', 'COMMUNE_OFFICE', 'CAMDX_SANDBOX'], description: 'The citizen portal, the commune office (clerk opened the form for the family), or a request imported from the CamDX Hackathon sandbox' })
+  channel!: string;
   @ApiProperty({ type: String, nullable: true, description: 'The parent last changed the child’s names in the portal' }) parentEditedAt!: string | null;
+}
+
+/** The parent's one re-confirmation of the clerk's changes. */
+export class ReconfirmationViewDto {
+  @ApiProperty({ enum: ['CAMDIGIKEY', 'THUMBPRINT'] }) method!: string;
+  @ApiProperty() at!: string;
 }
 
 export class RegistrationDto {
   @ApiProperty() registrationId!: string;
-  @ApiProperty({ enum: ['DRAFT', 'NEEDS_VERIFICATION', 'AWAITING_PARENT', 'CONFIRMED'] }) status!: string;
-  @ApiProperty({ type: String, nullable: true }) notificationRef!: string | null;
+  @ApiProperty({ enum: ['SUBMITTED', 'AWAITING_RECONFIRMATION', 'DRAFT', 'NEEDS_VERIFICATION', 'AWAITING_PARENT', 'CONFIRMED'] }) status!: string;
+  @ApiProperty({ type: String, nullable: true, description: 'Hospital notice reference (BN-…), or SBX-… for a CamDX sandbox import' }) notificationRef!: string | null;
   @ApiProperty({
     enum: ['HOSPITAL_NOTICE', 'PAPER_CERTIFICATE', 'BIRTH_DECLARATION'],
     description: 'A hospital birth notice, a paper certificate the clerk digitised, or a birth declared at the commune',
@@ -115,7 +122,13 @@ export class RegistrationDto {
   @ApiProperty({ type: PlaceDto, description: 'Place of birth resolved to names' }) placeOfBirth!: PlaceDto;
   @ApiProperty({ type: ResidenceDto, description: 'Residence at birth resolved to names' }) residenceAtBirth!: ResidenceDto;
   @ApiProperty({ type: NotifiedDto, nullable: true }) notified!: NotifiedDto | null;
-  @ApiProperty({ type: PortalRequestViewDto, nullable: true, description: 'Only when a parent asked in the citizen portal' }) request!: PortalRequestViewDto | null;
+  @ApiProperty({ type: PortalRequestViewDto, nullable: true, description: 'Only when a parent asked (portal, commune office or sandbox)' }) request!: PortalRequestViewDto | null;
+  @ApiProperty({ type: ConfirmationViewDto, nullable: true, description: 'The informant’s confirmation at submission (CamDigiKey or thumbprint)' }) confirmation!: ConfirmationViewDto | null;
+  @ApiProperty({ type: [ValueChangeDto], description: 'The clerk’s changes waiting for the parent’s one re-confirmation (old → new)' }) clerkChanges!: ValueChangeDto[];
+  @ApiProperty({ type: ReconfirmationViewDto, nullable: true, description: 'The re-confirmation after a clerk change' }) reconfirmation!: ReconfirmationViewDto | null;
+  @ApiProperty({ type: Number, nullable: true, description: 'Version of the hospital notice the parent confirmed' }) noticeVersion!: number | null;
+  @ApiProperty({ type: [String], description: 'Fields the clerk cannot change: hospital data (gender, dob, birthAt) and register-backed parents (mother, father)' })
+  lockedFields!: string[];
   @ApiProperty({ type: [ValidationIssueDto] }) issues!: ValidationIssueDto[];
   @ApiProperty({ type: String, nullable: true, description: 'KIDC, once confirmed' }) kidc!: string | null;
   @ApiProperty() createdAt!: string;
@@ -292,4 +305,88 @@ export class ChildDto {
 export class ChildrenDto {
   @ApiProperty() parentNid!: string;
   @ApiProperty({ type: [ChildDto] }) children!: ChildDto[];
+}
+
+/** One registration for the clerk, with the automatic checks of a submitted hospital request. */
+export class ClerkRegistrationDto extends RegistrationDto {
+  @ApiProperty({ type: [AutoCheckDto], nullable: true, description: 'Step 8: notice valid at MOH, IDs valid at GDI, 30-day rule, duplicates, marriage record' })
+  autoChecks!: AutoCheckDto[] | null;
+}
+
+export class ApproveResultDto extends ConfirmResultDto {
+  @ApiProperty({ type: [AutoCheckDto], nullable: true }) autoChecks!: AutoCheckDto[] | null;
+}
+
+export class SignalAckDto {
+  @ApiProperty() noticeRef!: string;
+  @ApiProperty() receivedAt!: string;
+}
+
+/** An unclaimed notice (birth signal only: no names, no ID numbers). */
+export class UnclaimedNoticeDto {
+  @ApiProperty() noticeRef!: string;
+  @ApiProperty({ type: ReceivingCommuneDto }) commune!: ReceivingCommuneDto;
+  @ApiProperty() birthDate!: string;
+  @ApiProperty() receivedAt!: string;
+  @ApiProperty() daysSinceBirth!: number;
+  @ApiProperty({ description: '20 days or more since the birth: highlighted, with “រំលឹក”' }) remind!: boolean;
+  @ApiProperty({ description: 'More than 30 days: the late-registration rules apply' }) late!: boolean;
+  @ApiProperty({ type: String, nullable: true }) reminderSentAt!: string | null;
+  @ApiProperty({ type: String, nullable: true, enum: ['PORTAL', 'VILLAGE_CHIEF'] }) reminderChannel!: string | null;
+}
+
+export class ReminderDto {
+  @ApiProperty() noticeRef!: string;
+  @ApiProperty({ enum: ['PORTAL', 'VILLAGE_CHIEF'], description: 'PORTAL: notified in the portal; VILLAGE_CHIEF: she has no portal account, contact her via the village chief' })
+  channel!: string;
+  @ApiProperty() sentAt!: string;
+}
+
+export class GdiIdentityDto {
+  @ApiProperty() nid!: string;
+  @ApiProperty() lastNameKh!: string;
+  @ApiProperty() firstNameKh!: string;
+  @ApiProperty() lastNameEn!: string;
+  @ApiProperty() firstNameEn!: string;
+  @ApiProperty() gender!: string;
+  @ApiProperty() dob!: string;
+  @ApiProperty() nationality!: string;
+  @ApiProperty({ type: PlaceDto }) placeOfBirth!: PlaceDto;
+  @ApiProperty({ type: ResidenceDto, nullable: true }) residence!: ResidenceDto | null;
+}
+
+export class StoredConsentDto {
+  @ApiProperty() id!: string;
+  @ApiProperty() requesterMember!: string;
+  @ApiProperty() purpose!: string;
+  @ApiProperty({ type: [String] }) fields!: string[];
+  @ApiProperty() subjectRootRecordId!: string;
+  @ApiProperty({ type: String, nullable: true }) subjectNameKh!: string | null;
+  @ApiProperty({ type: String, nullable: true }) subjectNameLatin!: string | null;
+  @ApiProperty({ type: String, nullable: true }) subjectDateOfBirth!: string | null;
+  @ApiProperty({ type: String, nullable: true }) approverRule!: string | null;
+  @ApiProperty({ type: [String] }) guardianNids!: string[];
+  @ApiProperty({ enum: ['PENDING', 'APPROVED', 'REJECTED', 'REVOKED'] }) status!: string;
+  @ApiProperty({ type: String, nullable: true }) approverAccountId!: string | null;
+  @ApiProperty({ type: String, nullable: true }) approverName!: string | null;
+  @ApiProperty({ type: String, nullable: true }) approverRole!: string | null;
+  @ApiProperty({ type: String, nullable: true }) decidedAt!: string | null;
+  @ApiProperty() createdAt!: string;
+  @ApiProperty({ type: String, nullable: true }) consentId!: string | null;
+  @ApiProperty({ type: String, nullable: true }) consentExpiresAt!: string | null;
+}
+
+export class StoredConsentsForPersonDto {
+  @ApiProperty({ type: [StoredConsentDto] }) pending!: StoredConsentDto[];
+  @ApiProperty({ type: [StoredConsentDto] }) decided!: StoredConsentDto[];
+}
+
+export class StoredConsentsDto {
+  @ApiProperty({ type: [StoredConsentDto] }) requests!: StoredConsentDto[];
+}
+
+export class CollectedTokenDto {
+  @ApiProperty() consentId!: string;
+  @ApiProperty() consentToken!: string;
+  @ApiProperty() expiresAt!: string;
 }

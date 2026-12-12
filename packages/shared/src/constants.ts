@@ -37,18 +37,42 @@ export const MEMBER_SUBSYSTEM: Record<MemberCode, string> = {
 export const GATEWAY_EVENTS_CLIENT = `${XROAD_INSTANCE}/${MEMBER_CLASS}/GATEWAY/EVENTS`;
 
 export const ServiceCode = {
-  /**
-   * Birth certificate on request (pull): the hospital keeps the notice at MoH. A parent asks in the citizen portal;
-   * the portal forwards the request (with the signed-in person's ID number) to MoI, which then pulls the parent's
-   * unregistered notices from MoH and creates the drafts.
-   */
-  requestBirthRegistration: 'requestBirthRegistration',
-  /** Portal → MOI: the requester's birth registrations, for the portal's status view. */
-  listBirthRegistrationRequests: 'listBirthRegistrationRequests',
-  /** Portal → MOI: the requester corrects the child's names while the registration is still a draft. */
-  updateBirthRegistrationRequest: 'updateBirthRegistrationRequest',
-  /** MOI → MOH: unregistered birth notices of a parent (no birth weight, no hospital name). */
-  findBirthNotices: 'findBirthNotices',
+  // ── Flow 1: getting a birth certificate (confirmed flow) ──────────────────
+  /** MOH → MOI: a notice was saved. { noticeRef, residenceCommuneCode, birthDate } only: no names, no ID numbers. */
+  sendBirthSignal: 'sendBirthSignal',
+  /** MOI → MOH: pull one notice by its reference (or by mother ID + birth date + hospital), on each preview. */
+  getBirthNotice: 'getBirthNotice',
+  /** MOI → MOH: the notice was claimed (request submitted) or registered (KIDC issued). */
+  setBirthNoticeStatus: 'setBirthNoticeStatus',
+  /** MOI → MOH: remind the mother of an unclaimed notice (MOH knows who she is; MoI does not). */
+  remindBirthNotice: 'remindBirthNotice',
+  /** Portal → MOH: a parent reports a mistake in hospital data; the hospital corrects its own notice. */
+  reportBirthNoticeMistake: 'reportBirthNoticeMistake',
+  /** MOI → GDI: a parent's identity from the national ID register (GDI is a department of MoI). */
+  getParentIdentity: 'getParentIdentity',
+  /** MOH or MOI → portal: a notification for a person with a portal account (a kind and a link, no personal data). */
+  notifyCitizen: 'notifyCitizen',
+  /** Portal → MOI: start a request (DRAFT_UNSUBMITTED in MOI DB, owned by the signed-in parent). */
+  startBirthRequest: 'startBirthRequest',
+  /** Portal → MOI: the parent's requests. */
+  listBirthRequests: 'listBirthRequests',
+  /** Portal → MOI: one request with its full preview (MOH and GDI data pulled again on every view). */
+  getBirthRequest: 'getBirthRequest',
+  /** Portal → MOI: the parent enters the child's name (and the father's ID number if the notice has none). */
+  updateBirthRequest: 'updateBirthRequest',
+  /** Portal → MOI: confirm and submit with CamDigiKey (the informant's confirmation). */
+  submitBirthRequest: 'submitBirthRequest',
+  /** Portal → MOI: re-confirm once after the clerk changed a field (the parent sees old → new). */
+  reconfirmBirthRequest: 'reconfirmBirthRequest',
+  /** Portal → MOI: births waiting for this person's confirmation (paper certificates and declarations). */
+  listConfirmations: 'listConfirmations',
+  /** Portal → MOI: consent requests and decisions are captured in the portal but stored by MoI (one service per action). */
+  storeConsentRequest: 'storeConsentRequest',
+  listStoredConsents: 'listStoredConsents',
+  getStoredConsent: 'getStoredConsent',
+  decideStoredConsent: 'decideStoredConsent',
+  revokeStoredConsent: 'revokeStoredConsent',
+  collectStoredConsent: 'collectStoredConsent',
   getRecord: 'getRecord',
   getGuardians: 'getGuardians',
   lookupParent: 'lookupParent',

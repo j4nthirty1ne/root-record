@@ -90,7 +90,7 @@ async function main(): Promise<void> {
   const kycSub = await prisma.subsystem.create({ data: { memberCode: CAMDIGIKEY_KYC.member, code: CAMDIGIKEY_KYC.subsystem, baseUrl: INST } });
 
   const moi = subsystemId[MemberCode.MOI]!;
-  // Birth notices are not pushed: the hospital keeps them, and MoI pulls a parent's notices when the parent asks.
+  // Birth notices stay at MOH: MoI gets a birth signal, and pulls the notice by reference when a parent asks.
   const getRecord = await prisma.service.create({
     data: {
       subsystemId: moi,
@@ -156,25 +156,35 @@ async function main(): Promise<void> {
     'ID office enters a first national ID card in the register (15+); the register assigns the number and fills the card from the root record',
     { filter: true, subject: true },
   );
-  // Birth certificate on request. The portal forwards the signed-in parent's request; MoI then pulls from MoH.
-  const requestBirthRegistration = await svc(
-    moi,
-    ServiceCode.requestBirthRegistration,
-    'POST',
-    '/moi/registrations/requests',
-    "A parent asks for a birth certificate (forwarded by the citizen portal with the signed-in person's ID number): MoI pulls the parent's birth notices from MoH and creates the drafts",
-  );
-  const listBirthRegistrationRequests = await svc(moi, ServiceCode.listBirthRegistrationRequests, 'GET', '/moi/registrations/requests', "The requester's birth registrations and their status (citizen portal)");
-  const updateBirthRegistrationRequest = await svc(
-    moi,
-    ServiceCode.updateBirthRegistrationRequest,
-    'PATCH',
-    '/moi/registrations/requests/{path}',
-    "The requester corrects the child's names while the registration is a draft (citizen portal)",
-  );
+  // ── Confirmed Flow 1 (getting a birth certificate) ─────────────────────
   const moh = subsystemId[MemberCode.MOH]!;
-  // Only what the draft needs: the notice body MoI already took from the hospital (no weight, no hospital name).
-  const findBirthNotices = await svc(moh, ServiceCode.findBirthNotices, 'GET', '/moh/notices/by-parent/{path}', "MoI pulls a parent's unregistered birth notices when the parent asks for the certificate");
+  const gdi = subsystemId[MemberCode.GDI]!;
+  // MOH → MoI: the birth signal only (no names, no ID numbers): MoI keeps it as an unclaimed notice.
+  const sendBirthSignal = await svc(moi, ServiceCode.sendBirthSignal, 'POST', '/moi/birth-signals', 'Birth signal { noticeRef, residenceCommuneCode, birthDate }: MoI keeps an unclaimed notice (no names, no ID numbers)');
+  // MoI → MOH: the notice itself, by reference (or mother ID + birth date + hospital), pulled on each preview.
+  const getBirthNotice = await svc(moh, ServiceCode.getBirthNotice, 'GET', '/moh/notices/{path}', 'MoI pulls a hospital birth notice by its reference (or ?motherNid&birthDate&hospitalId), for a parent named on it');
+  const setBirthNoticeStatus = await svc(moh, ServiceCode.setBirthNoticeStatus, 'POST', '/moh/notices/{path}/status', 'MoI tells MOH the notice was claimed (request submitted) or registered (KIDC issued)');
+  const remindBirthNotice = await svc(moh, ServiceCode.remindBirthNotice, 'POST', '/moh/notices/{path}/reminder', 'MoI asks MOH to remind the mother of an unclaimed notice (portal notification, or contact via the village chief)');
+  const reportBirthNoticeMistake = await svc(moh, ServiceCode.reportBirthNoticeMistake, 'POST', '/moh/notices/{path}/correction-requests', 'A parent reports a mistake in hospital data (via the portal): a correction request at the hospital');
+  // MoI → GDI: a parent's identity from the national ID register (GDI is a department of MoI).
+  const getParentIdentity = await svc(gdi, ServiceCode.getParentIdentity, 'GET', '/moi/id-register/{path}', "A parent's identity from the national ID register (GDI): names, date of birth, nationality, place of birth, residence");
+  const notifyCitizen = await svc(portal, ServiceCode.notifyCitizen, 'POST', '/portal/notifications', `${EXT}Notify people with a portal account: a kind and a link only (no personal data)`);
+  const startBirthRequest = await svc(moi, ServiceCode.startBirthRequest, 'POST', '/moi/birth-requests', 'A parent starts a birth certificate request with the notice reference (DRAFT_UNSUBMITTED in MOI DB)');
+  const listBirthRequests = await svc(moi, ServiceCode.listBirthRequests, 'GET', '/moi/birth-requests', "The parent's birth certificate requests");
+  const getBirthRequest = await svc(moi, ServiceCode.getBirthRequest, 'GET', '/moi/birth-requests/{path}', 'One request with its full preview (MOH and GDI data pulled for the view)');
+  const updateBirthRequest = await svc(moi, ServiceCode.updateBirthRequest, 'PATCH', '/moi/birth-requests/{path}', "The parent enters the child's name (hospital and identity data are refused)");
+  const submitBirthRequest = await svc(moi, ServiceCode.submitBirthRequest, 'POST', '/moi/birth-requests/{path}/submit', "Confirm and submit with CamDigiKey: the informant's confirmation");
+  const reconfirmBirthRequest = await svc(moi, ServiceCode.reconfirmBirthRequest, 'POST', '/moi/birth-requests/{path}/reconfirm', "Re-confirm the clerk's changes once (old → new) → registered");
+  const listConfirmations = await svc(moi, ServiceCode.listConfirmations, 'GET', '/moi/confirmations', "Births waiting for this person's confirmation (paper certificates and declarations)");
+  // Consent is captured in the portal and stored by MoI (the portal keeps no personal data).
+  const consentStore = [
+    await svc(moi, ServiceCode.storeConsentRequest, 'POST', '/moi/consents/requests', 'The portal stores a consent request at MoI (subject and guardians from the root record)'),
+    await svc(moi, ServiceCode.listStoredConsents, 'GET', '/moi/consents/requests', 'Consent requests for a person (?nid&rootRecordId) or a subject (?subject)'),
+    await svc(moi, ServiceCode.getStoredConsent, 'GET', '/moi/consents/requests/{path}', 'One stored consent request'),
+    await svc(moi, ServiceCode.decideStoredConsent, 'POST', '/moi/consents/requests/{path}/decision', 'The decision taken in the portal (approve with the signed token, or reject)'),
+    await svc(moi, ServiceCode.revokeStoredConsent, 'POST', '/moi/consents/requests/{path}/revoke', 'The family withdrew a consent in the portal'),
+    await svc(moi, ServiceCode.collectStoredConsent, 'POST', '/moi/consents/requests/{path}/collect', 'The requester collects its token through the portal (once)'),
+  ];
   const getIdCard = await svc(moi, ServiceCode.getIdCard, 'GET', '/moi/citizens/{path}/id-card', "The holder's own national ID card (digital card in CamDigiKey and the citizen portal)", { filter: true });
   const createConsentRequest = await svc(portal, ServiceCode.createConsentRequest, 'POST', '/portal/consent-requests', `${EXT}An institution asks for consent; the family decides in the citizen portal (requester = calling member)`);
   const getConsentToken = await svc(portal, ServiceCode.getConsentToken, 'GET', '/portal/consent-requests/{path}/token', `${EXT}The requester collects its approved consent token, signed by the portal (once)`);
@@ -195,13 +205,20 @@ async function main(): Promise<void> {
   );
 
   const requesters = [MemberCode.MOEYS, MemberCode.GDI, MemberCode.PASSPORT];
-  const acl = [
-    { member: MemberCode.PORTAL, serviceId: requestBirthRegistration.id, fields: [] as string[] },
-    { member: MemberCode.PORTAL, serviceId: listBirthRegistrationRequests.id, fields: [] as string[] },
-    { member: MemberCode.PORTAL, serviceId: updateBirthRegistrationRequest.id, fields: [] as string[] },
-    { member: MemberCode.MOI, serviceId: findBirthNotices.id, fields: [] as string[] },
+  const acl: Array<{ member: MemberCode; serviceId: number; fields: string[]; purposes?: string[] }> = [
+    { member: MemberCode.MOH, serviceId: sendBirthSignal.id, fields: [] as string[] },
+    { member: MemberCode.MOI, serviceId: getBirthNotice.id, fields: [] as string[] },
+    { member: MemberCode.MOI, serviceId: setBirthNoticeStatus.id, fields: [] as string[] },
+    { member: MemberCode.MOI, serviceId: remindBirthNotice.id, fields: [] as string[] },
+    { member: MemberCode.PORTAL, serviceId: reportBirthNoticeMistake.id, fields: [] as string[] },
+    { member: MemberCode.MOI, serviceId: getParentIdentity.id, fields: [] as string[] },
+    { member: MemberCode.MOH, serviceId: notifyCitizen.id, fields: [] as string[] },
+    { member: MemberCode.MOI, serviceId: notifyCitizen.id, fields: [] as string[] },
+    ...[startBirthRequest, listBirthRequests, getBirthRequest, updateBirthRequest, submitBirthRequest, reconfirmBirthRequest, listConfirmations, ...consentStore].map(
+      (svcRow) => ({ member: MemberCode.PORTAL, serviceId: svcRow.id, fields: [] as string[] }),
+    ),
     { member: MemberCode.MOH, serviceId: lookupParent.id, fields: ['nid', ...NAMES, 'residence'] as string[] },
-    { member: MemberCode.PORTAL, serviceId: getGuardians.id, fields: [F.kidc, ...NAMES, F.dob, 'guardians'] as string[] },
+    { member: MemberCode.PORTAL, serviceId: getGuardians.id, fields: [F.kidc, ...NAMES, F.dob, 'guardians', 'subjectNid'] as string[] },
     { member: MemberCode.PORTAL, serviceId: getChildren.id, fields: [] as string[] },
     { member: MemberCode.PORTAL, serviceId: confirmRegistration.id, fields: [] as string[] },
     { member: MemberCode.GDI, serviceId: registerNationalId.id, fields: [...NATIONAL_ID_CARD_FIELDS] as string[] },
@@ -225,13 +242,12 @@ async function main(): Promise<void> {
         serviceId: a.serviceId,
         allowedFields: a.fields,
         minSubjectAge: a.serviceId === getRecord.id ? (MIN_SUBJECT_AGE[a.member] ?? null) : null,
-        purposes: 'purposes' in a ? a.purposes : [],
+        purposes: a.purposes ?? [],
       },
     });
   }
 
   const subs: [EventType, MemberCode, string][] = [
-    [EventType.RecordCreated, MemberCode.MOH, '/moh/events'],
     [EventType.RecordCorrected, MemberCode.MOEYS, '/moeys/events'],
     [EventType.RecordCorrected, MemberCode.GDI, '/gdi/events'],
     [EventType.RecordCorrected, MemberCode.PASSPORT, '/passport/events'],

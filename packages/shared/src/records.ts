@@ -108,6 +108,8 @@ export interface GuardiansView extends PersonNames {
   kidc: string;
   dob: string;
   guardians: GuardianRef[];
+  /** The person's own ID card number, if they hold one (the portal checks whether they have an account). */
+  subjectNid?: string | null;
 }
 
 /** "LAST FIRST" — for display only. */

@@ -1,8 +1,11 @@
 import { Body, Controller, Get, Headers, HttpCode, Module, Param, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiProperty, ApiPropertyOptional, ApiSecurity, ApiTags } from '@nestjs/swagger';
-import { RECORD_PATHS } from '@rr/shared';
-import { ArrayNotEmpty, IsArray, IsIn, IsJWT, IsNotEmpty, IsOptional, IsString } from 'class-validator';
-import { BirthRequestDto, BirthRequestsDto, FamilyBookDto, FamilyBookOutcomeDto, MyIdCardDto } from '../common/api-docs';
+import { ErrorCode, MOH_NOTICE_FIELDS, RECORD_PATHS } from '@rr/shared';
+import { Type } from 'class-transformer';
+import { apiError } from '../common/api-error';
+import { BirthRequestFillDto } from '../common/birth-request.dto';
+import { ArrayNotEmpty, IsArray, IsIn, IsJWT, IsNotEmpty, IsOptional, IsString, Matches, MaxLength, ValidateNested } from 'class-validator';
+import { BirthRequestDto, BirthRequestsDto, FamilyBookDto, FamilyBookOutcomeDto, MyIdCardDto, NoticeCorrectionViewDto } from '../common/api-docs';
 import { GatewayEventDto } from '../common/event.dto';
 import { GatewayRequest, GatewayRequestGuard } from '../common/gateway-request.guard';
 import { IsKidc, KIDC_DESCRIPTION, KIDC_EXAMPLE } from '../common/is-kidc';
@@ -33,11 +36,52 @@ class ListQuery {
   @ApiProperty({ example: KIDC_EXAMPLE }) @IsKidc() subject!: string;
 }
 
-class BirthRequestNamesInDto {
-  @ApiPropertyOptional({ example: 'កែវ' }) @IsOptional() @IsString() @IsNotEmpty() lastNameKh?: string;
-  @ApiPropertyOptional({ example: 'សុវណ្ណ' }) @IsOptional() @IsString() @IsNotEmpty() firstNameKh?: string;
-  @ApiPropertyOptional({ example: 'KEO' }) @IsOptional() @IsString() @IsNotEmpty() lastNameEn?: string;
-  @ApiPropertyOptional({ example: 'SOVANN' }) @IsOptional() @IsString() @IsNotEmpty() firstNameEn?: string;
+class NoticeMatchInDto {
+  @ApiProperty({ example: '100000001', description: 'The mother’s ID number' }) @Matches(/^\d{9}$/) motherNid!: string;
+  @ApiProperty({ example: '2026-12-10' }) @Matches(/^\d{4}-\d{2}-\d{2}$/) birthDate!: string;
+  @ApiProperty({ example: 'H-PP-001' }) @IsString() @IsNotEmpty() hospitalId!: string;
+}
+
+class StartRequestInDto {
+  @ApiPropertyOptional({ example: 'BN-1A2B3C4D', description: 'The reference on the slip the hospital gave the mother' }) @IsOptional() @IsString() @IsNotEmpty() noticeRef?: string;
+  @ApiPropertyOptional({ type: NoticeMatchInDto, description: 'No slip: the mother’s ID number + birth date + hospital' })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => NoticeMatchInDto)
+  match?: NoticeMatchInDto;
+}
+
+class CamDigiKeyConfirmInDto {
+  @ApiProperty({ description: 'A fresh CamDigiKey identity assertion for the signed-in person (two minutes, single use): the informant’s confirmation' })
+  @IsJWT()
+  assertion!: string;
+}
+
+class ReportMistakeInDto {
+  @ApiProperty({ enum: MOH_NOTICE_FIELDS }) @IsIn([...MOH_NOTICE_FIELDS]) field!: string;
+  @ApiProperty({ example: 'The baby was born at 13:15, not 03:15' }) @IsString() @IsNotEmpty() @MaxLength(300) note!: string;
+}
+
+class NotifyInDto {
+  @ApiProperty({ type: [String] }) @IsArray() @Matches(/^\d{9}$/, { each: true }) nids!: string[];
+  @ApiProperty({ enum: ['BIRTH_NOTICE_REMINDER', 'BIRTH_REQUEST_RECONFIRM', 'BIRTH_REGISTERED', 'REGISTRATION_TO_CONFIRM'] }) @IsString() kind!: string;
+  @ApiProperty({ example: '/portal?notice=BN-1A2B3C4D', description: 'A portal page with at most one reference: never personal data' }) @IsString() link!: string;
+}
+
+class NotifyResultDto {
+  @ApiProperty({ description: 'People with a portal account who got it' }) delivered!: number;
+}
+
+class PortalNotificationDto {
+  @ApiProperty() id!: string;
+  @ApiProperty({ enum: ['BIRTH_NOTICE_REMINDER', 'BIRTH_REQUEST_RECONFIRM', 'BIRTH_REGISTERED', 'REGISTRATION_TO_CONFIRM'] }) kind!: string;
+  @ApiProperty() link!: string;
+  @ApiProperty() createdAt!: string;
+  @ApiProperty() read!: boolean;
+}
+
+class PortalNotificationsDto {
+  @ApiProperty({ type: [PortalNotificationDto] }) notifications!: PortalNotificationDto[];
 }
 
 // ── response shapes (for the typed frontend client) ─────────────────────────
@@ -144,7 +188,7 @@ class FamilyDto {
   @ApiProperty({ type: [FamilyChildDto] }) children!: FamilyChildDto[];
 }
 
-class ApproveResultDto {
+class ConsentApprovedDto {
   @ApiProperty() consentId!: string;
   @ApiProperty() expiresAt!: string;
   @ApiProperty() approverRole!: string;
@@ -255,37 +299,105 @@ export class PortalController {
   @ApiOperation({
     summary:
       EXT +
-      'Ask for the birth certificate of my newborn. The portal sends my ID number (from my session) to MOI (requestBirthRegistration via CamDX); MOI pulls the hospital notice from MoH and creates the commune’s draft. No notice → 404 NO_BIRTH_NOTICE',
+      'Request a birth certificate with the notice reference (or mother ID + birth date + hospital). The portal sends my ID number (from my session) to MOI (startBirthRequest via CamDX); MOI pulls the notice from MOH. Not named on it → 404 NO_BIRTH_NOTICE; over 30 days → 409 LATE_REGISTRATION',
   })
-  @ApiOkResponse({ type: BirthRequestsDto })
-  requestBirthCertificate(@Headers('authorization') auth?: string) {
-    return this.portal.requestBirthCertificate(auth);
+  @ApiOkResponse({ type: BirthRequestDto })
+  startBirthRequest(@Body() dto: StartRequestInDto, @Headers('authorization') auth?: string) {
+    return this.portal.startBirthRequest({ noticeRef: dto.noticeRef, match: dto.match }, auth);
   }
 
   @Get('me/birth-requests')
   @ApiTags(TAG_PORTAL)
   @ApiBearerAuth()
-  @ApiOperation({ summary: EXT + 'My birth certificate requests and where they are (MOI listBirthRegistrationRequests via CamDX)' })
+  @ApiOperation({ summary: EXT + 'My birth certificate requests (MOI listBirthRequests via CamDX)' })
   @ApiOkResponse({ type: BirthRequestsDto })
-  birthCertificateRequests(@Headers('authorization') auth?: string) {
-    return this.portal.birthCertificateRequests(auth);
+  birthRequests(@Headers('authorization') auth?: string) {
+    return this.portal.birthRequests(auth);
+  }
+
+  @Get('me/birth-requests/:id')
+  @ApiTags(TAG_PORTAL)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: EXT + 'One request with its full preview: hospital data (MOH ✓) and parents (GDI ✓) pulled for this view, never kept by the portal' })
+  @ApiOkResponse({ type: BirthRequestDto })
+  birthRequest(@Param('id') id: string, @Headers('authorization') auth?: string) {
+    return this.portal.birthRequest(id, auth);
   }
 
   @Patch('me/birth-requests/:id')
   @ApiTags(TAG_PORTAL)
   @ApiBearerAuth()
-  @ApiOperation({ summary: EXT + 'Fix the child’s names while the commune has not sent it yet (MOI updateBirthRegistrationRequest via CamDX). Any ERROR → 422, nothing saved' })
+  @ApiOperation({ summary: EXT + 'Enter the child’s name (and the father’s ID number if the notice has none). Hospital data → 422 FIELD_OWNED_BY_MOH; identity data → 422 FIELD_OWNED_BY_GDI' })
   @ApiOkResponse({ type: BirthRequestDto })
-  updateBirthCertificateRequest(@Param('id') id: string, @Body() dto: BirthRequestNamesInDto, @Headers('authorization') auth?: string) {
-    const { lastNameKh, firstNameKh, lastNameEn, firstNameEn } = dto;
-    return this.portal.updateBirthCertificateRequest(id, { lastNameKh, firstNameKh, lastNameEn, firstNameEn }, auth);
+  updateBirthRequest(@Param('id') id: string, @Body() dto: BirthRequestFillDto, @Headers('authorization') auth?: string) {
+    return this.portal.updateBirthRequest(id, { ...dto }, auth);
+  }
+
+  @Post('me/birth-requests/:id/report-mistake')
+  @ApiTags(TAG_PORTAL)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: EXT + 'រាយការណ៍កំហុស: hospital data is wrong → a correction request at the hospital (MOH reportBirthNoticeMistake via CamDX); the preview shows the corrected notice' })
+  @ApiCreatedResponse({ type: NoticeCorrectionViewDto })
+  reportMistake(@Param('id') id: string, @Body() dto: ReportMistakeInDto, @Headers('authorization') auth?: string) {
+    return this.portal.reportMistake(id, dto, auth);
+  }
+
+  @Post('me/birth-requests/:id/submit')
+  @ApiTags(TAG_PORTAL)
+  @HttpCode(200)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: EXT + 'Confirm and submit with CamDigiKey: the informant’s confirmation (method CAMDIGIKEY). MOI keeps the draft and routes it to the commune of the parents’ residence' })
+  @ApiOkResponse({ type: BirthRequestDto })
+  submitBirthRequest(@Param('id') id: string, @Body() dto: CamDigiKeyConfirmInDto, @Headers('authorization') auth?: string) {
+    return this.portal.submitBirthRequest(id, dto.assertion, auth);
+  }
+
+  @Post('me/birth-requests/:id/reconfirm')
+  @ApiTags(TAG_PORTAL)
+  @HttpCode(200)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: EXT + 'The clerk changed a field: re-confirm once with CamDigiKey (old → new shown) → registered' })
+  @ApiOkResponse({ type: BirthRequestDto })
+  reconfirmBirthRequest(@Param('id') id: string, @Body() dto: CamDigiKeyConfirmInDto, @Headers('authorization') auth?: string) {
+    return this.portal.reconfirmBirthRequest(id, dto.assertion, auth);
+  }
+
+  @Get('me/notifications')
+  @ApiTags(TAG_PORTAL)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: EXT + 'My notifications: a kind and a link only' })
+  @ApiOkResponse({ type: PortalNotificationsDto })
+  notifications(@Headers('authorization') auth?: string) {
+    return this.portal.notifications(auth);
+  }
+
+  @Post('me/notifications/:id/read')
+  @ApiTags(TAG_PORTAL)
+  @HttpCode(200)
+  @ApiBearerAuth()
+  @ApiOkResponse({ type: PortalNotificationsDto })
+  readNotification(@Param('id') id: string, @Headers('authorization') auth?: string) {
+    return this.portal.readNotification(id, auth);
+  }
+
+  @Post('notifications')
+  @ApiTags(TAG_PORTAL)
+  @HttpCode(200)
+  @UseGuards(GatewayRequestGuard)
+  @ApiSecurity('gateway-signature')
+  @ApiOperation({ summary: EXT + '[gateway only, MOH or MOI] notifyCitizen: notify these people if they have a portal account (a kind and a link: never personal data)' })
+  @ApiOkResponse({ type: NotifyResultDto })
+  notify(@Body() dto: NotifyInDto, @Req() req: GatewayRequest) {
+    const m = memberOf(req);
+    if (m !== 'MOH' && m !== 'MOI') throw apiError(403, ErrorCode.ACCESS_DENIED, 'Only MOH and MOI notify citizens');
+    return this.portal.notify(dto);
   }
 
   @Post('me/registrations/:id/confirm')
   @ApiTags(TAG_PORTAL)
   @HttpCode(200)
   @ApiBearerAuth()
-  @ApiOperation({ summary: EXT + 'A parent (or the person themself, 15+) confirms a birth registration → MOI issues the root record (confirmRegistration via CamDX)' })
+  @ApiOperation({ summary: EXT + 'A parent (or the person themself, 15+) confirms a paper-certificate or declaration registration → MOI issues the root record (confirmRegistration via CamDX)' })
   @ApiOkResponse({ type: ConfirmedDto })
   confirm(@Param('id') id: string, @Headers('authorization') auth?: string) {
     return this.portal.confirmRegistration(id, auth);
@@ -325,7 +437,7 @@ export class PortalController {
   @ApiOperation({
     summary: EXT + 'Approve. Under 15 (or 15+ not yet signed in to the portal): a guardian on the birth record; 15+ with a portal account: only the subject. The token goes to the requester, not the browser',
   })
-  @ApiOkResponse({ type: ApproveResultDto })
+  @ApiOkResponse({ type: ConsentApprovedDto })
   approve(@Param('id') id: string, @Headers('authorization') auth?: string) {
     return this.portal.approve(id, auth);
   }
@@ -361,7 +473,7 @@ export class PortalController {
   @ApiTags(TAG_PORTAL)
   @HttpCode(200)
   @UseGuards(GatewayRequestGuard)
-  @ApiOperation({ summary: EXT + '[gateway only] Event delivery (registration.awaiting_parent)' })
+  @ApiOperation({ summary: EXT + '[gateway only] Event delivery (registration.awaiting_parent → a notification with a link)' })
   onEvent(@Body() ev: GatewayEventDto) {
     return this.portal.onEvent(ev);
   }

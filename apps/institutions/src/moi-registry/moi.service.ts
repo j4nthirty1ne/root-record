@@ -47,13 +47,17 @@ import {
   toIctDateString,
   todayIct,
   villageChain,
+  MOH_OWNED_RECORD_FIELDS,
+  NOTICE_REF_PATTERN,
+  type NotificationKind,
+  type ValueChange,
 } from '@rr/shared';
 import { apiError } from '../common/api-error';
 import { instConfig } from '../common/config';
 import { GatewayClient } from '../common/gateway-client';
 import { assessCorrection } from './corrections';
+import { type ClerkEditable, REQUEST_STATUS, checkClerkEdit, clerkEditOutcome, snapshotOf } from './birth-request-flow';
 import {
-  BirthRequestNamesDto,
   ClerkDraftDto,
   CorrectionDto,
   CreateDeclarationDto,
@@ -102,10 +106,6 @@ interface StoredDeclaration {
   birthPlace: { villageCode: string | null; detail: string | null } | null;
 }
 
-/** Citizen portal requests. */
-const NO_BIRTH_NOTICE = 'NO_BIRTH_NOTICE';
-const REQUEST_CHANNEL_PORTAL = 'PORTAL';
-const NAME_FIELDS = ['lastNameKh', 'firstNameKh', 'lastNameEn', 'firstNameEn'];
 
 /** A paper draft the issuing commune has not (or not successfully) checked against its register book. */
 const NEEDS_VERIFICATION = 'NEEDS_VERIFICATION';
@@ -185,7 +185,7 @@ export class MoiService {
 
   // ── places and parents ──────────────────────────────────────────────────
   /** Place names (Khmer) for a village code from the admin-area list. Unknown codes keep the code with empty names. */
-  private async place(villageCode: string): Promise<Place> {
+  async place(villageCode: string): Promise<Place> {
     const c = villageChain(await this.areas(), villageCode);
     return {
       code: villageCode || null,
@@ -197,20 +197,20 @@ export class MoiService {
     };
   }
 
-  private async residence(f: Pick<DraftFields, 'residenceVillageCode'>): Promise<Residence> {
+  async residence(f: Pick<DraftFields, 'residenceVillageCode'>): Promise<Residence> {
     const { country: _country, ...rest } = await this.place(f.residenceVillageCode);
     return rest;
   }
 
   /** A place in Cambodia takes its names from the list (so they always match the code); abroad is kept as typed. */
-  private async resolvePlace(p: Place): Promise<Place> {
+  async resolvePlace(p: Place): Promise<Place> {
     const abroad = !!p.country?.trim() && p.country.trim() !== CAMBODIA_KH;
     if (abroad) return { ...p, code: null };
     if (!p.code || !villageChain(await this.areas(), p.code)) return { ...p, code: p.code || null, country: CAMBODIA_KH };
     return this.place(p.code);
   }
 
-  private async parentFromRegister(c: NationalIdCitizen): Promise<ParentRecord> {
+  async parentFromRegister(c: NationalIdCitizen): Promise<ParentRecord> {
     return {
       lastNameKh: c.lastNameKh,
       firstNameKh: c.firstNameKh,
@@ -231,7 +231,7 @@ export class MoiService {
   }
 
   /** A parent known only by an ID number that is not in the register: validation will flag it. */
-  private unknownParent(idNumber: string | null): ParentRecord {
+  unknownParent(idNumber: string | null): ParentRecord {
     return {
       lastNameKh: '',
       firstNameKh: '',
@@ -244,7 +244,7 @@ export class MoiService {
     };
   }
 
-  private async parentById(idNumber: string): Promise<ParentRecord> {
+  async parentById(idNumber: string): Promise<ParentRecord> {
     const c = await this.db.nationalIdCitizen.findUnique({ where: { nid: idNumber } });
     return c ? await this.parentFromRegister(c) : this.unknownParent(idNumber);
   }
@@ -260,14 +260,14 @@ export class MoiService {
     return { ...base, ...defined, placeOfBirth: await this.resolvePlace({ ...base.placeOfBirth, ...pob }) };
   }
 
-  private citizenRef(c: NationalIdCitizen | null): CitizenRef | null {
+  citizenRef(c: NationalIdCitizen | null): CitizenRef | null {
     return c
       ? { nid: c.nid, lastNameKh: c.lastNameKh, firstNameKh: c.firstNameKh, lastNameEn: c.lastNameEn, firstNameEn: c.firstNameEn, dob: dateOnly(c.dob), gender: c.gender }
       : null;
   }
 
   // ── validation ──────────────────────────────────────────────────────────
-  private async validate(
+  async validate(
     f: DraftFields,
     opts: {
       notification: { gender: string; birthDate: string } | null;
@@ -308,7 +308,7 @@ export class MoiService {
     });
   }
 
-  private regFields(r: Registration | RootRecord): DraftFields {
+  regFields(r: Registration | RootRecord): DraftFields {
     return {
       lastNameKh: r.lastNameKh,
       firstNameKh: r.firstNameKh,
@@ -329,7 +329,7 @@ export class MoiService {
   }
 
   /** DraftFields → columns shared by registration and root_record. */
-  private toDb(f: DraftFields) {
+  toDb(f: DraftFields) {
     return {
       lastNameKh: f.lastNameKh,
       firstNameKh: f.firstNameKh,
@@ -352,7 +352,7 @@ export class MoiService {
   }
 
   /** What the hospital notified. The place of delivery is shown to the clerk only; it is never part of the record. */
-  private notificationOf(r: Registration) {
+  notificationOf(r: Registration) {
     return r.notifiedGender && r.notifiedBirthAt && r.notifiedPlaceCode
       ? { gender: r.notifiedGender, birthDate: toIctDateString(r.notifiedBirthAt), placeOfDeliveryCode: r.notifiedPlaceCode }
       : null;
@@ -393,7 +393,7 @@ export class MoiService {
   }
 
   /** Who confirms in the citizen portal: a parent, or from 15 the person themself (with an ID card). */
-  private confirmersOf(r: Registration) {
+  confirmersOf(r: Registration) {
     return confirmersFor({
       dob: dateOnly(r.dob),
       today: todayIct(),
@@ -434,7 +434,7 @@ export class MoiService {
   }
 
   /** The commune/sangkat a registration is addressed to (the parents' residence), which issues the record. */
-  private async communeOf(code: string) {
+  async communeOf(code: string) {
     const a = (await this.areas()).get(code);
     return { code, nameKh: a?.nameKh ?? '', nameEn: a?.nameEn ?? '' };
   }
@@ -459,7 +459,7 @@ export class MoiService {
     };
   }
 
-  private async present(r: Registration) {
+  async present(r: Registration) {
     const fields = this.regFields(r);
     return {
       registrationId: r.id,
@@ -477,11 +477,27 @@ export class MoiService {
       residenceAtBirth: await this.residence(fields),
       notified: this.notificationOf(r),
       request: this.requestOf(r),
+      confirmation: r.confirmationMethod && r.confirmedAt ? { method: r.confirmationMethod, confirmedAt: r.confirmedAt.toISOString() } : null,
+      clerkChanges: (r.clerkChanges as unknown as ValueChange[] | null) ?? [],
+      reconfirmation: (r.reconfirmation as unknown as { method: string; at: string } | null) ?? null,
+      noticeVersion: r.noticeVersion,
+      lockedFields: await this.lockedFields(r),
       issues: r.issues as unknown as ValidationIssue[],
       kidc: r.rootRecordId,
       createdAt: r.createdAt.toISOString(),
       updatedAt: r.updatedAt.toISOString(),
     };
+  }
+
+  /**
+   * What the clerk cannot change on this registration: on a hospital birth, the hospital's data (sex, date of birth)
+   * and any parent whose identity comes from the national ID register (corrected at GDI).
+   */
+  async lockedFields(r: Registration): Promise<string[]> {
+    if (r.source !== REGISTRATION_SOURCE.HOSPITAL) return [];
+    const nids = [r.motherIdNumber, r.fatherIdNumber].filter((n): n is string => !!n);
+    const found = new Set(nids.length ? (await this.db.nationalIdCitizen.findMany({ where: { nid: { in: nids } }, select: { nid: true } })).map((c) => c.nid) : []);
+    return [...MOH_OWNED_RECORD_FIELDS, ...(r.motherIdNumber && found.has(r.motherIdNumber) ? ['mother'] : []), ...(r.fatherIdNumber && found.has(r.fatherIdNumber) ? ['father'] : [])];
   }
 
   private requestOf(r: Registration) {
@@ -499,7 +515,12 @@ export class MoiService {
   async listRegistrations(statuses: string[], communeCode?: string) {
     const rows = await this.db.registration.findMany({
       // Hospital notices, digitised paper certificates and declared births (not the seed's rows for existing records).
-      where: { OR: [{ notificationRef: { not: null } }, { source: { in: [REGISTRATION_SOURCE.PAPER, REGISTRATION_SOURCE.DECLARATION] } }], ...(statuses.length ? { status: { in: statuses } } : {}), ...(communeCode ? { communeCode } : {}) },
+      where: {
+        OR: [{ notificationRef: { not: null } }, { source: { in: [REGISTRATION_SOURCE.PAPER, REGISTRATION_SOURCE.DECLARATION] } }],
+        // A parent's unsubmitted request is theirs alone until they confirm and submit it.
+        status: statuses.length ? { in: statuses.filter((st) => st !== REQUEST_STATUS.UNSUBMITTED) } : { not: REQUEST_STATUS.UNSUBMITTED },
+        ...(communeCode ? { communeCode } : {}),
+      },
       orderBy: { createdAt: 'desc' },
       take: 50,
     });
@@ -540,7 +561,7 @@ export class MoiService {
     return this.present(saved);
   }
 
-  private async publishSafe(eventType: EventType, subject: string | null, data: unknown): Promise<string | null> {
+  async publishSafe(eventType: EventType, subject: string | null, data: unknown): Promise<string | null> {
     try {
       return (await this.gateway.publish(eventType, subject, data)).eventId;
     } catch (err) {
@@ -695,7 +716,7 @@ export class MoiService {
     return card;
   }
 
-  private qrFor(r: RootRecord): string {
+  qrFor(r: RootRecord): string {
     return signQr({ q: r.qrTokenId, c: r.communeCode, d: todayIct(r.registeredAt), r: r.version, v: 1 });
   }
 
@@ -814,80 +835,6 @@ export class MoiService {
       },
     });
     return this.present(reg);
-  }
-
-  // ── citizen portal: request a birth certificate ─────────────────────────
-  /**
-   * A parent asked in the citizen portal (signed in with CamDigiKey), which sends their ID number. Only now does MoI pull the hospital
-   * notices naming them as mother or father from MoH (findBirthNotices over CamDX) and create the commune's draft for
-   * each, addressed as before to the commune of the parents' residence. Asking again returns the same drafts.
-   */
-  async requestBirthRegistration(requesterNid: string) {
-    const res = await this.gateway.call<{ notices: CreateDraftDto[] }>({
-      method: 'GET',
-      member: MemberCode.MOH,
-      service: ServiceCode.findBirthNotices,
-      path: requesterNid,
-    });
-    if (!res.body.notices.length) {
-      throw apiError(404, NO_BIRTH_NOTICE, 'No birth notice from a hospital names this person as mother or father (or the child is already registered)');
-    }
-    const ids: string[] = [];
-    for (const notice of res.body.notices) ids.push((await this.createDraft(notice)).registrationId);
-    // The first parent who asks is the requester; asking again changes nothing.
-    await this.db.registration.updateMany({
-      where: { id: { in: ids }, requestedByNid: null },
-      data: { requestedByNid: requesterNid, requestedAt: new Date(), requestChannel: REQUEST_CHANNEL_PORTAL },
-    });
-    return this.listBirthRegistrationRequests(requesterNid);
-  }
-
-  /** The requests made in the portal for children of this parent (asked by them or by the other parent). */
-  async listBirthRegistrationRequests(nid: string) {
-    const rows = await this.db.registration.findMany({
-      where: { requestChannel: { not: null }, OR: [{ motherIdNumber: nid }, { fatherIdNumber: nid }] },
-      orderBy: { requestedAt: 'desc' },
-      take: 20,
-    });
-    return { requests: await Promise.all(rows.map((r) => this.presentRequest(r, nid))) };
-  }
-
-  /** The parent who asked fixes the child's names while it is still a draft (the clerk has not sent it yet). */
-  async updateBirthRegistrationRequest(id: string, dto: BirthRequestNamesDto) {
-    const { requesterNid, ...names } = dto;
-    const reg = await this.db.registration.findUnique({ where: { id } });
-    if (!reg || !reg.requestChannel || (reg.motherIdNumber !== requesterNid && reg.fatherIdNumber !== requesterNid)) {
-      throw apiError(404, ErrorCode.NOT_FOUND, 'No such birth certificate request for this person');
-    }
-    if (reg.requestedByNid !== requesterNid) throw apiError(403, 'NOT_THE_REQUESTER', 'Only the parent who asked can change the names');
-    if (reg.status !== 'DRAFT') throw apiError(409, 'NOT_A_DRAFT', 'The commune has already sent it for confirmation: the names can no longer be changed here');
-    await this.updateDraft(id, names, false); // same rules as the clerk: any ERROR → 422, nothing saved
-    const saved = await this.db.registration.update({ where: { id }, data: { parentEditedAt: new Date() } });
-    return this.presentRequest(saved, requesterNid);
-  }
-
-  private async presentRequest(r: Registration, nid: string) {
-    const fields = this.regFields(r);
-    const issues = (r.issues as unknown as ValidationIssue[]).filter((i) => NAME_FIELDS.includes(i.field));
-    return {
-      registrationId: r.id,
-      notificationRef: r.notificationRef,
-      status: r.status,
-      requestedAt: (r.requestedAt ?? r.createdAt).toISOString(),
-      requestedByYou: r.requestedByNid === nid,
-      canEditNames: r.status === 'DRAFT' && r.requestedByNid === nid,
-      parentEditedAt: r.parentEditedAt?.toISOString() ?? null,
-      lastNameKh: fields.lastNameKh,
-      firstNameKh: fields.firstNameKh,
-      lastNameEn: fields.lastNameEn,
-      firstNameEn: fields.firstNameEn,
-      gender: fields.gender,
-      dob: fields.dob,
-      commune: await this.communeOf(r.communeCode),
-      residenceAtBirth: await this.residence(fields),
-      issues,
-      kidc: r.rootRecordId,
-    };
   }
 
   /** The child, residence and parents of a draft the clerk starts (paper certificate or declaration). */
@@ -1039,13 +986,29 @@ export class MoiService {
     return this.present(reg);
   }
 
-  /** Clerk edit. Validation runs on every edit; any ERROR blocks the save (nothing is written). */
+  /**
+   * Clerk edit. Validation runs on every edit; any ERROR blocks the save (nothing is written). On a hospital birth the
+   * hospital's data and register-backed parents are refused (owned by MOH / GDI). A submitted request may be edited:
+   * any difference from what the parent confirmed sends it back for one re-confirmation (old → new).
+   */
   async updateDraft(id: string, dto: UpdateDraftDto, dryRun: boolean) {
     const reg = await this.db.registration.findUnique({ where: { id } });
     if (!reg) throw apiError(404, ErrorCode.NOT_FOUND, `Registration ${id} not found`);
-    if (reg.status !== 'DRAFT' && reg.status !== NEEDS_VERIFICATION) throw apiError(409, 'NOT_A_DRAFT', `Registration is ${reg.status}`);
+    const submitted = reg.status === REQUEST_STATUS.SUBMITTED || reg.status === REQUEST_STATUS.RECONFIRM;
+    if (reg.status !== 'DRAFT' && reg.status !== NEEDS_VERIFICATION && !submitted) throw apiError(409, 'NOT_A_DRAFT', `Registration is ${reg.status}`);
     const { mother, father, ...scalars } = dto;
     const patch = Object.fromEntries(Object.entries(scalars).filter(([, v]) => v !== undefined)) as Partial<DraftFields>;
+    if (reg.source === REGISTRATION_SOURCE.HOSPITAL) {
+      const locked = await this.lockedFields(reg);
+      const check = checkClerkEdit([...Object.keys(patch), ...(mother ? ['mother'] : []), ...(father ? ['father'] : [])], {
+        motherLocked: locked.includes('mother'),
+        fatherLocked: locked.includes('father'),
+      });
+      if (!check.ok) {
+        const where = check.owner === 'MOH' ? 'The hospital corrects its own notice (the parent reports the mistake in the portal)' : 'Identity data is corrected at GDI';
+        throw apiError(422, check.code, `${check.field} comes from ${check.owner}: it cannot be changed here. ${where}`, { field: check.field, owner: check.owner });
+      }
+    }
     const current = this.regFields(reg);
     const next: DraftFields = { ...current, ...patch };
     // The place of birth defaults to the residence: it follows a new residence unless the clerk set it apart.
@@ -1062,8 +1025,31 @@ export class MoiService {
     if (hasErrors(issues)) {
       throw apiError(422, ErrorCode.VALIDATION_FAILED, 'Draft NOT saved: fix the errors below', { issues, attempted: dto });
     }
-    const saved = await this.db.registration.update({ where: { id }, data: { ...this.toDb(next), issues: json(issues) } });
+    if (!submitted) {
+      const saved = await this.db.registration.update({ where: { id }, data: { ...this.toDb(next), issues: json(issues) } });
+      return this.present(saved);
+    }
+    const confirmed = (reg.confirmedSnapshot as unknown as Record<ClerkEditable, unknown> | null) ?? snapshotOf(current);
+    const outcome = clerkEditOutcome(confirmed, snapshotOf(next));
+    const saved = await this.db.registration.update({
+      where: { id },
+      data: { ...this.toDb(next), issues: json(issues), status: outcome.status, clerkChanges: json(outcome.changes) },
+    });
+    if (outcome.status === REQUEST_STATUS.RECONFIRM && reg.status !== REQUEST_STATUS.RECONFIRM && reg.requestChannel === 'PORTAL' && reg.requestedByNid) {
+      await this.notifyCitizen([reg.requestedByNid], 'BIRTH_REQUEST_RECONFIRM', `/portal?request=${id}`);
+    }
     return this.present(saved);
+  }
+
+  /** A portal notification (a kind and a link: never personal data) for whoever of these people has an account. */
+  async notifyCitizen(nids: string[], kind: NotificationKind, link: string): Promise<number> {
+    try {
+      const res = await this.gateway.call<{ delivered: number }>({ method: 'POST', member: MemberCode.PORTAL, service: ServiceCode.notifyCitizen, body: { nids, kind, link } });
+      return res.body.delivered;
+    } catch (err) {
+      this.log.warn(`notifyCitizen ${kind} failed: ${String(err)}`);
+      return 0;
+    }
   }
 
   /** Parent confirms the draft → CONFIRMED → KIDC + register entry + signed QR. */
@@ -1078,17 +1064,26 @@ export class MoiService {
       }
       throw apiError(403, ErrorCode.NOT_A_PARENT, 'Only the mother or father named on the draft can confirm it');
     }
+    return this.register(reg, { confirmedByNid, confirmedAt: new Date() });
+  }
+
+  /**
+   * Register: CONFIRMED → KIDC + register entry + signed QR. `confirmation` is given when the confirmation happens now
+   * (paper certificates and declarations); a hospital request was confirmed by the informant when it was submitted.
+   */
+  async register(reg: Registration, confirmation: { confirmedByNid: string; confirmedAt: Date } | null, extra: Prisma.RegistrationUpdateInput = {}) {
+    const id = reg.id;
     const fields = this.regFields(reg);
     const issues = await this.validate(fields, { ...(await this.sourceChecks(reg)), excludeRegistrationId: id });
     if (hasErrors(issues)) throw apiError(422, ErrorCode.VALIDATION_FAILED, 'Draft has unresolved errors', { issues });
 
-    const confirmedAt = new Date();
+    const registeredAt = new Date();
     const commune = (await this.areas()).get(reg.communeCode);
     // A digitised paper certificate keeps its own entry (book, number, date, signing chief); a new birth gets the
     // next entry in this year's register book, signed by the current chief.
     const paper = this.paperOf(reg);
     const rec = await this.db.$transaction(async (tx) => {
-      const kidc = await allocateRootRecordId(tx); // KIDC, assigned only now that the parent has confirmed
+      const kidc = await allocateRootRecordId(tx); // KIDC, assigned only now
       const entry = paper
         ? {
             registerBookNo: paper.registerBookNo,
@@ -1098,8 +1093,8 @@ export class MoiService {
             registrarActing: false,
           }
         : {
-            ...(await allocateCertificateNo(tx, reg.communeCode, Number(todayIct(confirmedAt).slice(0, 4)))),
-            registeredAt: confirmedAt,
+            ...(await allocateCertificateNo(tx, reg.communeCode, Number(todayIct(registeredAt).slice(0, 4)))),
+            registeredAt,
             // The chief who signs; the title (មេឃុំ / ចៅសង្កាត់) is derived from the commune type when printing.
             registrarName: commune?.registrarName ?? '',
             registrarActing: commune?.registrarActing ?? false,
@@ -1116,13 +1111,27 @@ export class MoiService {
       });
       await tx.registration.update({
         where: { id },
-        data: { status: 'CONFIRMED', rootRecordId: kidc, confirmedByNid, confirmedAt, issues: json(issues) },
+        data: { ...extra, status: 'CONFIRMED', rootRecordId: kidc, ...(confirmation ?? {}), issues: json(issues) },
       });
       return created;
     });
 
     const qrToken = this.qrFor(rec);
     await this.publishSafe(EventType.RecordCreated, rec.rootRecordId, { kidc: rec.rootRecordId, notificationRef: reg.notificationRef, source: reg.source });
+    // The hospital's notice is now registered: MoI tells MOH over CamDX (setBirthNoticeStatus).
+    if (reg.notificationRef && NOTICE_REF_PATTERN.test(reg.notificationRef)) {
+      try {
+        await this.gateway.call({
+          method: 'POST',
+          member: MemberCode.MOH,
+          service: ServiceCode.setBirthNoticeStatus,
+          path: reg.notificationRef,
+          body: { status: 'REGISTERED', rootRecordId: rec.rootRecordId },
+        });
+      } catch (err) {
+        this.log.warn(`setBirthNoticeStatus REGISTERED for ${reg.notificationRef} failed: ${String(err)}`);
+      }
+    }
     // Family book: a prototype outside the MVP (FEATURE_FAMILY_BOOK). Off, MOI does not call the commune police at all.
     // It adds a newborn; a child digitised from a paper certificate is older and is not added automatically.
     const familyBook = familyBookEnabled() && !paper ? await this.addToFamilyBook(rec) : null;
@@ -1221,6 +1230,7 @@ export class MoiService {
       firstNameEn: rec.firstNameEn,
       dob: dateOnly(rec.dob),
       guardians,
+      subjectNid: (await this.db.nationalIdCitizen.findUnique({ where: { rootRecordId: kidc }, select: { nid: true } }))?.nid ?? null,
     };
   }
 

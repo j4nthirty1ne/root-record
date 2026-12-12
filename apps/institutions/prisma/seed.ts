@@ -4,7 +4,7 @@
  * Seeding is admin tooling, so it writes each schema with that schema's own client.
  */
 import { PrismaPg } from '@prisma/adapter-pg';
-import { FAMILY_RELATIONSHIP, isValidKidc, ParentRecord, parseDateOnly, randomToken, requireEnv, villageChain } from '@rr/shared';
+import { FAMILY_RELATIONSHIP, isValidKidc, ParentRecord, parseDateOnly, randomToken, requireEnv, toIctDateString, villageChain } from '@rr/shared';
 import { PrismaClient as CamdigikeyClient } from '../src/camdigikey/generated/prisma/client';
 import { PrismaClient as PoliceClient } from '../src/commune-police/generated/prisma/client';
 import { PrismaClient as GdiClient } from '../src/gdi-id/generated/prisma/client';
@@ -16,7 +16,7 @@ import { allocateCertificateNo, reserveKidcs } from '../src/moi-registry/root-re
 import { PrismaClient as PassportClient } from '../src/passport/generated/prisma/client';
 import { PrismaClient as PortalClient } from '../src/portal/generated/prisma/client';
 import { loadAdminAreas, withSandboxAreas } from './admin-areas';
-import { CITIZENS, CitizenFixture, HOSPITALS, HOUSEHOLDS, REGISTRARS, SCHOOLS, scenarios, VILLAGES } from './fixtures';
+import { CITIZENS, CitizenFixture, HOSPITALS, HOUSEHOLDS, REGISTRARS, SCHOOLS, scenarios, seedNotices, VILLAGES } from './fixtures';
 
 const adapter = () => new PrismaPg({ connectionString: requireEnv('DATABASE_URL'), max: 2 });
 const moh = new MohClient({ adapter: adapter() });
@@ -29,21 +29,25 @@ const passport = new PassportClient({ adapter: adapter() });
 const police = new PoliceClient({ adapter: adapter() });
 
 async function wipe(): Promise<void> {
+  await moh.noticeCorrectionRequest.deleteMany();
   await moh.birthNotification.deleteMany();
   await moh.hospital.deleteMany();
   await moi.recordRevision.deleteMany();
   await moi.rootRecord.deleteMany();
   await moi.registration.deleteMany();
+  await moi.birthSignal.deleteMany();
+  await moi.consent.deleteMany();
+  await moi.consentRequest.deleteMany();
   await moi.registerBook.deleteMany();
   // moi.issued_kidc is never wiped: a KIDC, once issued, is never reused (not even across demo resets)
   await moi.nationalIdCitizen.deleteMany();
   await moi.adminArea.deleteMany();
-  // The citizen portal starts empty: a person's portal account is made the first time they sign in with CamDigiKey.
-  await portal.consent.deleteMany();
-  await portal.pendingConfirmation.deleteMany();
-  await portal.consentRequest.deleteMany();
+  // The citizen portal starts empty: an account link is made the first time a person signs in with CamDigiKey.
+  await portal.notification.deleteMany();
   await portal.session.deleteMany();
-  await portal.user.deleteMany();
+  await portal.usedAssertion.deleteMany();
+  await portal.userSettings.deleteMany();
+  await portal.accountLink.deleteMany();
   await cdk.session.deleteMany();
   await cdk.user.deleteMany();
   await cdk.kycIdentity.deleteMany();
@@ -177,6 +181,35 @@ async function main(): Promise<void> {
     });
   }
 
+  // Confirmed Flow 1: hospital notices waiting at MOH, and the birth signal MoI got for each (no names, no ID numbers).
+  const notices = seedNotices();
+  for (const n of notices) {
+    const hospital = HOSPITALS.find((h) => h.id === n.hospitalId)!;
+    const home = chainOf(n.residenceVillageCode, `residence of notice ${n.reference}`);
+    const signalledAt = new Date(n.birthAt.getTime() + 2 * 3_600_000);
+    await moh.birthNotification.create({
+      data: {
+        reference: n.reference,
+        hospitalId: n.hospitalId,
+        motherNid: n.motherNid,
+        fatherNid: n.fatherNid,
+        childGender: n.childGender,
+        birthAt: n.birthAt,
+        placeOfDeliveryCode: hospital.placeCode,
+        parentsResidenceProvinceCode: home.province.code,
+        parentsResidenceDistrictCode: home.district.code,
+        parentsResidenceCommuneCode: home.commune.code,
+        parentsResidenceVillageCode: home.village.code,
+        birthWeightGrams: n.birthWeightGrams,
+        signalledAt,
+        createdAt: signalledAt,
+      },
+    });
+    await moi.birthSignal.create({
+      data: { noticeRef: n.reference, residenceCommuneCode: home.commune.code, birthDate: parseDateOnly(toIctDateString(n.birthAt)), receivedAt: signalledAt },
+    });
+  }
+
   // CamDigiKey accounts: only people with a national ID card (an account is opened with one). The teens in scenarios
   // D and E have none yet, so a parent approves for them in the portal until they get a card, register with CamDigiKey
   // and sign in to the portal themselves.
@@ -249,7 +282,8 @@ async function main(): Promise<void> {
 
   console.log(
     `institutions seeded: ${areaRows.length} admin areas (${source}), ${HOSPITALS.length} hospitals, ${SCHOOLS.length} schools, ${CITIZENS.length} citizens ` +
-      `(also KYC identities), ${HOUSEHOLDS.length} family books, birth records ${s.records.map((r) => `${r.key}=${r.kidc}`).join(' ')}`,
+      `(also KYC identities), ${HOUSEHOLDS.length} family books, birth records ${s.records.map((r) => `${r.key}=${r.kidc}`).join(' ')}, ` +
+      `hospital notices ${notices.map((n) => `${n.key}=${n.reference}`).join(' ')}`,
   );
 }
 

@@ -143,6 +143,53 @@ function shiftDays(date: string, days: number): string {
   return new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 }
 
+/**
+ * Hospital notices waiting at MOH (confirmed Flow 1), each with the birth signal MoI received: one ready to be claimed,
+ * one unclaimed 25 days after the birth (highlighted at the commune, with “រំលឹក”), and one with a wrong birth time
+ * (03:15 instead of 13:15) for the hospital-correction path.
+ */
+export function seedNotices(today: string = todayIct()) {
+  const at = (daysAgo: number, hhmm: string) => new Date(`${shiftDays(today, -daysAgo)}T${hhmm}:00+07:00`);
+  return [
+    {
+      key: 'READY' as const,
+      reference: 'BN-RDY00001',
+      hospitalId: 'H-PP-001',
+      motherNid: NID.C_MOTHER,
+      fatherNid: NID.C_FATHER,
+      childGender: 'F' as const,
+      birthAt: at(2, '09:40'),
+      birthWeightGrams: 3100,
+      residenceVillageCode: VILLAGES['120101']!,
+    },
+    {
+      key: 'UNCLAIMED' as const,
+      reference: 'BN-OLD00025',
+      hospitalId: 'H-PP-001',
+      motherNid: NID.E_MOTHER,
+      fatherNid: NID.E_FATHER,
+      childGender: 'M' as const,
+      birthAt: at(25, '22:10'),
+      birthWeightGrams: 2950,
+      residenceVillageCode: VILLAGES['120202']!,
+    },
+    {
+      key: 'WRONG_TIME' as const,
+      reference: 'BN-FIX00303',
+      hospitalId: 'H-SR-001',
+      motherNid: NID.D_MOTHER,
+      fatherNid: NID.D_FATHER,
+      childGender: 'F' as const,
+      // The hospital wrote 03:15; the baby was born at 13:15 (the parent reports it, the hospital corrects it).
+      birthAt: at(4, '03:15'),
+      correctBirthAt: at(4, '13:15'),
+      birthWeightGrams: 3300,
+      residenceVillageCode: VILLAGES['171002']!,
+    },
+  ];
+}
+export type SeedNotice = ReturnType<typeof seedNotices>[number];
+
 export interface SeededRecord {
   key: 'C' | 'D' | 'E';
   kidc: string;
@@ -225,7 +272,7 @@ export function scenarios(today: string = todayIct()) {
     D: records[1]!,
     E: records[2]!,
     /**
-     * New births used by the demo (scenarios A and B), as the hospital sends them. Both babies are delivered at
+     * New births used by the demo (scenarios A and B), as the hospital records them (no names). Both babies are delivered at
      * Calmette (village 12020203, សង្កាត់វត្តភ្នំ); the notice goes to the commune of the parents' residence.
      */
     births: {
@@ -237,10 +284,6 @@ export function scenarios(today: string = todayIct()) {
         // The family lives in សង្កាត់ទន្លេបាសាក់ (Tonle Basak), not in the hospital's sangkat.
         parentsResidence: adminCodesOfVillage(VILLAGES['120101']!),
         birthWeightGrams: 3250,
-        proposedLastNameKh: 'កែវ',
-        proposedFirstNameKh: 'សុវណ្ណ',
-        proposedLastNameEn: 'KEO',
-        proposedFirstNameEn: 'SOVANN',
       },
       B: {
         hospitalId: 'H-PP-001',
@@ -248,11 +291,12 @@ export function scenarios(today: string = todayIct()) {
         childGender: 'F' as const,
         parentsResidence: adminCodesOfVillage(VILLAGES['120202']!),
         birthWeightGrams: 2900,
-        proposedLastNameKh: 'ចាន់',
-        proposedFirstNameKh: 'សុភា',
-        proposedLastNameEn: 'CHAN',
-        proposedFirstNameEn: 'SOPHEA',
       },
+    },
+    /** The child's names the parent types in the portal (the hospital notice carries no names). */
+    childNames: {
+      A: { lastNameKh: 'កែវ', firstNameKh: 'សុវណ្ណ', lastNameEn: 'KEO', firstNameEn: 'SOVANN' },
+      B: { lastNameKh: 'ចាន់', firstNameKh: 'សុភា', lastNameEn: 'CHAN', firstNameEn: 'SOPHEA' },
     },
   };
 }

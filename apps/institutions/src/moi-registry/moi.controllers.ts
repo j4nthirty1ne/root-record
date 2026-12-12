@@ -6,13 +6,44 @@ import { IsInt, IsOptional, IsString, Matches, Min } from 'class-validator';
 import { apiError } from '../common/api-error';
 import { NationalIdCardDto, RootRecordDto } from '../common/api-docs';
 import { GatewayRequest, GatewayRequestGuard } from '../common/gateway-request.guard';
-import { BirthRequestBodyDto, BirthRequestNamesDto, CorrectionDto, CreateDeclarationDto, CreatePaperDraftDto, ParentConfirmDto, RegisterNationalIdDto, UpdateDraftDto, VerifyRegisterBookDto } from './dto';
+import {
+  BirthRequestFillDto,
+  BirthSignalInDto,
+  ConfirmBirthRequestDto,
+  ConsentCollectDto,
+  ConsentCreateDto,
+  ConsentDecisionDto,
+  ConsentRevokeDto,
+  CorrectionDto,
+  CreateDeclarationDto,
+  CreatePaperDraftDto,
+  OfficeStartDto,
+  ParentConfirmDto,
+  RegisterNationalIdDto,
+  StartBirthRequestDto,
+  ThumbprintDto,
+  UpdateBirthRequestDto,
+  UpdateDraftDto,
+  VerifyRegisterBookDto,
+} from './dto';
+import { BirthRequestService } from './birth-requests.service';
+import { ConsentStoreService } from './consent-store.service';
 import {
   AdminAreaDto,
   AdminAreaWithPathDto,
+  ApproveResultDto,
   BirthRequestDto,
   BirthRequestsDto,
   CertificateDto,
+  ClerkRegistrationDto,
+  CollectedTokenDto,
+  ConfirmationListDto,
+  GdiIdentityDto,
+  ReminderDto,
+  SignalAckDto,
+  StoredConsentDto,
+  StoredConsentsForPersonDto,
+  UnclaimedNoticeDto,
   ChildrenDto,
   CitizenSummaryDto,
   ClerkRecordDto,
@@ -53,7 +84,10 @@ function onlyPortal(req: GatewayRequest, message = 'Only the citizen portal may 
 @ApiTags('moi-registry')
 @Controller('moi/registrations')
 export class RegistrationsController {
-  constructor(private readonly moi: MoiService) {}
+  constructor(
+    private readonly moi: MoiService,
+    private readonly requests: BirthRequestService,
+  ) {}
 
   @Get()
   @ApiOperation({ summary: '[clerk] Registrar inbox: hospital notifications, digitised paper certificates and births declared at the commune' })
@@ -62,43 +96,42 @@ export class RegistrationsController {
     return this.moi.listRegistrations((q.status ?? '').split(',').filter(Boolean), q.commune);
   }
 
-  // Citizen portal requests. Declared before the ':id' routes so 'requests' is not read as an id.
-  @Post('requests')
-  @UseGuards(GatewayRequestGuard)
-  @ApiSecurity('gateway-signature')
-  @ApiOperation({
-    summary:
-      '[gateway only, citizen portal] A parent asks for the birth certificate in the citizen portal. MoI pulls the hospital notices naming them from MoH (findBirthNotices) and creates the draft for the commune of the parents’ residence. No notice → 404 NO_BIRTH_NOTICE; asking again returns the same drafts',
-  })
-  @ApiCreatedResponse({ type: BirthRequestsDto })
-  requestBirthRegistration(@Body() dto: BirthRequestBodyDto, @Req() req: GatewayRequest) {
-    onlyPortal(req);
-    return this.moi.requestBirthRegistration(dto.requesterNid);
+  // The commune office: the clerk opens the same request form for the family. Declared before the ':id' routes.
+  @Post('office-requests')
+  @ApiOperation({ summary: '[clerk] Commune office: open the request form for the parent at the counter (notice reference, or mother ID + birth date + hospital)' })
+  @ApiCreatedResponse({ type: BirthRequestDto })
+  officeStart(@Body() dto: OfficeStartDto) {
+    return this.requests.start({ requesterNid: dto.informantNid, channel: 'COMMUNE_OFFICE', noticeRef: dto.noticeRef, match: dto.match });
   }
 
-  @Get('requests')
-  @UseGuards(GatewayRequestGuard)
-  @ApiSecurity('gateway-signature')
-  @ApiOperation({ summary: '[gateway only, citizen portal] The portal requests for children of this parent, with their status' })
-  @ApiQuery({ name: 'requesterNid', example: '100000004' })
-  @ApiOkResponse({ type: BirthRequestsDto })
-  listBirthRegistrationRequests(@Query('requesterNid') requesterNid: string, @Req() req: GatewayRequest) {
-    onlyPortal(req);
-    if (!/^\d{9}$/.test(requesterNid ?? '')) throw apiError(400, ErrorCode.VALIDATION_FAILED, 'requesterNid must be a 9-digit ID number');
-    return this.moi.listBirthRegistrationRequests(requesterNid);
-  }
-
-  @Patch('requests/:id')
-  @UseGuards(GatewayRequestGuard)
-  @ApiSecurity('gateway-signature')
-  @ApiOperation({
-    summary:
-      '[gateway only, citizen portal] The parent who asked fixes the child’s names while it is a draft. Same rules as the clerk: any ERROR → 422, nothing saved. Another person → 403 NOT_THE_REQUESTER; already sent → 409 NOT_A_DRAFT',
-  })
+  @Get('office-requests/:id')
+  @ApiOperation({ summary: '[clerk] Commune office: the request with its full preview (MOH and GDI data pulled for this view)' })
   @ApiOkResponse({ type: BirthRequestDto })
-  updateBirthRegistrationRequest(@Param('id') id: string, @Body() dto: BirthRequestNamesDto, @Req() req: GatewayRequest) {
-    onlyPortal(req);
-    return this.moi.updateBirthRegistrationRequest(id, dto);
+  officeView(@Param('id') id: string) {
+    return this.requests.officeView(id);
+  }
+
+  @Patch('office-requests/:id')
+  @ApiOperation({ summary: '[clerk] Commune office: enter the child’s name the family gives (hospital and identity data are refused)' })
+  @ApiOkResponse({ type: BirthRequestDto })
+  officeUpdate(@Param('id') id: string, @Body() dto: BirthRequestFillDto) {
+    return this.requests.officeUpdate(id, { ...dto });
+  }
+
+  @Post('office-requests/:id/submit')
+  @HttpCode(200)
+  @ApiOperation({ summary: '[clerk] Commune office: the informant confirms with a thumbprint on the printed form (method THUMBPRINT) → SUBMITTED' })
+  @ApiOkResponse({ type: BirthRequestDto })
+  officeSubmit(@Param('id') id: string, @Body() _dto: ThumbprintDto) {
+    return this.requests.officeSubmit(id);
+  }
+
+  @Post('office-requests/:id/reconfirm')
+  @HttpCode(200)
+  @ApiOperation({ summary: '[clerk] Commune office: the informant re-confirms the clerk’s changes with a thumbprint → registered' })
+  @ApiOkResponse({ type: BirthRequestDto })
+  officeReconfirm(@Param('id') id: string, @Body() _dto: ThumbprintDto) {
+    return this.requests.officeReconfirm(id);
   }
 
   @Post('paper')
@@ -122,14 +155,28 @@ export class RegistrationsController {
   }
 
   @Get(':id')
-  @ApiOperation({ summary: '[clerk] Get a draft/confirmed registration with validation issues' })
-  @ApiOkResponse({ type: RegistrationDto })
+  @ApiOperation({ summary: '[clerk] A registration with its validation issues, and the automatic checks of a submitted hospital request' })
+  @ApiOkResponse({ type: ClerkRegistrationDto })
   get(@Param('id') id: string) {
-    return this.moi.getDraft(id);
+    return this.requests.clerkView(id);
+  }
+
+  @Post(':id/approve')
+  @HttpCode(200)
+  @ApiOperation({
+    summary:
+      '[clerk] Approve a submitted request: the automatic checks run again, then it is registered directly (KIDC, register entry, certificate, QR; MOH told). Clerk changes waiting for the parent → 409 AWAITING_RECONFIRMATION',
+  })
+  @ApiOkResponse({ type: ApproveResultDto })
+  approve(@Param('id') id: string) {
+    return this.requests.approve(id);
   }
 
   @Patch(':id')
-  @ApiOperation({ summary: '[clerk] Edit a draft. Validation runs first; any ERROR → 422 and nothing is saved' })
+  @ApiOperation({
+    summary:
+      '[clerk] Edit a draft or a submitted request. Validation runs first; any ERROR → 422 and nothing is saved. Hospital data → 422 FIELD_OWNED_BY_MOH; register-backed parents → 422 FIELD_OWNED_BY_GDI. A change to a submitted request → AWAITING_RECONFIRMATION (old → new)',
+  })
   @ApiOkResponse({ type: RegistrationDto })
   update(@Param('id') id: string, @Body() dto: UpdateDraftDto) {
     return this.moi.updateDraft(id, dto, false);
@@ -156,7 +203,7 @@ export class RegistrationsController {
 
   @Post(':id/send-to-parents')
   @HttpCode(200)
-  @ApiOperation({ summary: '[clerk] Validate, set AWAITING_PARENT and ask for confirmation in the citizen portal (event): a parent, or the person themself from 15 with an ID card. NEEDS_VERIFICATION → 409' })
+  @ApiOperation({ summary: '[clerk] Paper certificate or declaration: validate, set AWAITING_PARENT and ask for confirmation in the citizen portal (event): a parent, or the person themself from 15 with an ID card. NEEDS_VERIFICATION → 409' })
   @ApiOkResponse({ type: RegistrationDto })
   sendToParents(@Param('id') id: string) {
     return this.moi.sendToParents(id);
@@ -288,7 +335,35 @@ export class ClerkRecordsController {
 @ApiTags('moi-registry')
 @Controller('moi')
 export class MoiPeopleController {
-  constructor(private readonly moi: MoiService) {}
+  constructor(
+    private readonly moi: MoiService,
+    private readonly requests: BirthRequestService,
+  ) {}
+
+  @Get('id-register/:nid')
+  @UseGuards(GatewayRequestGuard)
+  @ApiSecurity('gateway-signature')
+  @ApiOperation({
+    summary:
+      '[gateway only, GDI getParentIdentity, MoI as client] A parent from the national ID register (GDI, a department of MoI): names, date of birth, nationality, place of birth, residence',
+  })
+  @ApiOkResponse({ type: GdiIdentityDto })
+  idRegister(@Param('nid') nid: string, @Req() req: GatewayRequest) {
+    if (!req.gateway?.client.includes('/MOI/')) throw apiError(403, ErrorCode.ACCESS_DENIED, 'Only the civil registry (MoI) reads parents from the ID register here');
+    return this.requests.idRegisterIdentity(nid);
+  }
+
+  @Get('confirmations')
+  @UseGuards(GatewayRequestGuard)
+  @ApiSecurity('gateway-signature')
+  @ApiOperation({ summary: '[gateway only, citizen portal] Births waiting for this person’s confirmation (paper certificates and declarations), and the ones they confirmed' })
+  @ApiQuery({ name: 'nid', example: '100000004' })
+  @ApiOkResponse({ type: ConfirmationListDto })
+  confirmations(@Query('nid') nid: string, @Req() req: GatewayRequest) {
+    onlyPortal(req);
+    if (!/^\d{9}$/.test(nid ?? '')) throw apiError(400, ErrorCode.VALIDATION_FAILED, 'nid must be a 9-digit ID number');
+    return this.requests.confirmations(nid);
+  }
 
   @Get('citizens/:nid/summary')
   @UseGuards(GatewayRequestGuard)
@@ -362,3 +437,173 @@ export class MoiPublicController {
     return this.moi.getArea(code);
   }
 }
+
+const nidQuery = (nid: string | undefined) => {
+  if (!/^\d{9}$/.test(nid ?? '')) throw apiError(400, ErrorCode.VALIDATION_FAILED, 'requesterNid must be a 9-digit ID number');
+  return nid!;
+};
+
+/** Confirmed Flow 1, for the citizen portal (gateway only). The requester's ID number comes from the portal session. */
+@ApiTags('moi-registry')
+@Controller('moi/birth-requests')
+@UseGuards(GatewayRequestGuard)
+@ApiSecurity('gateway-signature')
+export class BirthRequestsController {
+  constructor(private readonly requests: BirthRequestService) {}
+
+  @Post()
+  @ApiOperation({
+    summary:
+      '[gateway only, citizen portal] startBirthRequest: with the notice reference (or mother ID + birth date + hospital). MoI pulls the notice from MOH; not named on it → 404 NO_BIRTH_NOTICE; over 30 days → 409 LATE_REGISTRATION. A DRAFT_UNSUBMITTED request in MOI DB, owned by the parent',
+  })
+  @ApiCreatedResponse({ type: BirthRequestDto })
+  start(@Body() dto: StartBirthRequestDto, @Req() req: GatewayRequest) {
+    onlyPortal(req);
+    return this.requests.start({ requesterNid: dto.requesterNid, channel: 'PORTAL', noticeRef: dto.noticeRef, match: dto.match });
+  }
+
+  @Get()
+  @ApiOperation({ summary: '[gateway only, citizen portal] listBirthRequests: the requests for children of this parent' })
+  @ApiQuery({ name: 'requesterNid', example: '100000004' })
+  @ApiOkResponse({ type: BirthRequestsDto })
+  list(@Query('requesterNid') requesterNid: string, @Req() req: GatewayRequest) {
+    onlyPortal(req);
+    return this.requests.list(nidQuery(requesterNid));
+  }
+
+  @Get(':id')
+  @ApiOperation({ summary: '[gateway only, citizen portal] getBirthRequest: the full preview; while unsubmitted, MOH and GDI data are pulled again for this view' })
+  @ApiQuery({ name: 'requesterNid', example: '100000004' })
+  @ApiOkResponse({ type: BirthRequestDto })
+  view(@Param('id') id: string, @Query('requesterNid') requesterNid: string, @Req() req: GatewayRequest) {
+    onlyPortal(req);
+    return this.requests.view(id, nidQuery(requesterNid));
+  }
+
+  @Patch(':id')
+  @ApiOperation({
+    summary:
+      '[gateway only, citizen portal] updateBirthRequest: the child’s name (and a missing father ID number). Hospital data → 422 FIELD_OWNED_BY_MOH; identity data → 422 FIELD_OWNED_BY_GDI; a name that breaks a rule → 422',
+  })
+  @ApiOkResponse({ type: BirthRequestDto })
+  update(@Param('id') id: string, @Body() dto: UpdateBirthRequestDto, @Req() req: GatewayRequest) {
+    onlyPortal(req);
+    const { requesterNid, ...patch } = dto;
+    return this.requests.update(id, requesterNid, patch);
+  }
+
+  @Post(':id/submit')
+  @HttpCode(200)
+  @ApiOperation({
+    summary:
+      '[gateway only, citizen portal] submitBirthRequest: confirm and submit with CamDigiKey (the informant’s confirmation). MoI stores the notice fields it used + version/hash, routes it to the residence commune, marks the notice claimed and tells MOH',
+  })
+  @ApiOkResponse({ type: BirthRequestDto })
+  submit(@Param('id') id: string, @Body() dto: ConfirmBirthRequestDto, @Req() req: GatewayRequest) {
+    onlyPortal(req);
+    return this.requests.submit(id, dto.requesterNid, dto.confirmation);
+  }
+
+  @Post(':id/reconfirm')
+  @HttpCode(200)
+  @ApiOperation({ summary: '[gateway only, citizen portal] reconfirmBirthRequest: re-confirm the clerk’s changes once (old → new) with CamDigiKey → registered' })
+  @ApiOkResponse({ type: BirthRequestDto })
+  reconfirm(@Param('id') id: string, @Body() dto: ConfirmBirthRequestDto, @Req() req: GatewayRequest) {
+    onlyPortal(req);
+    return this.requests.reconfirm(id, dto.requesterNid, dto.confirmation);
+  }
+}
+
+/** Birth signals from MOH, kept as "unclaimed notices" for the commune. */
+@ApiTags('moi-registry')
+@Controller('moi/birth-signals')
+export class BirthSignalsController {
+  constructor(private readonly requests: BirthRequestService) {}
+
+  @Post()
+  @UseGuards(GatewayRequestGuard)
+  @ApiSecurity('gateway-signature')
+  @ApiOperation({ summary: '[gateway only, MOH] sendBirthSignal: { noticeRef, residenceCommuneCode, birthDate } — no names, no ID numbers (any other field → 400)' })
+  @ApiCreatedResponse({ type: SignalAckDto })
+  receive(@Body() dto: BirthSignalInDto, @Req() req: GatewayRequest) {
+    if (!req.gateway?.client.includes('/MOH/')) throw apiError(403, ErrorCode.ACCESS_DENIED, 'Only MOH sends birth signals');
+    return this.requests.receiveSignal({ ...dto });
+  }
+
+  @Get()
+  @ApiOperation({ summary: '[clerk] Unclaimed notices (oldest birth first): 20+ days → highlighted with “រំលឹក”; 30+ days → late registration' })
+  @ApiQuery({ name: 'commune', required: false, example: '120101' })
+  @ApiOkResponse({ type: [UnclaimedNoticeDto] })
+  unclaimed(@Query('commune') commune?: string) {
+    return this.requests.unclaimed(commune || undefined);
+  }
+
+  @Post(':ref/remind')
+  @HttpCode(200)
+  @ApiOperation({ summary: '[clerk] រំលឹក: MoI asks MOH (remindBirthNotice) to remind the mother: a portal notification, or “contact via the village chief”' })
+  @ApiOkResponse({ type: ReminderDto })
+  remind(@Param('ref') ref: string) {
+    return this.requests.remind(ref);
+  }
+}
+
+/** Consent requests and decisions: captured in the citizen portal, stored here (gateway only, the portal). */
+@ApiTags('moi-registry')
+@Controller('moi/consents')
+@UseGuards(GatewayRequestGuard)
+@ApiSecurity('gateway-signature')
+export class ConsentStoreController {
+  constructor(private readonly store: ConsentStoreService) {}
+
+  @Post('requests')
+  @ApiOperation({ summary: '[gateway only, citizen portal] storeConsentRequest: store a consent request (subject and guardians from the root record)' })
+  @ApiCreatedResponse({ type: StoredConsentDto })
+  create(@Body() dto: ConsentCreateDto, @Req() req: GatewayRequest) {
+    onlyPortal(req);
+    return this.store.create(dto);
+  }
+
+  @Get('requests')
+  @ApiOperation({ summary: '[gateway only, citizen portal] listStoredConsents: for a person (?nid & ?rootRecordId: pending + decided) or a subject (?subject)' })
+  @ApiQuery({ name: 'nid', required: false })
+  @ApiQuery({ name: 'rootRecordId', required: false })
+  @ApiQuery({ name: 'subject', required: false })
+  @ApiOkResponse({ type: StoredConsentsForPersonDto, description: 'With ?subject: StoredConsentsDto' })
+  list(@Req() req: GatewayRequest, @Query('nid') nid?: string, @Query('rootRecordId') rootRecordId?: string, @Query('subject') subject?: string) {
+    onlyPortal(req);
+    if (subject) return this.store.forSubject(subject);
+    return this.store.forPerson(nid || null, rootRecordId || null);
+  }
+
+  @Get('requests/:id')
+  @ApiOkResponse({ type: StoredConsentDto })
+  get(@Param('id') id: string, @Req() req: GatewayRequest) {
+    onlyPortal(req);
+    return this.store.get(id);
+  }
+
+  @Post('requests/:id/decision')
+  @HttpCode(200)
+  @ApiOkResponse({ type: StoredConsentDto })
+  decide(@Param('id') id: string, @Body() dto: ConsentDecisionDto, @Req() req: GatewayRequest) {
+    onlyPortal(req);
+    return this.store.decide(id, dto);
+  }
+
+  @Post('requests/:id/revoke')
+  @HttpCode(200)
+  @ApiOkResponse({ type: StoredConsentDto })
+  revoke(@Param('id') id: string, @Body() dto: ConsentRevokeDto, @Req() req: GatewayRequest) {
+    onlyPortal(req);
+    return this.store.revoke(id, dto.revokedAt);
+  }
+
+  @Post('requests/:id/collect')
+  @HttpCode(200)
+  @ApiOkResponse({ type: CollectedTokenDto })
+  collect(@Param('id') id: string, @Body() dto: ConsentCollectDto, @Req() req: GatewayRequest) {
+    onlyPortal(req);
+    return this.store.collect(id, dto.requesterMember);
+  }
+}
+
