@@ -51,7 +51,7 @@
             }
           }
         },
-        "summary": "Ask the family (CamDigiKey, via CamDX) for the fields a school needs",
+        "summary": "Ask the family (citizen portal, via CamDX) for the fields a school needs",
         "tags": [
           "moeys-school"
         ]

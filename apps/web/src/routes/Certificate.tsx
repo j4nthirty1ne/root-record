@@ -3,7 +3,7 @@ import { ArrowLeft, Printer } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, useParams } from 'react-router';
+import { Link, useParams, useSearchParams } from 'react-router';
 import { call, inst, type I } from '../api/client';
 import { explain } from '../lib/errors';
 import { fullNameEn, fullNameKh, placeText } from '../lib/fields';
@@ -45,9 +45,12 @@ function Row({ kh, en, children }: { kh: string; en: string; children: ReactNode
  * residence at birth, "done at … on …", the commune/sangkat chief (title from the commune type) and
  * signature. Prototype: no emblem, seal or motto; watermarked; KIDC and QR added.
  */
-export default function Certificate() {
+export default function Certificate({ from = 'commune' }: { from?: 'commune' | 'portal' }) {
   const { t } = useTranslation();
   const { rootRecordId = '' } = useParams();
+  const [params] = useSearchParams();
+  const as = params.get('as');
+  const back = from === 'portal' ? { to: as ? `/portal?as=${encodeURIComponent(as)}` : '/portal', label: t('portal.back') } : { to: '/commune?tab=records', label: t('commune.records') };
   const { date } = usePrefs();
   const q = useQuery({
     queryKey: ['live', 'certificate', rootRecordId],
@@ -65,10 +68,10 @@ export default function Certificate() {
   ];
 
   return (
-    <Shell inst="commune" title={t('commune.certificateTitle')}>
+    <Shell inst={from} title={t('commune.certificateTitle')}>
       <div className="no-print mb-4 flex items-center justify-between">
-        <Link to="/commune?tab=records" className="inline-flex items-center gap-1 font-semibold text-accent">
-          <ArrowLeft className="size-4" /> {t('commune.records')}
+        <Link to={back.to} className="inline-flex items-center gap-1 font-semibold text-accent">
+          <ArrowLeft className="size-4" /> {back.label}
         </Link>
         <Button icon={<Printer className="size-4" />} onClick={() => window.print()} disabled={!q.data}>
           {t('common.print')}

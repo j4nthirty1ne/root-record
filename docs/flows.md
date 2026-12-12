@@ -6,9 +6,15 @@ how the prototype works. See the [README](../README.md) for the data model and A
 
 1. [System overview](#1-system-overview)
 2. [Birth registration](#2-birth-registration)
+   - [Who owns which data](#who-owns-which-data)
+   - [Main flow](#main-flow)
+   - [Who fixes which mistake](#who-fixes-which-mistake)
+   - [Exceptions](#exceptions)
+   - [Parents at the commune office](#parents-at-the-commune-office)
+   - [The portal stores no personal data](#the-portal-stores-no-personal-data)
    - [Existing paper certificate](#existing-paper-certificate)
    - [Birth declared at the commune](#birth-declared-at-the-commune)
-   - [Who confirms in CamDigiKey](#who-confirms-in-camdigikey)
+   - [Who confirms in the portal](#who-confirms-in-the-portal)
    - [Family book after birth (future plan)](#family-book-after-birth-future-plan)
 3. [Reusing the record (school, ID office, passport)](#3-reusing-the-record-school-id-office-passport)
 4. [Corrections](#4-corrections)
@@ -39,8 +45,9 @@ flowchart LR
 
   subgraph INST["Institutions :4100 (one schema each)"]
     MOH[MoH hospital]
-    MOI[MoI commune registry<br/>owns the birth record]
-    CDK[CamDigiKey<br/>consent + KYC]
+    MOI[MoI commune registry<br/>owns the birth record,<br/>drafts and consent]
+    PTL[Citizen portal<br/>front door, stores no personal data]
+    CDK[CamDigiKey<br/>identity only: eKYC, sign-in, ID card]
     MOEYS[MoEYS school]
     GDI[GDI ID office]
     PASS[Passport office]
@@ -53,6 +60,8 @@ flowchart LR
   PASS <--> GW
   POL <--> GW
   CDK <--> GW
+  PTL <--> GW
+  CDK -. identity assertion, once .-> PTL
   GW <--> MOI
   MOEYS -. direct call refused 403 .-> MOI
   Web --> INST
@@ -61,43 +70,133 @@ flowchart LR
 
 ## 2. Birth registration
 
-The hospital notifies the commune, the commune checks the draft, and a parent confirms in CamDigiKey. Only then does
-MoI issue the KIDC, the register entry and the signed QR.
+Getting a birth certificate (Flow 1). The hospital keeps its notice and gives the mother a slip. The commune gets only a
+birth signal. The parent starts the request in the citizen portal with the slip and types only the child's name. MoI
+pulls everything else from the institution that owns it. The parent submits with CamDigiKey, and the commune checks and
+approves.
+
+### Who owns which data
+
+| Data | Owner | Where it is stored | Who may change it |
+|---|---|---|---|
+| Birth notice: sex, date and time of birth, weight, place of delivery | Hospital (MOH) | MOH schema, with a version number | Only the hospital, through a correction request |
+| Parents' identity: names, date of birth, nationality, ID number | GDI (national ID register) | GDI | Only GDI, through its own correction process |
+| Birth record, request draft, informant's confirmation, consent | Commune (MoI) | MoI schema (a draft is `DRAFT_UNSUBMITTED`) | The parent: the child's name, before submitting. The clerk: the record, then the parent re-confirms once |
+| Who is signing in | CamDigiKey | CamDigiKey | eKYC only: it proves who the person is |
+| Session, account link, notifications, settings | Citizen portal | Portal schema, with no personal data | — |
+
+CamDX connects these systems. Every call is signed and logged in the gateway's audit log, which stores field names only.
+
+### Main flow
 
 ```mermaid
 sequenceDiagram
   autonumber
-  participant H as Hospital (MoH)
+  participant H as Hospital (MOH)
   participant G as CamDX gateway
   participant M as Commune (MoI)
+  participant I as GDI (ID register)
   participant C as CamDigiKey
-  participant P as Parent phone
-  participant V as Public verify
+  participant W as Citizen portal
+  participant P as Parent
 
-  H->>G: createDraft (names Kh/Latin, gender, birth time, parent ID numbers)
-  Note over H: Birth weight and hospital name stay at MoH
+  H->>H: Save the notice (RECORDED, version 1)
+  H-->>P: Slip: reference BN-… and a QR
+  H->>G: sendBirthSignal { noticeRef, residenceCommuneCode, birthDate }
+  G->>M: signal only, no names and no ID numbers
+  M->>M: Unclaimed notice
+  P->>W: Login with CamDigiKey (or the clerk opens the same form at the commune office)
+  C-->>W: identity assertion (eKYC)
+  P->>W: Reference from the slip (fallback: mother ID + birth date + hospital)
+  W->>G: startBirthRequest { requesterNid = the signed-in person }
   G->>M: signed request
-  M->>M: Fill both parents from the ID register<br/>Residence from mother, lunar date computed
-  M->>M: Validate (names, gender, DOB, parent age, duplicates…)
-  M-->>H: Draft + issues
-
-  loop Clerk edits
-    M->>M: Re-validate. Errors block saving
+  M->>G: getBirthNotice (read-only)
+  G->>H: only a parent named on the notice gets it
+  H-->>M: notice (version n) → preview "ពី MOH ✓", locked
+  M->>G: getParentIdentity (mother, father)
+  G->>I: by ID number
+  I-->>M: identity → preview "ពី GDI ✓", locked
+  M-->>W: DRAFT_UNSUBMITTED in the MOI DB (the portal stores nothing of it)
+  P->>W: Child's name (Khmer + Latin) → full preview
+  P->>C: Approve in CamDigiKey = the informant's confirmation
+  W->>G: submitBirthRequest { assertion }
+  G->>M: confirmedAt, method CAMDIGIKEY → SUBMITTED, notice claimed
+  M->>G: setBirthNoticeStatus CLAIMED
+  G->>H: claimed
+  M->>M: Automatic checks: ref valid at MOH, IDs valid at GDI,<br/>30-day rule, duplicate, marriage record
+  alt The clerk approves
+    M->>M: KIDC + record + certificate + signed QR (CONFIRMED)
+  else The clerk changes a field
+    M-->>W: AWAITING_RECONFIRMATION with old → new
+    P->>W: Re-confirm once with CamDigiKey (office request: in the portal too, or a thumbprint at the counter)
+    W->>G: reconfirmBirthRequest
+    G->>M: registered: KIDC + record + certificate + QR
   end
-
-  M->>G: event registration.awaiting_parent
-  G->>C: deliver
-  C->>P: "Confirm your baby's birth registration"
-  P->>C: Confirm
-  C->>G: confirmRegistration
-  G->>M: signed request
-  M->>M: Issue KIDC + register book 01/2026, certificate 0001<br/>registrar, signed QR
-  M->>G: event record.created
-  G->>H: notification linked to the KIDC
-
-  V->>M: Scan certificate QR
-  M-->>V: valid · commune · issue date (no personal data)
+  M->>G: setBirthNoticeStatus REGISTERED
+  G->>H: registered (linked to the KIDC)
+  M->>G: notifyCitizen BIRTH_REGISTERED (a kind and a link only)
+  G->>W: notification
 ```
+
+The CamDX lane in the presenter shows these calls: the birth signal (`sendBirthSignal`), the notice pull
+(`getBirthNotice`), the GDI pull (`getParentIdentity`), the status updates (`setBirthNoticeStatus`) and the hospital
+correction request (`reportBirthNoticeMistake`).
+
+### Who fixes which mistake
+
+| Mistake | Who fixes it | How |
+|---|---|---|
+| The child's name | The parent | Before submitting: it is the only field the parent types. A Latin spelling that does not match the Khmer name is refused (`NAME_ROMANISATION_MISMATCH`) |
+| Hospital data (sex, birth time, weight, place of delivery) | The hospital | The parent clicks "រាយការណ៍កំហុស". A correction request appears in the hospital's "សំណើកែតម្រូវ" panel. The hospital corrects its notice (new version), and the preview pulls the new version. Neither the parent nor the clerk can edit these fields (`FIELD_OWNED_BY_MOH`) |
+| The parents' identity | GDI | The preview links to the GDI correction process (`FIELD_OWNED_BY_GDI`) |
+| A change by the clerk | The parent confirms | The request goes back to the parent with an old → new diff, for one re-confirmation |
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant P as Parent (portal)
+  participant G as CamDX gateway
+  participant H as Hospital (MOH)
+  participant M as Commune (MoI)
+
+  P->>G: reportBirthNoticeMistake { field: birthAt, note }
+  G->>H: correction request OPEN ("សំណើកែតម្រូវ")
+  Note over P,M: Submit waits: 409 HOSPITAL_CORRECTION_OPEN
+  H->>H: Correct the notice → version 2 (or reject: the notice was right)
+  P->>M: Open the preview again
+  M->>G: getBirthNotice
+  G->>H: version 2
+  H-->>M: corrected birth time → the parent submits
+```
+
+### Exceptions
+
+- **Unclaimed for 20 days or more:** the commune's list highlights the signal with a "រំលឹក" button. MOH knows who the
+  mother is and MoI does not, so MoI asks MOH (`remindBirthNotice`). MOH sends a portal notification if she has an
+  account. Otherwise the commune contacts her through the village chief.
+- **More than 30 days after the birth:** the online request is refused (`409 LATE_REGISTRATION`). The commune registers
+  the birth under the late-registration rules, with the declaration form.
+- **Home birth:** there is no hospital notice. The commune uses the birth declaration form (see below).
+- **Unmarried father:** out of scope.
+
+### Parents at the commune office
+
+The clerk never signs in to a parent's account. A parent with a phone does the request in the portal with their own
+CamDigiKey. At the office, the clerk opens the same form in the commune system (slip reference, or the mother's ID
+number + birth date + hospital) and the informant confirms with a thumbprint (`THUMBPRINT`). If that parent has a
+portal account, the office request also shows there: "please re-confirm" and "registered" reach them as portal
+notifications, and they may re-confirm a clerk change with CamDigiKey instead of coming back. Without an account
+nothing is delivered and the commune contacts the family.
+
+### The portal stores no personal data
+
+- No portal table for notices, identities, records or consent (a schema test enforces this, in
+  `apps/institutions/src/portal/portal.spec.ts`).
+- Drafts live in the MoI database as `DRAFT_UNSUBMITTED`.
+- The preview is fetched on every view and the portal never saves it.
+- Consent is stored by MoI.
+- The portal keeps only: the session token, the account link (CamDigiKey sub ↔ ID number), notifications (a kind and a
+  link, no personal data) and user settings.
 
 ### Existing paper certificate
 
@@ -106,7 +205,7 @@ before 2025, a birth confirmation certificate (`legacyType: BIRTH_CERTIFICATE | 
 clerk enters it (`POST /moi/registrations/paper`). Before it can go for confirmation, **the issuing commune** (the
 commune on the certificate) checks its own register book and records the entry it found
 (`registerBookCheck: { checked, entryNo?, note? }`). After that it is the path above: the same checks, clerk edits,
-and a confirmation in CamDigiKey. The record gets a KIDC and a signed QR, but keeps the certificate's own register
+and a confirmation in the citizen portal. The record gets a KIDC and a signed QR, but keeps the certificate's own register
 book, certificate number, registration date and signing chief instead of a new entry.
 
 | Register book check | Draft status | Can be sent for confirmation |
@@ -124,7 +223,7 @@ sequenceDiagram
   participant I as Issuing commune
   participant M as Commune (MoI)
   participant G as CamDX gateway
-  participant C as CamDigiKey
+  participant W as Citizen portal
   participant P as Parent or person (15+)
 
   K->>M: Paper document (type, book, number, date, chief)<br/>child, residence at birth, parent ID numbers,<br/>own ID card no. (15+, optional), register book check
@@ -136,10 +235,10 @@ sequenceDiagram
     M->>M: Issuing commune and entry no. = certificate no.? → DRAFT
   end
   M->>G: event registration.awaiting_parent (who confirms)
-  G->>C: deliver
-  C->>P: "Confirm the birth registration"
-  P->>C: Confirm
-  C->>G: confirmRegistration
+  G->>W: deliver
+  W->>P: "Confirm the birth registration"
+  P->>W: Confirm
+  W->>G: confirmRegistration
   G->>M: signed request
   M->>M: Issue KIDC + signed QR<br/>keep the paper book, number and date
   M->>G: event record.created (source PAPER_CERTIFICATE)
@@ -170,7 +269,7 @@ sequenceDiagram
   participant K as Commune clerk
   participant M as Commune (MoI)
   participant G as CamDX gateway
-  participant C as CamDigiKey
+  participant W as Citizen portal
   participant P as Parent or person (15+)
 
   K->>M: Declaration: child, residence, parents, where born,<br/>witnesses + method, village chief, reason if late
@@ -178,16 +277,16 @@ sequenceDiagram
   M->>M: Lateness = birth → today: which evidence is needed
   M-->>K: Draft (errors → 422, nothing saved)
   M->>G: event registration.awaiting_parent (who confirms)
-  G->>C: deliver
-  C->>P: "Confirm the birth registration"
-  P->>C: Confirm
-  C->>G: confirmRegistration
+  G->>W: deliver
+  W->>P: "Confirm the birth registration"
+  P->>W: Confirm
+  W->>G: confirmRegistration
   G->>M: signed request
   M->>M: Issue KIDC + register book 01/<year> + signed QR
   M->>G: event record.created (source BIRTH_DECLARATION)
 ```
 
-### Who confirms in CamDigiKey
+### Who confirms in the portal
 
 After either form, the event says who may confirm (`confirmerRole`):
 
@@ -212,7 +311,7 @@ sequenceDiagram
   participant M as Commune (MoI)
   participant G as CamDX gateway
   participant PO as Police post
-  participant C as CamDigiKey
+  participant W as Citizen portal
 
   M->>G: family-book-member-add<br/>record ref + version, KIDC, names, sex, DOB, parents' IDs
   Note over M,G: No informant, no occupation, no place of birth (any other field → 400)
@@ -224,16 +323,17 @@ sequenceDiagram
     PO->>PO: Task "ត្រូវបង្កើតសៀវភៅគ្រួសារ"
     PO-->>M: PENDING_TASK
   end
-  C->>G: family-book-get (the signed-in holder)
-  G->>PO: signed request (CamDigiKey only)
-  PO-->>C: the holder's family book
+  W->>G: family-book-get (the signed-in holder)
+  G->>PO: signed request (the portal only)
+  PO-->>W: the holder's family book
 ```
 
 ## 3. Reusing the record (school, ID office, passport)
 
 The institution asks for exact fields. A parent approves for a child under 15. From 15, the young person decides,
-but only once they have their own CamDigiKey account, and that needs a national ID card. Until then a parent still
-approves. The gateway releases only what the access rules allow **and** the family approved. The token is bound to the
+but only once they have signed in to the citizen portal, and signing in with CamDigiKey needs a national ID card.
+Until then a parent still approves. The portal holds the requests and signs the consent token; CamDigiKey takes no
+part (the gateway refuses a token from any issuer but the portal). The gateway releases only what the access rules allow **and** the family approved. The token is bound to the
 requester, the child, the purpose (one the access rules accept for that service) and the fields; it expires after 15
 minutes, and the family can withdraw it before that.
 
@@ -242,31 +342,32 @@ sequenceDiagram
   autonumber
   participant I as School / GDI / Passport
   participant G as CamDX gateway
-  participant C as CamDigiKey
-  participant A as Approver phone
+  participant W as Citizen portal
+  participant A as Approver (signed in with CamDigiKey)
   participant M as Commune (MoI)
 
   I->>G: createConsentRequest (purpose, exact fields, KIDC)
-  G->>C: forward (requester = calling institution)
-  C->>G: getGuardians
+  G->>W: forward (requester = calling institution)
+  W->>G: getGuardians
   G->>M: signed request
-  M-->>C: guardians + date of birth
+  M-->>W: guardians + date of birth
 
-  alt Under 15, or 15+ with no ID card (so no CamDigiKey account)
-    C->>A: Parent on the birth record approves
-  else 15+ with their own CamDigiKey account
-    C->>A: Only the young person approves
+  alt Under 15, or 15+ who has not signed in to the portal (no ID card, so no CamDigiKey)
+    W->>A: Parent on the birth record approves
+  else 15+ who has signed in to the portal
+    W->>A: Only the young person approves
   end
-  A->>C: Approve
-  C->>G: event consent.decided
+  A->>W: Approve
+  W->>W: Sign the consent token (iss PORTAL)
+  W->>G: event consent.decided
   G->>I: deliver
 
   I->>G: getConsentToken (once, 15 min)
-  G->>C: forward
-  C-->>I: consent token
+  G->>W: forward
+  W-->>I: consent token
 
   I->>G: getRecord/KIDC + consent token
-  G->>G: Check token (requester, child, purpose, fields, expiry),<br/>not withdrawn, access rules, age rule (GDI 15+, Passport 18+)
+  G->>G: Check token (signed by the portal; requester, child, purpose, fields, expiry),<br/>not withdrawn, access rules, age rule (GDI 15+, Passport 18+)
   G->>M: signed request
   M-->>G: full birth record
   G->>G: Keep only access rules ∩ consent<br/>(down to mother.lastNameKh…)
@@ -274,8 +375,8 @@ sequenceDiagram
   Note over I: School gets parents' names only,<br/>not their ID numbers or DOB
 
   opt The family changes its mind
-    A->>C: Withdraw
-    C->>G: event consent.revoked
+    A->>W: Withdraw
+    W->>G: event consent.revoked
     G->>G: Record the withdrawal (before answering)
     G->>I: deliver (only to the requester)
     I->>G: getRecord/KIDC + the same token
@@ -293,10 +394,11 @@ What each institution can receive:
 
 ### First national ID card
 
-The teen has no ID card yet, so no CamDigiKey account: a parent approves the application. The teen comes in person;
+The teen has no ID card yet, so no CamDigiKey account and no portal sign-in: a parent approves the application. The teen comes in person;
 the ID office takes the photo and fingerprints, measures the height and notes any identifying marks. The national ID
 register (MoI) gives the new card number; nobody types the names or the date of birth again. With the new card the
-teen opens their own CamDigiKey account, and from then on only they approve requests about themself.
+teen opens their own CamDigiKey account, signs in to the citizen portal with it, and from then on only they approve
+requests about themself.
 
 ```mermaid
 sequenceDiagram
@@ -306,6 +408,7 @@ sequenceDiagram
   participant M as National ID register (MoI)
   participant C as CamDigiKey
   participant T as Teen's phone
+  participant W as Citizen portal
 
   Note over D: A parent approved the application
   D->>G: registerNationalId/KIDC<br/>height, identifying marks
@@ -317,8 +420,9 @@ sequenceDiagram
   C->>C: Add the card to the ID card table (KYC)
   T->>C: Register: details printed on the card + selfie
   C->>C: Check the details against the ID card table
-  C-->>T: Own account, linked to the birth record
-  Note over T: Digital ID card; from now on<br/>only the teen approves
+  C-->>T: Own account, linked to the birth record (digital ID card)
+  T->>W: Login with CamDigiKey (identity assertion)
+  Note over W: The teen has a portal account:<br/>from now on only the teen approves
 ```
 
 ## 4. Corrections

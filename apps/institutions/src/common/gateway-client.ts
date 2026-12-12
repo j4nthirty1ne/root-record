@@ -14,7 +14,7 @@ import { apiError } from './api-error';
 import { instConfig } from './config';
 
 export interface GatewayCall {
-  method: 'GET' | 'POST';
+  method: 'GET' | 'POST' | 'PATCH';
   member: MemberCode;
   service: string;
   /** Trailing path, e.g. the rootRecordId. */

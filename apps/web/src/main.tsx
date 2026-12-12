@@ -17,6 +17,7 @@ const Hospital = lazy(() => import('./routes/Hospital'));
 const Commune = lazy(() => import('./routes/Commune'));
 const Certificate = lazy(() => import('./routes/Certificate'));
 const Citizen = lazy(() => import('./routes/Citizen'));
+const Portal = lazy(() => import('./routes/Portal'));
 const School = lazy(() => import('./routes/School'));
 const IdOffice = lazy(() => import('./routes/IdOffice'));
 const Police = lazy(() => import('./routes/Police'));
@@ -40,6 +41,8 @@ const routes = () => [
   { path: '/commune', element: page(<Commune />) },
   { path: '/commune/certificate/:rootRecordId', element: page(<Certificate />) },
   { path: '/citizen', element: page(<Citizen />) },
+  { path: '/portal', element: page(<Portal />) },
+  { path: '/portal/certificate/:rootRecordId', element: page(<Certificate from="portal" />) },
   { path: '/school', element: page(<School />) },
   { path: '/id-office', element: page(<IdOffice />) },
   ...(FEATURES.familyBook ? [{ path: '/police', element: page(<Police />) }] : []),

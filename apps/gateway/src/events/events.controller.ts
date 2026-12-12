@@ -34,8 +34,8 @@ const PUBLISHERS: Record<EventType, string[]> = {
   [EventType.RegistrationAwaitingParent]: [MemberCode.MOI],
   [EventType.CorrectionRejected]: [MemberCode.MOI],
   [EventType.NationalIdIssued]: [MemberCode.MOI],
-  [EventType.ConsentDecided]: [MemberCode.CAMDIGIKEY],
-  [EventType.ConsentRevoked]: [MemberCode.CAMDIGIKEY],
+  [EventType.ConsentDecided]: [MemberCode.PORTAL],
+  [EventType.ConsentRevoked]: [MemberCode.PORTAL],
 };
 
 @ApiTags('events')
@@ -113,7 +113,7 @@ export class EventsController {
   }
 
   /**
-   * consent.revoked: from this moment the gateway refuses the token (before CamDigiKey's revoke call returns), and
+   * consent.revoked: from this moment the gateway refuses the token (before the portal's revoke call returns), and
    * the outbox tells the requesting institution.
    */
   private async revoke(data: Record<string, unknown>, subject: string | null): Promise<void> {

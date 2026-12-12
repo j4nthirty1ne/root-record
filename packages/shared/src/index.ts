@@ -11,3 +11,4 @@ export * from './features';
 export * from './errors';
 export * from './id-card';
 export * from './family-book';
+export * from './birth-request';

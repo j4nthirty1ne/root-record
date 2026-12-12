@@ -3,7 +3,7 @@ import path from 'node:path';
 import { Client } from 'pg';
 
 export const ROOT = path.resolve(__dirname, '..', '..');
-export const SCHEMAS = ['gateway', 'moh', 'moi', 'camdigikey', 'moeys', 'gdi', 'passport', 'police'];
+export const SCHEMAS = ['gateway', 'moh', 'moi', 'camdigikey', 'portal', 'moeys', 'gdi', 'passport', 'police'];
 
 function run(cmd: string, cwd: string, env: NodeJS.ProcessEnv, quiet: boolean): void {
   execSync(cmd, { cwd, env, stdio: quiet ? 'pipe' : 'inherit' });

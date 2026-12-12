@@ -44,10 +44,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Recent birth notifications sent by this hospital system */
+        /** Recent birth notices saved by this hospital system */
         get: operations["Moh_list"];
         put?: never;
-        /** Hospital birth notification → creates a MOI draft registration via the gateway */
+        /** Save a birth notice in MOH DB. The mother gets a slip with the reference (+ QR); MoI gets only the birth signal { noticeRef, residenceCommuneCode, birthDate } over CamDX (sendBirthSignal) */
         post: operations["Moh_create"];
         delete?: never;
         options?: never;
@@ -79,7 +79,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get a birth notification */
+        /** Get a birth notice */
         get: operations["Moh_get"];
         put?: never;
         post?: never;
@@ -89,7 +89,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/moh/events": {
+    "/moh/correction-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** សំណើកែតម្រូវ: mistakes parents reported in hospital data (only the hospital corrects its notice) */
+        get: operations["Moh_correctionRequests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/moh/correction-requests/{id}/resolve": {
         parameters: {
             query?: never;
             header?: never;
@@ -98,8 +115,93 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** [gateway only] Event delivery (record.created) */
-        post: operations["Moh_onEvent"];
+        /** The hospital corrects the field (notice version + 1; the portal preview shows it on its next pull) or rejects the request */
+        post: operations["Moh_resolveCorrection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/moh/notices/match": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** [gateway only, MoI] getBirthNotice by fallback match: mother ID + birth date + hospital (exactly one notice, naming the requester) */
+        get: operations["Moh_noticeByMatch"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/moh/notices/{ref}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** [gateway only, MoI] getBirthNotice: the notice by its reference, for a parent named on it (anyone else → 404 NO_BIRTH_NOTICE) */
+        get: operations["Moh_noticeByRef"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/moh/notices/{ref}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** [gateway only, MoI] setBirthNoticeStatus: CLAIMED (request submitted) or REGISTERED (KIDC issued) */
+        post: operations["Moh_setStatus"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/moh/notices/{ref}/reminder": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** [gateway only, MoI] remindBirthNotice: a portal notification to the mother, or "contact via the village chief" when she has no portal account */
+        post: operations["Moh_remind"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/moh/notices/{ref}/correction-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** [gateway only, citizen portal] reportBirthNoticeMistake: a parent named on the notice reports a mistake in hospital data (one open request per field) */
+        post: operations["Moh_reportMistake"];
         delete?: never;
         options?: never;
         head?: never;
@@ -123,7 +225,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/moi/registrations/drafts": {
+    "/moi/registrations/office-requests": {
         parameters: {
             query?: never;
             header?: never;
@@ -132,8 +234,60 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** [gateway only] Create a draft registration from a hospital birth notification (MOH → MOI), addressed to the commune of the parents’ residence */
-        post: operations["Registrations_createDraft"];
+        /** [clerk] Commune office: open the request form for the parent at the counter (notice reference, or mother ID + birth date + hospital) */
+        post: operations["Registrations_officeStart"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/moi/registrations/office-requests/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** [clerk] Commune office: the request with its full preview (MOH and GDI data pulled for this view) */
+        get: operations["Registrations_officeView"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** [clerk] Commune office: enter the child’s name the family gives (hospital and identity data are refused) */
+        patch: operations["Registrations_officeUpdate"];
+        trace?: never;
+    };
+    "/moi/registrations/office-requests/{id}/submit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** [clerk] Commune office: the informant confirms with a thumbprint on the printed form (method THUMBPRINT) → SUBMITTED */
+        post: operations["Registrations_officeSubmit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/moi/registrations/office-requests/{id}/reconfirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** [clerk] Commune office: the informant re-confirms the clerk’s changes with a thumbprint → registered */
+        post: operations["Registrations_officeReconfirm"];
         delete?: never;
         options?: never;
         head?: never;
@@ -181,15 +335,32 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** [clerk] Get a draft/confirmed registration with validation issues */
+        /** [clerk] A registration with its validation issues, and the automatic checks of a submitted hospital request */
         get: operations["Registrations_get"];
         put?: never;
         post?: never;
         delete?: never;
         options?: never;
         head?: never;
-        /** [clerk] Edit a draft. Validation runs first; any ERROR → 422 and nothing is saved */
+        /** [clerk] Edit a draft or a submitted request. Validation runs first; any ERROR → 422 and nothing is saved. Hospital data → 422 FIELD_OWNED_BY_MOH; register-backed parents → 422 FIELD_OWNED_BY_GDI. A change to a submitted request → AWAITING_RECONFIRMATION (old → new) */
         patch: operations["Registrations_update"];
+        trace?: never;
+    };
+    "/moi/registrations/{id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** [clerk] Approve a submitted request: the automatic checks run again, then it is registered directly (KIDC, register entry, certificate, QR; MOH told). Clerk changes waiting for the parent → 409 AWAITING_RECONFIRMATION */
+        post: operations["Registrations_approve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/moi/registrations/{id}/validate": {
@@ -235,7 +406,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** [clerk] Validate, set AWAITING_PARENT and ask for confirmation via CamDigiKey (event): a parent, or the person themself from 15 with an ID card. NEEDS_VERIFICATION → 409 */
+        /** [clerk] Paper certificate or declaration: validate, set AWAITING_PARENT and ask for confirmation in the citizen portal (event): a parent, or the person themself from 15 with an ID card. NEEDS_VERIFICATION → 409 */
         post: operations["Registrations_sendToParents"];
         delete?: never;
         options?: never;
@@ -252,8 +423,195 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** [gateway only, CamDigiKey] Parent confirms → CONFIRMED, KIDC + register entry assigned, signed QR issued */
+        /** [gateway only, citizen portal] Parent confirms → CONFIRMED, KIDC + register entry assigned, signed QR issued */
         post: operations["Registrations_confirm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/moi/birth-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** [gateway only, citizen portal] listBirthRequests: the requests for children of this parent */
+        get: operations["BirthRequests_list"];
+        put?: never;
+        /** [gateway only, citizen portal] startBirthRequest: with the notice reference (or mother ID + birth date + hospital). MoI pulls the notice from MOH; not named on it → 404 NO_BIRTH_NOTICE; over 30 days → 409 LATE_REGISTRATION. A DRAFT_UNSUBMITTED request in MOI DB, owned by the parent */
+        post: operations["BirthRequests_start"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/moi/birth-requests/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** [gateway only, citizen portal] getBirthRequest: the full preview; while unsubmitted, MOH and GDI data are pulled again for this view */
+        get: operations["BirthRequests_view"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** [gateway only, citizen portal] updateBirthRequest: the child’s name (and a missing father ID number). Hospital data → 422 FIELD_OWNED_BY_MOH; identity data → 422 FIELD_OWNED_BY_GDI; a name that breaks a rule → 422 */
+        patch: operations["BirthRequests_update"];
+        trace?: never;
+    };
+    "/moi/birth-requests/{id}/submit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** [gateway only, citizen portal] submitBirthRequest: confirm and submit with CamDigiKey (the informant’s confirmation). MoI stores the notice fields it used + version/hash, routes it to the residence commune, marks the notice claimed and tells MOH */
+        post: operations["BirthRequests_submit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/moi/birth-requests/{id}/reconfirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** [gateway only, citizen portal] reconfirmBirthRequest: re-confirm the clerk’s changes once (old → new) with CamDigiKey → registered */
+        post: operations["BirthRequests_reconfirm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/moi/birth-signals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** [clerk] Unclaimed notices (oldest birth first): 20+ days → highlighted with “រំលឹក”; 30+ days → late registration */
+        get: operations["BirthSignals_unclaimed"];
+        put?: never;
+        /** [gateway only, MOH] sendBirthSignal: { noticeRef, residenceCommuneCode, birthDate } — no names, no ID numbers (any other field → 400) */
+        post: operations["BirthSignals_receive"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/moi/birth-signals/{ref}/remind": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** [clerk] រំលឹក: MoI asks MOH (remindBirthNotice) to remind the mother: a portal notification, or “contact via the village chief” */
+        post: operations["BirthSignals_remind"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/moi/consents/requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** [gateway only, citizen portal] listStoredConsents: for a person (?nid & ?rootRecordId: pending + decided) or a subject (?subject) */
+        get: operations["ConsentStore_list"];
+        put?: never;
+        /** [gateway only, citizen portal] storeConsentRequest: store a consent request (subject and guardians from the root record) */
+        post: operations["ConsentStore_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/moi/consents/requests/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ConsentStore_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/moi/consents/requests/{id}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ConsentStore_decide"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/moi/consents/requests/{id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ConsentStore_revoke"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/moi/consents/requests/{id}/collect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ConsentStore_collect"];
         delete?: never;
         options?: never;
         head?: never;
@@ -304,7 +662,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** [gateway only] Guardian ID numbers, name + date of birth (used by CamDigiKey approval rules) */
+        /** [gateway only] Guardian ID numbers, name + date of birth (used by the citizen portal approval rules) */
         get: operations["Records_guardians"];
         put?: never;
         post?: never;
@@ -325,7 +683,7 @@ export interface paths {
         put?: never;
         /**
          * [gateway only, GDI] Enter a first national ID card in the register; the register assigns the 9-digit number
-         * @description Names, sex, date and place of birth come from this root record and the address from the registered residence; GDI sends only height and visible marks. 15+ only (SUBJECT_TOO_YOUNG), one card per KIDC (ALREADY_EXISTS). Publishes national_id.issued to CamDigiKey.
+         * @description Names, sex, date and place of birth come from this root record and the address from the registered residence; GDI sends only height and visible marks. 15+ only (SUBJECT_TOO_YOUNG), one card per KIDC (ALREADY_EXISTS). Publishes national_id.issued (CamDigiKey eKYC learns the card).
          */
         post: operations["Records_registerNationalId"];
         delete?: never;
@@ -419,6 +777,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/moi/id-register/{nid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** [gateway only, GDI getParentIdentity, MoI as client] A parent from the national ID register (GDI, a department of MoI): names, date of birth, nationality, place of birth, residence */
+        get: operations["MoiPeople_idRegister"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/moi/confirmations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** [gateway only, citizen portal] Births waiting for this person’s confirmation (paper certificates and declarations), and the ones they confirmed */
+        get: operations["MoiPeople_confirmations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/moi/citizens/{nid}/summary": {
         parameters: {
             query?: never;
@@ -443,7 +835,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** [gateway only, CamDigiKey] The holder’s own national ID card (printed fields + machine-readable lines) */
+        /** [gateway only, CamDigiKey or citizen portal] The holder’s own national ID card (printed fields + machine-readable lines) */
         get: operations["MoiPeople_idCard"];
         put?: never;
         post?: never;
@@ -460,7 +852,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** [gateway only] Children of a parent (CamDigiKey family view) */
+        /** [gateway only] Children of a parent (citizen portal family view) */
         get: operations["MoiPeople_children"];
         put?: never;
         post?: never;
@@ -518,6 +910,57 @@ export interface paths {
         get: operations["MoiPublic_area"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/moi/sandbox/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** [clerk] Is the CamDX sandbox import on? */
+        get: operations["Sandbox_status"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/moi/sandbox/birth-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** [clerk] Birth registration requests submitted in the CamDX sandbox (MoI service-applications for a BIRTH service, status SUBMITTED), with the parent who asked, the child and the MoH birth notice */
+        get: operations["Sandbox_requests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/moi/sandbox/birth-requests/{applicationId}/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** [clerk] Import a submitted sandbox birth request as a draft: its birth notice → child, parents, household, ID cards → residence commune (matched to our admin areas) → the usual draft checks; the parent who asked is recorded as the requester (channel CAMDX_SANDBOX). Imported again → the same draft. Not SUBMITTED → 409 SANDBOX_REQUEST_NOT_SUBMITTED; no birth notice → 422 SANDBOX_NO_BIRTH_NOTICE; notice already registered in the sandbox → 409 SANDBOX_ALREADY_REGISTERED; residence not in our area list → 422 SANDBOX_AREA_UNMAPPED; sandbox down or token refused → 502 SANDBOX_UNAVAILABLE */
+        post: operations["Sandbox_import"];
         delete?: never;
         options?: never;
         head?: never;
@@ -591,34 +1034,17 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/camdigikey/me/inbox": {
+    "/camdigikey/me/identity-assertion": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** [Root Record extension, not part of the real CamDigiKey API] Pending consent requests (with who may approve) and birth registrations to confirm */
-        get: operations["Camdigikey_inbox"];
+        get?: never;
         put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/camdigikey/me/family": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** [Root Record extension, not part of the real CamDigiKey API] My children (from MOI via CamDX) or, for a young person, my own record id */
-        get: operations["Camdigikey_family"];
-        put?: never;
-        post?: never;
+        /** [Root Record extension, not part of the real CamDigiKey API] A signed identity assertion for the citizen portal (who the signed-in holder is: ID number, root record id, names, date of birth). The portal opens its own session from it; CamDigiKey takes no part in consent */
+        post: operations["Camdigikey_identityAssertion"];
         delete?: never;
         options?: never;
         head?: never;
@@ -642,157 +1068,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/camdigikey/me/family-book": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** [Root Record extension, not part of the real CamDigiKey API] The family book I hold (head of family or spouse), from the commune police (family-book-get via CamDX); null if none */
-        get: operations["Camdigikey_familyBook"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/camdigikey/me/registrations/{id}/confirm": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** [Root Record extension, not part of the real CamDigiKey API] Parent confirms a birth registration → MOI issues the root record (via CamDX) */
-        post: operations["Camdigikey_confirm"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/camdigikey/consent-requests": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** [Root Record extension, not part of the real CamDigiKey API] [gateway only] An institution asks for consent; the requester is the calling CamDX member */
-        post: operations["Camdigikey_create"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/camdigikey/consent-requests/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["Camdigikey_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/camdigikey/consent-requests/{id}/token": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** [Root Record extension, not part of the real CamDigiKey API] [gateway only] Requester collects the approved consent token (once) */
-        get: operations["Camdigikey_token"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/camdigikey/consent-requests/{id}/approve": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** [Root Record extension, not part of the real CamDigiKey API] Approve. Under 15: a guardian on the birth record; 15+: only the subject. Token goes to the requester, not the phone */
-        post: operations["Camdigikey_approve"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/camdigikey/consent-requests/{id}/reject": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["Camdigikey_reject"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/camdigikey/consent-requests/{id}/revoke": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** [Root Record extension, not part of the real CamDigiKey API] Withdraw an approved consent. CamDX refuses its token from then on (consent.revoked), even before it expires; the requester is told */
-        post: operations["Camdigikey_revoke"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/camdigikey/consents": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** [Root Record extension, not part of the real CamDigiKey API] Family view: consent requests and decisions for a subject (no tokens) */
-        get: operations["Camdigikey_list"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/camdigikey/events": {
         parameters: {
             query?: never;
@@ -802,7 +1077,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** [Root Record extension, not part of the real CamDigiKey API] [gateway only] Event delivery (registration.awaiting_parent, national_id.issued) */
+        /** [Root Record extension, not part of the real CamDigiKey API] [gateway only] Event delivery (national_id.issued: the new card joins the eKYC identity table) */
         post: operations["Camdigikey_onEvent"];
         delete?: never;
         options?: never;
@@ -824,6 +1099,496 @@ export interface paths {
          * @description Reached through CamDX at /r1/CAMBODIA/GOV/CAMDX-20201222/CAMDIGIKEY_KYC/{endpoint}. Mirrors the published CamDigiKey KYC API (path, request fields, response wrapper). The mock scores the text fields only; face and ID-card images are not modelled.
          */
         post: operations["Kyc_verify"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/camdigikey/login-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** [Root Record extension, not part of the real CamDigiKey API] Login with CamDigiKey: a website opens a login request (QR code + 6-digit code, 3 minutes) */
+        post: operations["LoginRequest_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/camdigikey/login-requests/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** [Root Record extension, not part of the real CamDigiKey API] The website polls its login request; after approval it receives the signed identity assertion once */
+        get: operations["LoginRequest_poll"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/camdigikey/me/login-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** [Root Record extension, not part of the real CamDigiKey API] The phone finds the login request it scanned (by request id, or the newest pending) or the one with the typed code */
+        get: operations["LoginRequest_find"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/camdigikey/login-requests/{id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** [Root Record extension, not part of the real CamDigiKey API] The holder approves the login on the phone */
+        post: operations["LoginRequest_approve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/camdigikey/login-requests/{id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** [Root Record extension, not part of the real CamDigiKey API] The holder refuses the login on the phone */
+        post: operations["LoginRequest_reject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/portal/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** [Root Record assumption] Sign in with CamDigiKey: exchange the identity assertion (from the login request poll, or POST /camdigikey/me/identity-assertion) for a portal session. Bad, expired or reused assertion → 401 */
+        post: operations["Portal_openSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/portal/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["Portal_me"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/portal/me/sign-out": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["Portal_signOut"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/portal/me/inbox": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** [Root Record assumption] Consent requests waiting for my decision (with who may approve), my decisions, and birth registrations to confirm */
+        get: operations["Portal_inbox"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/portal/me/family": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** [Root Record assumption] My children (from MOI via CamDX) or, for a young person, my own record id */
+        get: operations["Portal_family"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/portal/me/id-card": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** [Root Record assumption] My national ID card, from the national ID register (MOI getIdCard via CamDX); null before a first card */
+        get: operations["Portal_idCard"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/portal/me/family-book": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** [Root Record assumption] The family book I hold (head of family or spouse), from the commune police (family-book-get via CamDX); null if none */
+        get: operations["Portal_familyBook"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/portal/me/birth-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** [Root Record assumption] My birth certificate requests (MOI listBirthRequests via CamDX) */
+        get: operations["Portal_birthRequests"];
+        put?: never;
+        /** [Root Record assumption] Request a birth certificate with the notice reference (or mother ID + birth date + hospital). The portal sends my ID number (from my session) to MOI (startBirthRequest via CamDX); MOI pulls the notice from MOH. Not named on it → 404 NO_BIRTH_NOTICE; over 30 days → 409 LATE_REGISTRATION */
+        post: operations["Portal_startBirthRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/portal/me/birth-requests/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** [Root Record assumption] One request with its full preview: hospital data (MOH ✓) and parents (GDI ✓) pulled for this view, never kept by the portal */
+        get: operations["Portal_birthRequest"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** [Root Record assumption] Enter the child’s name (and the father’s ID number if the notice has none). Hospital data → 422 FIELD_OWNED_BY_MOH; identity data → 422 FIELD_OWNED_BY_GDI */
+        patch: operations["Portal_updateBirthRequest"];
+        trace?: never;
+    };
+    "/portal/me/birth-requests/{id}/report-mistake": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** [Root Record assumption] រាយការណ៍កំហុស: hospital data is wrong → a correction request at the hospital (MOH reportBirthNoticeMistake via CamDX); the preview shows the corrected notice */
+        post: operations["Portal_reportMistake"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/portal/me/birth-requests/{id}/submit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** [Root Record assumption] Confirm and submit with CamDigiKey: the informant’s confirmation (method CAMDIGIKEY). MOI keeps the draft and routes it to the commune of the parents’ residence */
+        post: operations["Portal_submitBirthRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/portal/me/birth-requests/{id}/reconfirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** [Root Record assumption] The clerk changed a field: re-confirm once with CamDigiKey (old → new shown) → registered */
+        post: operations["Portal_reconfirmBirthRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/portal/me/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** [Root Record assumption] My notifications: a kind and a link only */
+        get: operations["Portal_notifications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/portal/me/notifications/{id}/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["Portal_readNotification"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/portal/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** [Root Record assumption] [gateway only, MOH or MOI] notifyCitizen: notify these people if they have a portal account (a kind and a link: never personal data) */
+        post: operations["Portal_notify"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/portal/me/registrations/{id}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** [Root Record assumption] A parent (or the person themself, 15+) confirms a paper-certificate or declaration registration → MOI issues the root record (confirmRegistration via CamDX) */
+        post: operations["Portal_confirm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/portal/consent-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** [Root Record assumption] [gateway only] An institution asks for consent; the requester is the calling CamDX member. The family decides in the portal */
+        post: operations["Portal_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/portal/consent-requests/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["Portal_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/portal/consent-requests/{id}/token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** [Root Record assumption] [gateway only] Requester collects the approved consent token, signed by the portal (once) */
+        get: operations["Portal_token"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/portal/consent-requests/{id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** [Root Record assumption] Approve. Under 15 (or 15+ not yet signed in to the portal): a guardian on the birth record; 15+ with a portal account: only the subject. The token goes to the requester, not the browser */
+        post: operations["Portal_approve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/portal/consent-requests/{id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["Portal_reject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/portal/consent-requests/{id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** [Root Record assumption] Withdraw an approved consent. CamDX refuses its token from then on (consent.revoked), even before it expires; the requester is told */
+        post: operations["Portal_revoke"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/portal/consents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** [Root Record assumption] Family view: consent requests and decisions for a subject (no tokens) */
+        get: operations["Portal_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/portal/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** [Root Record assumption] [gateway only] Event delivery (registration.awaiting_parent → a notification with a link) */
+        post: operations["Portal_onEvent"];
         delete?: never;
         options?: never;
         head?: never;
@@ -855,7 +1620,7 @@ export interface paths {
         };
         get: operations["Moeys_accessRequests"];
         put?: never;
-        /** Ask the family (CamDigiKey, via CamDX) for the fields a school needs */
+        /** Ask the family (citizen portal, via CamDX) for the fields a school needs */
         post: operations["Moeys_requestAccess"];
         delete?: never;
         options?: never;
@@ -1141,7 +1906,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** [gateway only, CamDigiKey] family-book-get: the family book the signed-in holder keeps (head of family or spouse) */
+        /** [gateway only, citizen portal] family-book-get: the family book the signed-in holder keeps (head of family or spouse) */
         get: operations["FamilyBookGateway_holderBook"];
         put?: never;
         post?: never;
@@ -1245,8 +2010,15 @@ export interface components {
         };
         NotificationDto: {
             id: string;
+            /**
+             * @description Reference on the mother’s slip (with a QR of it)
+             * @example BN-1A2B3C4D
+             */
+            reference: string;
+            /** @description Goes up with each correction by the hospital */
+            version: number;
             hospitalId: string;
-            /** @description Hospital name: kept by MoH only, never sent to the civil registry */
+            /** @description Hospital name (MoH) */
             hospitalName: string;
             motherNid: string;
             fatherNid: string | null;
@@ -1255,18 +2027,26 @@ export interface components {
             birthAt: string;
             /** @description ទីកន្លែងសម្រាល: village code of the hospital (MoH only — not the place of birth) */
             placeOfDeliveryCode: string;
-            /** @description ទីលំនៅអចិន្ត្រៃយ៍របស់ឪពុកម្តាយ (decides the receiving commune) */
+            /** @description ទីលំនៅអចិន្ត្រៃយ៍របស់ឪពុកម្តាយ (decides the registering commune) */
             parentsResidence: components["schemas"]["AdminCodesDto"];
             birthWeightGrams: number;
-            proposedLastNameKh: string;
-            proposedFirstNameKh: string;
-            proposedLastNameEn: string;
-            proposedFirstNameEn: string;
-            /** @enum {string} */
-            status: "RECEIVED" | "SENT_TO_MOI" | "MOI_UNREACHABLE" | "REGISTERED";
-            moiRegistrationId: string | null;
+            /**
+             * @description RECORDED = kept at MoH, signal sent to MoI; CLAIMED = a parent submitted the request; REGISTERED = KIDC issued
+             * @enum {string}
+             */
+            status: "RECORDED" | "CLAIMED" | "REGISTERED";
+            /**
+             * Format: date-time
+             * @description When the birth signal reached MoI
+             */
+            signalledAt: string | null;
+            /** Format: date-time */
+            reminderSentAt: string | null;
+            /** @enum {string|null} */
+            reminderChannel: "PORTAL" | "VILLAGE_CHIEF" | null;
+            /** @description Open correction requests (សំណើកែតម្រូវ) */
+            openCorrections: number;
             rootRecordId: string | null;
-            lastError: string | null;
             /** Format: date-time */
             createdAt: string;
         };
@@ -1293,55 +2073,112 @@ export interface components {
             childGender: "M" | "F";
             /** @example 2026-11-25T01:30:00.000Z */
             birthDatetime: string;
-            /** @description ទីលំនៅអចិន្ត្រៃយ៍របស់ឪពុកម្តាយ — the parents’ permanent residence. The notice goes to this commune/sangkat, and it becomes the child’s place of birth (MoI handbook). */
+            /** @description ទីលំនៅអចិន្ត្រៃយ៍របស់ឪពុកម្តាយ — the parents’ permanent residence. Its commune/sangkat registers the birth, and it becomes the child’s place of birth (MoI handbook). */
             parentsResidence: components["schemas"]["AdminCodesDto"];
             /** @example 3200 */
             birthWeightGrams: number;
-            /**
-             * @description Family name (Khmer)
-             * @example កែវ
-             */
-            proposedLastNameKh: string;
-            /**
-             * @description Given name (Khmer)
-             * @example សុវណ្ណ
-             */
-            proposedFirstNameKh: string;
-            /** @example KEO */
-            proposedLastNameEn: string;
-            /** @example SOVANN */
-            proposedFirstNameEn: string;
-        };
-        ReceivingCommuneDto: {
-            /** @example 120101 */
-            code: string;
-            /** @example សង្កាត់ទន្លេបាសាក់ */
-            nameKh: string;
-            /** @example Tonle Basak */
-            nameEn: string;
-        };
-        MoiDraftAnswerDto: {
-            registrationId: string;
-            status: string;
-            issues: {
-                [key: string]: unknown;
-            }[];
-            /** @description The commune/sangkat of the parents’ residence that received the notice */
-            commune: components["schemas"]["ReceivingCommuneDto"];
         };
         CreateNotificationResultDto: {
             notification: components["schemas"]["NotificationDto"];
-            moiDraft: components["schemas"]["MoiDraftAnswerDto"] | null;
-            gatewayRequestId?: string;
+            /**
+             * @description Reference printed on the mother’s slip (ref + QR): she requests the birth certificate with it
+             * @example BN-1A2B3C4D
+             */
+            reference: string;
+            /** @description The birth signal reached MoI over CamDX ({ noticeRef, residenceCommuneCode, birthDate }: no names, no ID numbers) */
+            signalled: boolean;
         };
-        GatewayEventDto: {
-            eventId: string;
+        CorrectionRequestDto: {
+            id: string;
             /** @enum {string} */
-            eventType: "record.created" | "record.corrected" | "consent.decided" | "consent.revoked" | "registration.awaiting_parent" | "correction.rejected" | "national_id.issued";
-            publisher: string;
-            subjectRootRecordId: string;
-            occurredAt: string;
-            data: Record<string, never>;
+            field: "childGender" | "birthAt" | "birthWeightGrams" | "placeOfDelivery";
+            note: string;
+            /** @enum {string} */
+            status: "OPEN" | "CORRECTED" | "REJECTED";
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            resolvedAt: string | null;
+            noticeRef: string;
+            notificationId: string;
+            requestedByNid: string;
+            oldValue: string | null;
+            newValue: string | null;
+            /** @description The current value of the field on the notice */
+            currentValue: string;
+        };
+        ResolveCorrectionDto: {
+            /** @description The corrected value (M/F, ISO date-time, grams, or hospital id). Omit with reject */
+            value?: string;
+            /** @description The hospital checked and the notice was right */
+            reject?: boolean;
+        };
+        PlaceOfDeliveryOutDto: {
+            hospitalId: string;
+            hospitalName: string;
+            hospitalNameKh: string;
+            villageCode: string;
+        };
+        OpenCorrectionDto: {
+            id: string;
+            /** @enum {string} */
+            field: "childGender" | "birthAt" | "birthWeightGrams" | "placeOfDelivery";
+            note: string;
+            /** @enum {string} */
+            status: "OPEN" | "CORRECTED" | "REJECTED";
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            resolvedAt: string | null;
+        };
+        PulledNoticeDto: {
+            noticeRef: string;
+            version: number;
+            /** @description sha256 of the notice fields and version: MoI keeps it as evidence */
+            hash: string;
+            /** @enum {string} */
+            status: "RECORDED" | "CLAIMED" | "REGISTERED";
+            motherNid: string;
+            fatherNid: string | null;
+            /** @enum {string} */
+            childGender: "M" | "F";
+            /** Format: date-time */
+            birthAt: string;
+            /** @example 2026-12-10 */
+            birthDate: string;
+            birthWeightGrams: number;
+            placeOfDelivery: components["schemas"]["PlaceOfDeliveryOutDto"];
+            parentsResidence: components["schemas"]["AdminCodesDto"];
+            /** @description Correction requests a parent made on this notice */
+            corrections: components["schemas"]["OpenCorrectionDto"][];
+        };
+        NoticeStatusDto: {
+            /** @enum {string} */
+            status: "CLAIMED" | "REGISTERED";
+            /** @description KIDC, once registered */
+            rootRecordId?: string;
+        };
+        NoticeStatusResultDto: {
+            noticeRef: string;
+            status: string;
+        };
+        ReminderResultDto: {
+            noticeRef: string;
+            /**
+             * @description PORTAL: the mother has a portal account and was notified; VILLAGE_CHIEF: contact her via the village chief
+             * @enum {string}
+             */
+            channel: "PORTAL" | "VILLAGE_CHIEF";
+            /** Format: date-time */
+            sentAt: string;
+        };
+        ReportMistakeDto: {
+            /** @example 100000001 */
+            requesterNid: string;
+            /** @enum {string} */
+            field: "childGender" | "birthAt" | "birthWeightGrams" | "placeOfDelivery";
+            /** @example The baby was born at 13:15, not 03:15 */
+            note: string;
         };
         PaperEntryViewDto: {
             /** @enum {string} */
@@ -1354,6 +2191,14 @@ export interface components {
             registeredAt: string;
             /** @example ហេង សុខា */
             registrarName: string;
+        };
+        ReceivingCommuneDto: {
+            /** @example 120101 */
+            code: string;
+            /** @example សង្កាត់ទន្លេបាសាក់ */
+            nameKh: string;
+            /** @example Tonle Basak */
+            nameEn: string;
         };
         RegisterBookCheckViewDto: {
             checked: boolean;
@@ -1479,6 +2324,40 @@ export interface components {
             /** @description ទីកន្លែងសម្រាល: village code of the hospital (shown to the clerk; never on the birth record) */
             placeOfDeliveryCode: string;
         };
+        PortalRequestViewDto: {
+            /**
+             * @description Which parent asked (in the portal, signed in with CamDigiKey; or in the CamDX sandbox)
+             * @enum {string}
+             */
+            requestedBy: "MOTHER" | "FATHER";
+            requestedByNid: string;
+            requestedAt: string;
+            /**
+             * @description The citizen portal, the commune office (clerk opened the form for the family), or a request imported from the CamDX Hackathon sandbox
+             * @enum {string}
+             */
+            channel: "PORTAL" | "COMMUNE_OFFICE" | "CAMDX_SANDBOX";
+            /** @description The parent last changed the child’s names in the portal */
+            parentEditedAt: string | null;
+        };
+        ConfirmationViewDto: {
+            /** @enum {string} */
+            method: "CAMDIGIKEY" | "THUMBPRINT";
+            confirmedAt: string;
+        };
+        ValueChangeDto: {
+            /** @example firstNameEn */
+            field: string;
+            /** @description Value the parent confirmed */
+            old: string | null;
+            /** @description Value after the clerk’s change */
+            new: string | null;
+        };
+        ReconfirmationViewDto: {
+            /** @enum {string} */
+            method: "CAMDIGIKEY" | "THUMBPRINT";
+            at: string;
+        };
         ValidationIssueDto: {
             /** @example GENDER_MISMATCH_HOSPITAL */
             code: string;
@@ -1497,7 +2376,8 @@ export interface components {
         RegistrationDto: {
             registrationId: string;
             /** @enum {string} */
-            status: "DRAFT" | "NEEDS_VERIFICATION" | "AWAITING_PARENT" | "CONFIRMED";
+            status: "SUBMITTED" | "AWAITING_RECONFIRMATION" | "DRAFT" | "NEEDS_VERIFICATION" | "AWAITING_PARENT" | "CONFIRMED";
+            /** @description Hospital notice reference (BN-…), or SBX-… for a CamDX sandbox import */
             notificationRef: string | null;
             /**
              * @description A hospital birth notice, a paper certificate the clerk digitised, or a birth declared at the commune
@@ -1513,7 +2393,7 @@ export interface components {
             /** @description The person’s own ID card number (clerk-started drafts) */
             subjectIdNumber: string | null;
             /**
-             * @description Who confirms in CamDigiKey: a parent, or the person themself (15+, with an ID card)
+             * @description Who confirms in the citizen portal: a parent, or the person themself (15+, with an ID card)
              * @enum {string}
              */
             confirmerRole: "PARENT" | "SUBJECT";
@@ -1525,43 +2405,186 @@ export interface components {
             /** @description Residence at birth resolved to names */
             residenceAtBirth: components["schemas"]["ResidenceDto"];
             notified: components["schemas"]["NotifiedDto"] | null;
+            /** @description Only when a parent asked (portal, commune office or sandbox) */
+            request: components["schemas"]["PortalRequestViewDto"] | null;
+            /** @description The informant’s confirmation at submission (CamDigiKey or thumbprint) */
+            confirmation: components["schemas"]["ConfirmationViewDto"] | null;
+            /** @description The clerk’s changes waiting for the parent’s one re-confirmation (old → new) */
+            clerkChanges: components["schemas"]["ValueChangeDto"][];
+            /** @description The re-confirmation after a clerk change */
+            reconfirmation: components["schemas"]["ReconfirmationViewDto"] | null;
+            /** @description Version of the hospital notice the parent confirmed */
+            noticeVersion: number | null;
+            /** @description Fields the clerk cannot change: hospital data (gender, dob, birthAt) and register-backed parents (mother, father) */
+            lockedFields: string[];
             issues: components["schemas"]["ValidationIssueDto"][];
             /** @description KIDC, once confirmed */
             kidc: string | null;
             createdAt: string;
             updatedAt: string;
         };
-        PlaceOfDeliveryInDto: {
+        NoticeMatchDto: {
+            /** @example 100000001 */
+            motherNid: string;
+            /** @example 2026-12-10 */
+            birthDate: string;
             /** @example H-PP-001 */
             hospitalId: string;
+        };
+        OfficeStartDto: {
             /**
-             * @description Village code of the hospital
-             * @example 12020203
+             * @description The parent at the counter (shows their ID card)
+             * @example 100000001
              */
+            informantNid: string;
+            /** @example BN-1A2B3C4D */
+            noticeRef?: string;
+            match?: components["schemas"]["NoticeMatchDto"];
+        };
+        DeliveryPlaceDto: {
+            hospitalId: string;
+            hospitalName: string;
+            hospitalNameKh: string;
+            /** @description Village code of the hospital */
             villageCode: string;
         };
-        CreateDraftDto: {
-            /** @description MOH notification id */
-            notificationId: string;
-            /** @example 100000001 */
-            motherIdNumber: string;
-            /** @example 100000002 */
-            fatherIdNumber?: string;
+        NoticeCorrectionViewDto: {
+            id: string;
             /** @enum {string} */
-            gender: "M" | "F";
-            /** @example 2026-11-25T01:30:00.000Z */
+            field: "childGender" | "birthAt" | "birthWeightGrams" | "placeOfDelivery";
+            note: string;
+            /** @enum {string} */
+            status: "OPEN" | "CORRECTED" | "REJECTED";
+            createdAt: string;
+            resolvedAt: string | null;
+        };
+        NoticePreviewDto: {
+            /** @enum {string} */
+            source: "MOH";
+            /** @description true: pulled from MOH for this view; false: the evidence MoI kept when the parent submitted */
+            live: boolean;
+            noticeRef: string;
+            version: number;
+            hash: string;
+            /** @enum {string} */
+            childGender: "M" | "F";
+            /** @description Date and time of birth (ISO) */
             birthAt: string;
-            /** @description ទីលំនៅអចិន្ត្រៃយ៍របស់ឪពុកម្តាយ. The draft goes to this commune/sangkat (which issues the record); it becomes the place of birth and the residence at birth. */
-            parentsResidence: components["schemas"]["AdminCodesDto"];
-            placeOfDelivery: components["schemas"]["PlaceOfDeliveryInDto"];
-            /** @example កែវ */
+            birthDate: string;
+            birthWeightGrams: number;
+            placeOfDelivery: components["schemas"]["DeliveryPlaceDto"];
+            /** @description Mistakes reported to the hospital (រាយការណ៍កំហុស) and what it did */
+            corrections: components["schemas"]["NoticeCorrectionViewDto"][];
+        };
+        ParentIdentityDto: {
+            /** @enum {string} */
+            source: "GDI";
+            idNumber: string | null;
+            /** @description Found in the national ID register */
+            found: boolean;
             lastNameKh: string;
-            /** @example សុវណ្ណ */
             firstNameKh: string;
-            /** @example KEO */
             lastNameEn: string;
-            /** @example SOVANN */
             firstNameEn: string;
+            dob: string;
+            nationality: string;
+            placeOfBirth: components["schemas"]["PlaceDto"];
+            residence: components["schemas"]["ResidenceDto"] | null;
+        };
+        RequestParentsDto: {
+            mother: components["schemas"]["ParentIdentityDto"];
+            father: components["schemas"]["ParentIdentityDto"] | null;
+            /** @description The father’s ID number came with the hospital notice (otherwise the parent may type it) */
+            fatherFromNotice: boolean;
+        };
+        ChildNameDto: {
+            lastNameKh: string;
+            firstNameKh: string;
+            lastNameEn: string;
+            firstNameEn: string;
+        };
+        BirthRequestDto: {
+            registrationId: string;
+            /**
+             * @description DRAFT_UNSUBMITTED: yours to fill in; SUBMITTED: the commune checks it; AWAITING_RECONFIRMATION: the clerk changed something, confirm once; CONFIRMED: registered
+             * @enum {string}
+             */
+            status: "DRAFT_UNSUBMITTED" | "SUBMITTED" | "AWAITING_RECONFIRMATION" | "CONFIRMED";
+            /** @enum {string} */
+            channel: "PORTAL" | "COMMUNE_OFFICE";
+            noticeRef: string;
+            /** @description This person started it (only they may fill it in and submit) */
+            requestedByYou: boolean;
+            /** @description The child’s name can still be changed (unsubmitted, and this person started it) */
+            canEdit: boolean;
+            /** @description Ready to confirm and submit: names valid, no open hospital correction */
+            canSubmit: boolean;
+            /** @enum {string} */
+            route: "ONLINE_REQUEST" | "LATE_REGISTRATION";
+            daysSinceBirth: number;
+            notice: components["schemas"]["NoticePreviewDto"] | null;
+            /** @description Why the hospital notice could not be pulled */
+            noticeError: string | null;
+            parents: components["schemas"]["RequestParentsDto"];
+            child: components["schemas"]["ChildNameDto"];
+            /** @description The commune/sangkat of the parents’ residence: it registers the birth */
+            commune: components["schemas"]["ReceivingCommuneDto"];
+            residenceAtBirth: components["schemas"]["ResidenceDto"];
+            /** @description Place of birth on the certificate (= the parents’ residence) */
+            placeOfBirth: components["schemas"]["PlaceDto"];
+            issues: components["schemas"]["ValidationIssueDto"][];
+            /** @description The informant’s confirmation, given at submission */
+            confirmation: components["schemas"]["ConfirmationViewDto"] | null;
+            /** @description The clerk’s changes waiting for your one re-confirmation */
+            clerkChanges: components["schemas"]["ValueChangeDto"][];
+            reconfirmation: components["schemas"]["ConfirmationViewDto"] | null;
+            requestedAt: string;
+            submittedAt: string | null;
+            /** @description KIDC, once registered */
+            kidc: string | null;
+            /** @description Signed QR of the certificate, once registered */
+            qrToken: string | null;
+            registeredAt: string | null;
+        };
+        BirthRequestFillDto: {
+            /** @example កែវ */
+            lastNameKh?: string;
+            /** @example សុវណ្ណ */
+            firstNameKh?: string;
+            /** @example KEO */
+            lastNameEn?: string;
+            /** @example SOVANN */
+            firstNameEn?: string;
+            /**
+             * @description Only when the hospital notice has no father; empty string removes it
+             * @example 100000002
+             */
+            fatherIdNumber?: string;
+            /** @description Refused: hospital data (MOH) */
+            gender?: Record<string, never>;
+            /** @description Refused: hospital data (MOH) */
+            dob?: Record<string, never>;
+            /** @description Refused: hospital data (MOH) */
+            birthAt?: Record<string, never>;
+            /** @description Refused: hospital data (MOH) */
+            childGender?: Record<string, never>;
+            /** @description Refused: hospital data (MOH) */
+            birthWeightGrams?: Record<string, never>;
+            /** @description Refused: hospital data (MOH) */
+            placeOfDelivery?: Record<string, never>;
+            /** @description Refused: identity data (GDI) */
+            mother?: Record<string, never>;
+            /** @description Refused: identity data (GDI) */
+            father?: Record<string, never>;
+            /** @description Refused: comes with the hospital notice */
+            motherIdNumber?: Record<string, never>;
+        };
+        ThumbprintDto: {
+            /**
+             * @description The informant put their thumbprint on the printed form
+             * @enum {boolean}
+             */
+            thumbprint: true;
         };
         PlaceInputDto: {
             /** @example 12020203 */
@@ -1642,7 +2665,7 @@ export interface components {
             mother: components["schemas"]["ParentPatchDto"];
             father?: components["schemas"]["ParentPatchDto"];
             /**
-             * @description The person’s own national ID card number. From 15, with it, only they confirm in CamDigiKey
+             * @description The person’s own national ID card number. From 15, with it, only they confirm in the citizen portal
              * @example 100000010
              */
             subjectIdNumber?: string;
@@ -1722,7 +2745,7 @@ export interface components {
             mother: components["schemas"]["ParentPatchDto"];
             father?: components["schemas"]["ParentPatchDto"];
             /**
-             * @description The person’s own national ID card number. From 15, with it, only they confirm in CamDigiKey
+             * @description The person’s own national ID card number. From 15, with it, only they confirm in the citizen portal
              * @example 100000010
              */
             subjectIdNumber?: string;
@@ -1732,6 +2755,134 @@ export interface components {
              */
             birthSetting: "HOME" | "HEALTH_FACILITY" | "OTHER";
             declaration: components["schemas"]["DeclarationEvidenceDto"];
+        };
+        AutoCheckDto: {
+            /** @enum {string} */
+            code: "NOTICE_VALID_AT_MOH" | "IDS_VALID_AT_GDI" | "WITHIN_30_DAYS" | "NO_DUPLICATE" | "MARRIAGE_RECORD";
+            /** @enum {string} */
+            status: "PASS" | "FAIL" | "SKIPPED";
+            detail: string;
+        };
+        ClerkRegistrationDto: {
+            registrationId: string;
+            /** @enum {string} */
+            status: "SUBMITTED" | "AWAITING_RECONFIRMATION" | "DRAFT" | "NEEDS_VERIFICATION" | "AWAITING_PARENT" | "CONFIRMED";
+            /** @description Hospital notice reference (BN-…), or SBX-… for a CamDX sandbox import */
+            notificationRef: string | null;
+            /**
+             * @description A hospital birth notice, a paper certificate the clerk digitised, or a birth declared at the commune
+             * @enum {string}
+             */
+            source: "HOSPITAL_NOTICE" | "PAPER_CERTIFICATE" | "BIRTH_DECLARATION";
+            /** @description Only for a digitised paper certificate */
+            paper: components["schemas"]["PaperEntryViewDto"] | null;
+            /** @description Only for a digitised paper certificate */
+            verification: components["schemas"]["VerificationViewDto"] | null;
+            /** @description Only for a birth declared at the commune */
+            declaration: components["schemas"]["DeclarationViewDto"] | null;
+            /** @description The person’s own ID card number (clerk-started drafts) */
+            subjectIdNumber: string | null;
+            /**
+             * @description Who confirms in the citizen portal: a parent, or the person themself (15+, with an ID card)
+             * @enum {string}
+             */
+            confirmerRole: "PARENT" | "SUBJECT";
+            /** @description Commune/sangkat of the parents’ residence: receives the notice and issues the record */
+            commune: components["schemas"]["ReceivingCommuneDto"];
+            fields: components["schemas"]["DraftFieldsDto"];
+            /** @description Place of birth resolved to names */
+            placeOfBirth: components["schemas"]["PlaceDto"];
+            /** @description Residence at birth resolved to names */
+            residenceAtBirth: components["schemas"]["ResidenceDto"];
+            notified: components["schemas"]["NotifiedDto"] | null;
+            /** @description Only when a parent asked (portal, commune office or sandbox) */
+            request: components["schemas"]["PortalRequestViewDto"] | null;
+            /** @description The informant’s confirmation at submission (CamDigiKey or thumbprint) */
+            confirmation: components["schemas"]["ConfirmationViewDto"] | null;
+            /** @description The clerk’s changes waiting for the parent’s one re-confirmation (old → new) */
+            clerkChanges: components["schemas"]["ValueChangeDto"][];
+            /** @description The re-confirmation after a clerk change */
+            reconfirmation: components["schemas"]["ReconfirmationViewDto"] | null;
+            /** @description Version of the hospital notice the parent confirmed */
+            noticeVersion: number | null;
+            /** @description Fields the clerk cannot change: hospital data (gender, dob, birthAt) and register-backed parents (mother, father) */
+            lockedFields: string[];
+            issues: components["schemas"]["ValidationIssueDto"][];
+            /** @description KIDC, once confirmed */
+            kidc: string | null;
+            createdAt: string;
+            updatedAt: string;
+            /** @description Step 8: notice valid at MOH, IDs valid at GDI, 30-day rule, duplicates, marriage record */
+            autoChecks: components["schemas"]["AutoCheckDto"][] | null;
+        };
+        RootRecordDto: {
+            /**
+             * @description KIDC (prototype, NSPI 2017–2026)
+             * @example 1760895687
+             */
+            kidc: string;
+            /** @example ហេង */
+            lastNameKh: string;
+            /** @example ដាលីន */
+            firstNameKh: string;
+            /** @example HENG */
+            lastNameEn: string;
+            /** @example DALIN */
+            firstNameEn: string;
+            /** @enum {string} */
+            gender: "M" | "F";
+            /** @example 2020-10-11 */
+            dob: string;
+            lunarDob: string | null;
+            /** @example KHM */
+            nationality: string;
+            placeOfBirth: components["schemas"]["PlaceDto"];
+            father: components["schemas"]["ParentRecordDto"] | null;
+            mother: components["schemas"]["ParentRecordDto"] | null;
+            residenceAtBirth: components["schemas"]["ResidenceDto"];
+            /** @example 01/2020 */
+            registerBookNo: string;
+            /** @example 0001 */
+            certificateNo: string;
+            /** Format: date-time */
+            registeredAt: string;
+            /** @example សង្កាត់ទន្លេបាសាក់ */
+            issuedAtPlace: string;
+            /** @example ជា សុខា */
+            registrarName: string;
+        };
+        FamilyBookTaskRefDto: {
+            id: string;
+            /** @enum {string} */
+            type: "CREATE_FAMILY_BOOK" | "CHOOSE_FAMILY_BOOK";
+            /** @example ត្រូវបង្កើតសៀវភៅគ្រួសារ */
+            titleKh: string;
+        };
+        FamilyBookOutcomeDto: {
+            /** @example FB-120101-0035 */
+            familyBookNo: string | null;
+            /** @example 3 */
+            seq: number | null;
+            /** @example កូន */
+            relationship: string | null;
+            task: components["schemas"]["FamilyBookTaskRefDto"] | null;
+            /** @enum {string} */
+            status: "ADDED" | "ALREADY_MEMBER" | "PENDING_TASK" | "FAILED";
+            /** @description CamDX request id of the call */
+            gatewayRequestId: string | null;
+        };
+        ApproveResultDto: {
+            /** @description KIDC (prototype) */
+            kidc: string;
+            status: string;
+            registeredAt: string;
+            qrToken: string;
+            verifyUrl: string;
+            warnings: components["schemas"]["ValidationIssueDto"][];
+            record: components["schemas"]["RootRecordDto"];
+            /** @description family-book-member-add (commune police, via CamDX): the child added to the parents’ family book, or a pending task. null while FEATURE_FAMILY_BOOK is off (future plan). */
+            familyBook: components["schemas"]["FamilyBookOutcomeDto"] | null;
+            autoChecks: components["schemas"]["AutoCheckDto"][] | null;
         };
         UpdateDraftDto: {
             lastNameKh?: string;
@@ -1791,62 +2942,6 @@ export interface components {
              */
             confirmedByNid: string;
         };
-        RootRecordDto: {
-            /**
-             * @description KIDC (prototype, NSPI 2017–2026)
-             * @example 1760895687
-             */
-            kidc: string;
-            /** @example ហេង */
-            lastNameKh: string;
-            /** @example ដាលីន */
-            firstNameKh: string;
-            /** @example HENG */
-            lastNameEn: string;
-            /** @example DALIN */
-            firstNameEn: string;
-            /** @enum {string} */
-            gender: "M" | "F";
-            /** @example 2020-10-11 */
-            dob: string;
-            lunarDob: string | null;
-            /** @example KHM */
-            nationality: string;
-            placeOfBirth: components["schemas"]["PlaceDto"];
-            father: components["schemas"]["ParentRecordDto"] | null;
-            mother: components["schemas"]["ParentRecordDto"] | null;
-            residenceAtBirth: components["schemas"]["ResidenceDto"];
-            /** @example 01/2020 */
-            registerBookNo: string;
-            /** @example 0001 */
-            certificateNo: string;
-            /** Format: date-time */
-            registeredAt: string;
-            /** @example សង្កាត់ទន្លេបាសាក់ */
-            issuedAtPlace: string;
-            /** @example ជា សុខា */
-            registrarName: string;
-        };
-        FamilyBookTaskRefDto: {
-            id: string;
-            /** @enum {string} */
-            type: "CREATE_FAMILY_BOOK" | "CHOOSE_FAMILY_BOOK";
-            /** @example ត្រូវបង្កើតសៀវភៅគ្រួសារ */
-            titleKh: string;
-        };
-        FamilyBookOutcomeDto: {
-            /** @example FB-120101-0035 */
-            familyBookNo: string | null;
-            /** @example 3 */
-            seq: number | null;
-            /** @example កូន */
-            relationship: string | null;
-            task: components["schemas"]["FamilyBookTaskRefDto"] | null;
-            /** @enum {string} */
-            status: "ADDED" | "ALREADY_MEMBER" | "PENDING_TASK" | "FAILED";
-            /** @description CamDX request id of the call */
-            gatewayRequestId: string | null;
-        };
         ConfirmResultDto: {
             /** @description KIDC (prototype) */
             kidc: string;
@@ -1858,6 +2953,194 @@ export interface components {
             record: components["schemas"]["RootRecordDto"];
             /** @description family-book-member-add (commune police, via CamDX): the child added to the parents’ family book, or a pending task. null while FEATURE_FAMILY_BOOK is off (future plan). */
             familyBook: components["schemas"]["FamilyBookOutcomeDto"] | null;
+        };
+        StartBirthRequestDto: {
+            /**
+             * @description The parent’s ID number, from their portal session (proved by CamDigiKey at sign-in, never from the browser)
+             * @example 100000001
+             */
+            requesterNid: string;
+            /**
+             * @description The reference on the mother’s slip
+             * @example BN-1A2B3C4D
+             */
+            noticeRef?: string;
+            /** @description Fallback match when there is no reference */
+            match?: components["schemas"]["NoticeMatchDto"];
+        };
+        BirthRequestSummaryDto: {
+            registrationId: string;
+            /** @enum {string} */
+            status: "DRAFT_UNSUBMITTED" | "SUBMITTED" | "AWAITING_RECONFIRMATION" | "CONFIRMED";
+            /** @enum {string} */
+            channel: "PORTAL" | "COMMUNE_OFFICE";
+            noticeRef: string;
+            birthDate: string;
+            child: components["schemas"]["ChildNameDto"];
+            commune: components["schemas"]["ReceivingCommuneDto"];
+            requestedByYou: boolean;
+            kidc: string | null;
+            requestedAt: string;
+            updatedAt: string;
+        };
+        BirthRequestsDto: {
+            requests: components["schemas"]["BirthRequestSummaryDto"][];
+        };
+        UpdateBirthRequestDto: {
+            /**
+             * @description The parent’s ID number, from their portal session (proved by CamDigiKey at sign-in, never from the browser)
+             * @example 100000001
+             */
+            requesterNid: string;
+            /** @example កែវ */
+            lastNameKh?: string;
+            /** @example សុវណ្ណ */
+            firstNameKh?: string;
+            /** @example KEO */
+            lastNameEn?: string;
+            /** @example SOVANN */
+            firstNameEn?: string;
+            /**
+             * @description Only when the hospital notice has no father; empty string removes it
+             * @example 100000002
+             */
+            fatherIdNumber?: string;
+            /** @description Refused: hospital data (MOH) */
+            gender?: Record<string, never>;
+            /** @description Refused: hospital data (MOH) */
+            dob?: Record<string, never>;
+            /** @description Refused: hospital data (MOH) */
+            birthAt?: Record<string, never>;
+            /** @description Refused: hospital data (MOH) */
+            childGender?: Record<string, never>;
+            /** @description Refused: hospital data (MOH) */
+            birthWeightGrams?: Record<string, never>;
+            /** @description Refused: hospital data (MOH) */
+            placeOfDelivery?: Record<string, never>;
+            /** @description Refused: identity data (GDI) */
+            mother?: Record<string, never>;
+            /** @description Refused: identity data (GDI) */
+            father?: Record<string, never>;
+            /** @description Refused: comes with the hospital notice */
+            motherIdNumber?: Record<string, never>;
+        };
+        ConfirmationInDto: {
+            /**
+             * @description Through the portal, the informant confirms with CamDigiKey
+             * @enum {string}
+             */
+            method: "CAMDIGIKEY";
+            /** @description Id (jti) of the CamDigiKey assertion the portal checked: each confirms once */
+            ref: string;
+        };
+        ConfirmBirthRequestDto: {
+            /**
+             * @description The parent’s ID number, from their portal session (proved by CamDigiKey at sign-in, never from the browser)
+             * @example 100000001
+             */
+            requesterNid: string;
+            confirmation: components["schemas"]["ConfirmationInDto"];
+        };
+        BirthSignalInDto: {
+            /** @example BN-1A2B3C4D */
+            noticeRef: string;
+            /**
+             * @description Commune/sangkat of the parents’ residence
+             * @example 120101
+             */
+            residenceCommuneCode: string;
+            /** @example 2026-12-10 */
+            birthDate: string;
+        };
+        SignalAckDto: {
+            noticeRef: string;
+            receivedAt: string;
+        };
+        UnclaimedNoticeDto: {
+            noticeRef: string;
+            commune: components["schemas"]["ReceivingCommuneDto"];
+            birthDate: string;
+            receivedAt: string;
+            daysSinceBirth: number;
+            /** @description 20 days or more since the birth: highlighted, with “រំលឹក” */
+            remind: boolean;
+            /** @description More than 30 days: the late-registration rules apply */
+            late: boolean;
+            reminderSentAt: string | null;
+            /** @enum {string|null} */
+            reminderChannel: "PORTAL" | "VILLAGE_CHIEF" | null;
+        };
+        ReminderDto: {
+            noticeRef: string;
+            /**
+             * @description PORTAL: notified in the portal; VILLAGE_CHIEF: she has no portal account, contact her via the village chief
+             * @enum {string}
+             */
+            channel: "PORTAL" | "VILLAGE_CHIEF";
+            sentAt: string;
+        };
+        ConsentCreateDto: {
+            /** @example MOEYS */
+            requesterMember: string;
+            /** @example SCHOOL_ENROLLMENT */
+            purpose: string;
+            fields: string[];
+            subjectRootRecordId: string;
+            /** @enum {string} */
+            approverRule: "GUARDIAN" | "SUBJECT";
+        };
+        StoredConsentDto: {
+            id: string;
+            requesterMember: string;
+            purpose: string;
+            fields: string[];
+            subjectRootRecordId: string;
+            subjectNameKh: string | null;
+            subjectNameLatin: string | null;
+            subjectDateOfBirth: string | null;
+            approverRule: string | null;
+            guardianNids: string[];
+            /** @enum {string} */
+            status: "PENDING" | "APPROVED" | "REJECTED" | "REVOKED";
+            approverAccountId: string | null;
+            approverName: string | null;
+            approverRole: string | null;
+            decidedAt: string | null;
+            createdAt: string;
+            consentId: string | null;
+            consentExpiresAt: string | null;
+        };
+        StoredConsentsForPersonDto: {
+            pending: components["schemas"]["StoredConsentDto"][];
+            decided: components["schemas"]["StoredConsentDto"][];
+        };
+        SignedConsentDto: {
+            id: string;
+            token: string;
+            tokenHash: string;
+            issuedAt: string;
+            expiresAt: string;
+        };
+        ConsentDecisionDto: {
+            /** @enum {string} */
+            status: "APPROVED" | "REJECTED";
+            approverAccountId: string;
+            approverName: string;
+            /** @enum {string} */
+            approverRole?: "GUARDIAN" | "SUBJECT";
+            consent?: components["schemas"]["SignedConsentDto"];
+        };
+        ConsentRevokeDto: {
+            revokedAt: string;
+        };
+        ConsentCollectDto: {
+            /** @example MOEYS */
+            requesterMember: string;
+        };
+        CollectedTokenDto: {
+            consentId: string;
+            consentToken: string;
+            expiresAt: string;
         };
         RegisterNationalIdDto: {
             /**
@@ -2055,6 +3338,35 @@ export interface components {
             qrToken: string;
             verifyUrl: string;
         };
+        GdiIdentityDto: {
+            nid: string;
+            lastNameKh: string;
+            firstNameKh: string;
+            lastNameEn: string;
+            firstNameEn: string;
+            gender: string;
+            dob: string;
+            nationality: string;
+            placeOfBirth: components["schemas"]["PlaceDto"];
+            residence: components["schemas"]["ResidenceDto"] | null;
+        };
+        ConfirmationItemDto: {
+            registrationId: string;
+            /** @enum {string} */
+            status: "PENDING" | "CONFIRMED";
+            childNameKh: string;
+            childNameEn: string;
+            gender: string;
+            dob: string;
+            placeOfBirth: string | null;
+            /** @enum {string} */
+            confirmerRole: "PARENT" | "SUBJECT";
+            kidc: string | null;
+            createdAt: string;
+        };
+        ConfirmationListDto: {
+            confirmations: components["schemas"]["ConfirmationItemDto"][];
+        };
         CitizenSummaryDto: {
             nid: string;
             lastNameKh: string;
@@ -2144,6 +3456,102 @@ export interface components {
             /** @description The area and its parents, province first */
             path: components["schemas"]["AdminAreaDto"][];
         };
+        SandboxStatusDto: {
+            /** @description SANDBOX_ENABLED=true and a team token in the root .env */
+            enabled: boolean;
+        };
+        SandboxPersonSummaryDto: {
+            /** @example អ៊ុក កុសល */
+            nameKh: string;
+            /** @example OUK Kosal */
+            nameEn: string;
+            /** @example M */
+            gender: string;
+        };
+        SandboxRequestDto: {
+            /** @example SERVICE-APPLICATION-0001 */
+            applicationId: string;
+            /** @example Birth registration */
+            serviceName: string;
+            /** @example 2026-12-02T09:00:00+07:00 */
+            submittedAt: string | null;
+            /** @example SUBMITTED */
+            status: string;
+            /** @description The parent who asked */
+            applicant: components["schemas"]["SandboxPersonSummaryDto"];
+            child: components["schemas"]["SandboxPersonSummaryDto"] | null;
+            /**
+             * @description The MoH birth notice the request is about (needed to import)
+             * @example BIRTH-NOTICE-0007
+             */
+            noticeId: string | null;
+            /** @example 2026-11-20 */
+            birthDate: string | null;
+            /** @example សង្កាត់ទន្លេបាសាក់ */
+            areaKh: string | null;
+            /** @example Tonle Basak */
+            areaEn: string | null;
+            /** @example Tonle Basak community clinic */
+            facilityName: string | null;
+            /** @description Our draft, once imported */
+            registrationId: string | null;
+            registrationStatus: string | null;
+        };
+        SandboxCallDto: {
+            /** @enum {string} */
+            source: "MOH" | "MOI" | "MOP";
+            /** @example /moi/open-api/v1/service-applications/SERVICE-APPLICATION-0001 */
+            path: string;
+            /** @example 200 */
+            status: number;
+            /** @example 84 */
+            ms: number;
+        };
+        SandboxRequestsDto: {
+            /** @description Birth registration requests in the sandbox */
+            total: number;
+            /** @description Of which SUBMITTED (waiting for the commune) */
+            submitted: number;
+            /**
+             * @example {
+             *       "COMPLETED": 24,
+             *       "SUBMITTED": 1,
+             *       "REJECTED": 1,
+             *       "DRAFT": 1
+             *     }
+             */
+            byStatus: {
+                [key: string]: number;
+            };
+            requests: components["schemas"]["SandboxRequestDto"][];
+            calls: components["schemas"]["SandboxCallDto"][];
+        };
+        ImportNoteDto: {
+            /** @example REQUESTED_BY */
+            code: string;
+            message: string;
+        };
+        SandboxApplicationDto: {
+            /** @example SERVICE-APPLICATION-0001 */
+            id: string;
+            /** @example SUBMITTED */
+            status: string;
+            /** @example PERSON-0007 */
+            applicantId: string;
+            submittedAt: string | null;
+        };
+        SandboxImportDto: {
+            /** @description Our draft at the commune of the family’s residence */
+            registrationId: string;
+            /** @description Imported before: the same draft is returned */
+            alreadyImported: boolean;
+            /** @description Who asked, and what the import assumed or could not do */
+            notes: components["schemas"]["ImportNoteDto"][];
+            /** @description Every sandbox call, in order */
+            calls: components["schemas"]["SandboxCallDto"][];
+            /** @description The sandbox request imported */
+            application: components["schemas"]["SandboxApplicationDto"];
+        };
         LoginDto: {
             /**
              * @description National ID number (every CamDigiKey account is opened with an ID card)
@@ -2190,6 +3598,139 @@ export interface components {
             issuedDate: string;
             /** @example 2032-04-18 */
             expiredDate: string;
+        };
+        IdentityAssertionDto: {
+            /** @description JWT signed by CamDigiKey (iss CAMDIGIKEY, aud PORTAL): who the holder is, nothing more. Two minutes, single use */
+            identityAssertion: string;
+            expiresAt: string;
+        };
+        MyIdCardDto: {
+            card: components["schemas"]["NationalIdCardDto"] | null;
+        };
+        GatewayEventDto: {
+            eventId: string;
+            /** @enum {string} */
+            eventType: "record.created" | "record.corrected" | "consent.decided" | "consent.revoked" | "registration.awaiting_parent" | "correction.rejected" | "national_id.issued";
+            publisher: string;
+            subjectRootRecordId: string;
+            occurredAt: string;
+            data: Record<string, never>;
+        };
+        KycRequestDto: {
+            /** @example 100000001 */
+            idNumber: string;
+            /** @example ចន្ទនារី */
+            firstNameKh: string;
+            /** @example សុខ */
+            lastNameKh: string;
+            /** @example CHANNARY */
+            firstNameEn: string;
+            /** @example SOK */
+            lastNameEn: string;
+            /** @enum {string} */
+            gender: "M" | "F";
+            /** @example 1995-03-12 */
+            dob: string;
+            /** @example 2022-04-18 */
+            issuedDate: string;
+            /** @example 2032-04-18 */
+            expiredDate: string;
+        };
+        KycDataDto: {
+            idNumber: string;
+            /**
+             * @description Share of the submitted fields that match (0–100)
+             * @example 100
+             */
+            score: number;
+            /** @example [] */
+            incorrectFields: string[];
+        };
+        KycResponseDto: {
+            /**
+             * @description 0 = success
+             * @example 0
+             */
+            error: number;
+            /** @example Success */
+            message: string;
+            data: components["schemas"]["KycDataDto"] | null;
+        };
+        CreateLoginRequestDto: {
+            /**
+             * @description Name of the website asking, shown on the phone
+             * @example Citizen portal
+             */
+            client?: string;
+        };
+        LoginRequestDto: {
+            requestId: string;
+            /** @example 482913 */
+            code: string;
+            /** @example Citizen portal */
+            client: string;
+            /** @enum {string} */
+            status: "PENDING" | "APPROVED" | "REJECTED" | "EXPIRED";
+            expiresAt: string;
+            /**
+             * @description Payload of the QR code the website shows
+             * @example camdigikey://login?request=…
+             */
+            qrPayload: string;
+        };
+        ApproverDto: {
+            id: string;
+            nid: string | null;
+            rootRecordId: string | null;
+            nameKh: string;
+            nameLatin: string;
+            dateOfBirth: string;
+            age: number;
+            /** @enum {string} */
+            kind: "ADULT" | "YOUNG_PERSON";
+        };
+        LoginRequestPollDto: {
+            requestId: string;
+            /** @example 482913 */
+            code: string;
+            /** @example Citizen portal */
+            client: string;
+            /** @enum {string} */
+            status: "PENDING" | "APPROVED" | "REJECTED" | "EXPIRED";
+            expiresAt: string;
+            /**
+             * @description Payload of the QR code the website shows
+             * @example camdigikey://login?request=…
+             */
+            qrPayload: string;
+            /** @description The holder who approved */
+            user: components["schemas"]["ApproverDto"] | null;
+            /** @description Identity assertion for the website (JWT signed by CamDigiKey, two minutes, single use): returned once, on the first poll after approval */
+            identityAssertion: string | null;
+        };
+        OpenSessionDto: {
+            /** @description Identity assertion from Login with CamDigiKey (JWT signed by CamDigiKey, aud PORTAL, two minutes, single use) */
+            assertion: string;
+        };
+        PortalUserDto: {
+            /** @description The CamDigiKey user id */
+            id: string;
+            nid: string | null;
+            rootRecordId: string | null;
+            nameKh: string;
+            nameLatin: string;
+            dateOfBirth: string;
+            age: number;
+            /** @enum {string} */
+            kind: "ADULT" | "YOUNG_PERSON";
+        };
+        PortalSessionDto: {
+            /** @description Portal session (Bearer) — the portal’s own, not a CamDigiKey session */
+            sessionToken: string;
+            user: components["schemas"]["PortalUserDto"];
+        };
+        SignedOutDto: {
+            signedOut: boolean;
         };
         SubjectDto: {
             rootRecordId: string;
@@ -2248,6 +3789,7 @@ export interface components {
         };
         InboxDto: {
             consents: components["schemas"]["InboxConsentDto"][];
+            /** @description Decided requests (newest first): approved ones can be withdrawn */
             recentDecisions: components["schemas"]["InboxConsentDto"][];
             registrations: components["schemas"]["InboxRegistrationDto"][];
         };
@@ -2273,9 +3815,6 @@ export interface components {
         FamilyDto: {
             self: components["schemas"]["SelfDto"] | null;
             children: components["schemas"]["FamilyChildDto"][];
-        };
-        MyIdCardDto: {
-            card: components["schemas"]["NationalIdCardDto"] | null;
         };
         HouseholdDto: {
             /** @example HH-120101-0035 */
@@ -2360,6 +3899,61 @@ export interface components {
         MyFamilyBookDto: {
             book: components["schemas"]["FamilyBookDto"] | null;
         };
+        NoticeMatchInDto: {
+            /**
+             * @description The mother’s ID number
+             * @example 100000001
+             */
+            motherNid: string;
+            /** @example 2026-12-10 */
+            birthDate: string;
+            /** @example H-PP-001 */
+            hospitalId: string;
+        };
+        StartRequestInDto: {
+            /**
+             * @description The reference on the slip the hospital gave the mother
+             * @example BN-1A2B3C4D
+             */
+            noticeRef?: string;
+            /** @description No slip: the mother’s ID number + birth date + hospital */
+            match?: components["schemas"]["NoticeMatchInDto"];
+        };
+        ReportMistakeInDto: {
+            /** @enum {string} */
+            field: "childGender" | "birthAt" | "birthWeightGrams" | "placeOfDelivery";
+            /** @example The baby was born at 13:15, not 03:15 */
+            note: string;
+        };
+        CamDigiKeyConfirmInDto: {
+            /** @description A fresh CamDigiKey identity assertion for the signed-in person (two minutes, single use): the informant’s confirmation */
+            assertion: string;
+        };
+        PortalNotificationDto: {
+            id: string;
+            /** @enum {string} */
+            kind: "BIRTH_NOTICE_REMINDER" | "BIRTH_REQUEST_RECONFIRM" | "BIRTH_REGISTERED" | "REGISTRATION_TO_CONFIRM";
+            link: string;
+            createdAt: string;
+            read: boolean;
+        };
+        PortalNotificationsDto: {
+            notifications: components["schemas"]["PortalNotificationDto"][];
+        };
+        NotifyInDto: {
+            nids: string[];
+            /** @enum {string} */
+            kind: "BIRTH_NOTICE_REMINDER" | "BIRTH_REQUEST_RECONFIRM" | "BIRTH_REGISTERED" | "REGISTRATION_TO_CONFIRM";
+            /**
+             * @description A portal page with at most one reference: never personal data
+             * @example /portal?notice=BN-1A2B3C4D
+             */
+            link: string;
+        };
+        NotifyResultDto: {
+            /** @description People with a portal account who got it */
+            delivered: number;
+        };
         ConfirmedDto: {
             registrationId: string;
             /** @description KIDC (prototype) */
@@ -2408,10 +4002,11 @@ export interface components {
         };
         TokenDto: {
             consentId: string;
+            /** @description Consent JWT signed by the citizen portal (iss PORTAL) */
             consentToken: string;
             expiresAt: string;
         };
-        ApproveResultDto: {
+        ConsentApprovedDto: {
             consentId: string;
             expiresAt: string;
             approverRole: string;
@@ -2437,46 +4032,6 @@ export interface components {
             decidedAt: string | null;
             createdAt: string;
             approverName: string | null;
-        };
-        KycRequestDto: {
-            /** @example 100000001 */
-            idNumber: string;
-            /** @example ចន្ទនារី */
-            firstNameKh: string;
-            /** @example សុខ */
-            lastNameKh: string;
-            /** @example CHANNARY */
-            firstNameEn: string;
-            /** @example SOK */
-            lastNameEn: string;
-            /** @enum {string} */
-            gender: "M" | "F";
-            /** @example 1995-03-12 */
-            dob: string;
-            /** @example 2022-04-18 */
-            issuedDate: string;
-            /** @example 2032-04-18 */
-            expiredDate: string;
-        };
-        KycDataDto: {
-            idNumber: string;
-            /**
-             * @description Share of the submitted fields that match (0–100)
-             * @example 100
-             */
-            score: number;
-            /** @example [] */
-            incorrectFields: string[];
-        };
-        KycResponseDto: {
-            /**
-             * @description 0 = success
-             * @example 0
-             */
-            error: number;
-            /** @example Success */
-            message: string;
-            data: components["schemas"]["KycDataDto"] | null;
         };
         SchoolDto: {
             id: string;
@@ -2902,16 +4457,37 @@ export interface operations {
             };
         };
     };
-    Moh_onEvent: {
+    Moh_correctionRequests: {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CorrectionRequestDto"][];
+                };
+            };
+        };
+    };
+    Moh_resolveCorrection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["GatewayEventDto"];
+                "application/json": components["schemas"]["ResolveCorrectionDto"];
             };
         };
         responses: {
@@ -2919,7 +4495,129 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["CorrectionRequestDto"];
+                };
+            };
+        };
+    };
+    Moh_noticeByMatch: {
+        parameters: {
+            query: {
+                motherNid: string;
+                birthDate: string;
+                hospitalId: string;
+                /** @description The parent asking (mother or father on the notice) */
+                requesterNid: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PulledNoticeDto"];
+                };
+            };
+        };
+    };
+    Moh_noticeByRef: {
+        parameters: {
+            query: {
+                /** @description The parent asking (mother or father on the notice) */
+                requesterNid: string;
+            };
+            header?: never;
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PulledNoticeDto"];
+                };
+            };
+        };
+    };
+    Moh_setStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NoticeStatusDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoticeStatusResultDto"];
+                };
+            };
+        };
+    };
+    Moh_remind: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReminderResultDto"];
+                };
+            };
+        };
+    };
+    Moh_reportMistake: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportMistakeDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpenCorrectionDto"];
+                };
             };
         };
     };
@@ -2947,7 +4645,7 @@ export interface operations {
             };
         };
     };
-    Registrations_createDraft: {
+    Registrations_officeStart: {
         parameters: {
             query?: never;
             header?: never;
@@ -2956,7 +4654,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["CreateDraftDto"];
+                "application/json": components["schemas"]["OfficeStartDto"];
             };
         };
         responses: {
@@ -2965,7 +4663,103 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RegistrationDto"];
+                    "application/json": components["schemas"]["BirthRequestDto"];
+                };
+            };
+        };
+    };
+    Registrations_officeView: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BirthRequestDto"];
+                };
+            };
+        };
+    };
+    Registrations_officeUpdate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BirthRequestFillDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BirthRequestDto"];
+                };
+            };
+        };
+    };
+    Registrations_officeSubmit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ThumbprintDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BirthRequestDto"];
+                };
+            };
+        };
+    };
+    Registrations_officeReconfirm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ThumbprintDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BirthRequestDto"];
                 };
             };
         };
@@ -3032,7 +4826,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RegistrationDto"];
+                    "application/json": components["schemas"]["ClerkRegistrationDto"];
                 };
             };
         };
@@ -3058,6 +4852,27 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RegistrationDto"];
+                };
+            };
+        };
+    };
+    Registrations_approve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApproveResultDto"];
                 };
             };
         };
@@ -3154,6 +4969,356 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ConfirmResultDto"];
+                };
+            };
+        };
+    };
+    BirthRequests_list: {
+        parameters: {
+            query: {
+                requesterNid: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BirthRequestsDto"];
+                };
+            };
+        };
+    };
+    BirthRequests_start: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StartBirthRequestDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BirthRequestDto"];
+                };
+            };
+        };
+    };
+    BirthRequests_view: {
+        parameters: {
+            query: {
+                requesterNid: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BirthRequestDto"];
+                };
+            };
+        };
+    };
+    BirthRequests_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateBirthRequestDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BirthRequestDto"];
+                };
+            };
+        };
+    };
+    BirthRequests_submit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmBirthRequestDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BirthRequestDto"];
+                };
+            };
+        };
+    };
+    BirthRequests_reconfirm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmBirthRequestDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BirthRequestDto"];
+                };
+            };
+        };
+    };
+    BirthSignals_unclaimed: {
+        parameters: {
+            query?: {
+                commune?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UnclaimedNoticeDto"][];
+                };
+            };
+        };
+    };
+    BirthSignals_receive: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BirthSignalInDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignalAckDto"];
+                };
+            };
+        };
+    };
+    BirthSignals_remind: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReminderDto"];
+                };
+            };
+        };
+    };
+    ConsentStore_list: {
+        parameters: {
+            query?: {
+                nid?: string;
+                rootRecordId?: string;
+                subject?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description With ?subject: StoredConsentsDto */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StoredConsentsForPersonDto"];
+                };
+            };
+        };
+    };
+    ConsentStore_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConsentCreateDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StoredConsentDto"];
+                };
+            };
+        };
+    };
+    ConsentStore_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StoredConsentDto"];
+                };
+            };
+        };
+    };
+    ConsentStore_decide: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConsentDecisionDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StoredConsentDto"];
+                };
+            };
+        };
+    };
+    ConsentStore_revoke: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConsentRevokeDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StoredConsentDto"];
+                };
+            };
+        };
+    };
+    ConsentStore_collect: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConsentCollectDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CollectedTokenDto"];
                 };
             };
         };
@@ -3383,6 +5548,48 @@ export interface operations {
             };
         };
     };
+    MoiPeople_idRegister: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                nid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GdiIdentityDto"];
+                };
+            };
+        };
+    };
+    MoiPeople_confirmations: {
+        parameters: {
+            query: {
+                nid: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfirmationListDto"];
+                };
+            };
+        };
+    };
     MoiPeople_citizen: {
         parameters: {
             query?: never;
@@ -3510,6 +5717,65 @@ export interface operations {
             };
         };
     };
+    Sandbox_status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SandboxStatusDto"];
+                };
+            };
+        };
+    };
+    Sandbox_requests: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SandboxRequestsDto"];
+                };
+            };
+        };
+    };
+    Sandbox_import: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                applicationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SandboxImportDto"];
+                };
+            };
+        };
+    };
     Camdigikey_login: {
         parameters: {
             query?: never;
@@ -3596,7 +5862,7 @@ export interface operations {
             };
         };
     };
-    Camdigikey_inbox: {
+    Camdigikey_identityAssertion: {
         parameters: {
             query?: never;
             header: {
@@ -3612,28 +5878,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["InboxDto"];
-                };
-            };
-        };
-    };
-    Camdigikey_family: {
-        parameters: {
-            query?: never;
-            header: {
-                authorization: string;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["FamilyDto"];
+                    "application/json": components["schemas"]["IdentityAssertionDto"];
                 };
             };
         };
@@ -3655,205 +5900,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MyIdCardDto"];
-                };
-            };
-        };
-    };
-    Camdigikey_familyBook: {
-        parameters: {
-            query?: never;
-            header: {
-                authorization: string;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MyFamilyBookDto"];
-                };
-            };
-        };
-    };
-    Camdigikey_confirm: {
-        parameters: {
-            query?: never;
-            header: {
-                authorization: string;
-            };
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ConfirmedDto"];
-                };
-            };
-        };
-    };
-    Camdigikey_create: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CreateConsentRequestDto"];
-            };
-        };
-        responses: {
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ConsentRequestDto"];
-                };
-            };
-        };
-    };
-    Camdigikey_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ConsentRequestDto"];
-                };
-            };
-        };
-    };
-    Camdigikey_token: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TokenDto"];
-                };
-            };
-        };
-    };
-    Camdigikey_approve: {
-        parameters: {
-            query?: never;
-            header: {
-                authorization: string;
-            };
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApproveResultDto"];
-                };
-            };
-        };
-    };
-    Camdigikey_reject: {
-        parameters: {
-            query?: never;
-            header: {
-                authorization: string;
-            };
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ConsentRequestDto"];
-                };
-            };
-        };
-    };
-    Camdigikey_revoke: {
-        parameters: {
-            query?: never;
-            header: {
-                authorization: string;
-            };
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ConsentRequestDto"];
-                };
-            };
-        };
-    };
-    Camdigikey_list: {
-        parameters: {
-            query: {
-                subject: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ConsentHistoryDto"][];
                 };
             };
         };
@@ -3901,6 +5947,714 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["KycResponseDto"];
                 };
+            };
+        };
+    };
+    LoginRequest_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateLoginRequestDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoginRequestDto"];
+                };
+            };
+        };
+    };
+    LoginRequest_poll: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoginRequestPollDto"];
+                };
+            };
+        };
+    };
+    LoginRequest_find: {
+        parameters: {
+            query?: {
+                /** @description 6-digit code shown by the website; omitted = the newest pending request (simulated QR scan) */
+                code?: string;
+                /** @description Request id from the QR code or an "open CamDigiKey on this device" link */
+                request?: string;
+            };
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoginRequestDto"];
+                };
+            };
+        };
+    };
+    LoginRequest_approve: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoginRequestDto"];
+                };
+            };
+        };
+    };
+    LoginRequest_reject: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoginRequestDto"];
+                };
+            };
+        };
+    };
+    Portal_openSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OpenSessionDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortalSessionDto"];
+                };
+            };
+        };
+    };
+    Portal_me: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortalUserDto"];
+                };
+            };
+        };
+    };
+    Portal_signOut: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignedOutDto"];
+                };
+            };
+        };
+    };
+    Portal_inbox: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InboxDto"];
+                };
+            };
+        };
+    };
+    Portal_family: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FamilyDto"];
+                };
+            };
+        };
+    };
+    Portal_idCard: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyIdCardDto"];
+                };
+            };
+        };
+    };
+    Portal_familyBook: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyFamilyBookDto"];
+                };
+            };
+        };
+    };
+    Portal_birthRequests: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BirthRequestsDto"];
+                };
+            };
+        };
+    };
+    Portal_startBirthRequest: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StartRequestInDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BirthRequestDto"];
+                };
+            };
+        };
+    };
+    Portal_birthRequest: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BirthRequestDto"];
+                };
+            };
+        };
+    };
+    Portal_updateBirthRequest: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BirthRequestFillDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BirthRequestDto"];
+                };
+            };
+        };
+    };
+    Portal_reportMistake: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportMistakeInDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoticeCorrectionViewDto"];
+                };
+            };
+        };
+    };
+    Portal_submitBirthRequest: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CamDigiKeyConfirmInDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BirthRequestDto"];
+                };
+            };
+        };
+    };
+    Portal_reconfirmBirthRequest: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CamDigiKeyConfirmInDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BirthRequestDto"];
+                };
+            };
+        };
+    };
+    Portal_notifications: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortalNotificationsDto"];
+                };
+            };
+        };
+    };
+    Portal_readNotification: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortalNotificationsDto"];
+                };
+            };
+        };
+    };
+    Portal_notify: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotifyInDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotifyResultDto"];
+                };
+            };
+        };
+    };
+    Portal_confirm: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfirmedDto"];
+                };
+            };
+        };
+    };
+    Portal_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateConsentRequestDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsentRequestDto"];
+                };
+            };
+        };
+    };
+    Portal_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsentRequestDto"];
+                };
+            };
+        };
+    };
+    Portal_token: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TokenDto"];
+                };
+            };
+        };
+    };
+    Portal_approve: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsentApprovedDto"];
+                };
+            };
+        };
+    };
+    Portal_reject: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsentRequestDto"];
+                };
+            };
+        };
+    };
+    Portal_revoke: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsentRequestDto"];
+                };
+            };
+        };
+    };
+    Portal_list: {
+        parameters: {
+            query: {
+                subject: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsentHistoryDto"][];
+                };
+            };
+        };
+    };
+    Portal_onEvent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GatewayEventDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

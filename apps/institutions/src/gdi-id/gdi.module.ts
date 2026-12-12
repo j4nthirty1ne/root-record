@@ -138,11 +138,11 @@ export class GdiService {
     return { ...rest, application: app ? this.presentApp(app) : null, createdAt: a.createdAt.toISOString(), updatedAt: a.updatedAt.toISOString() };
   }
 
-  /** Ask CamDigiKey (via CamDX) — for a 15+ applicant the request goes to the young person themself. */
+  /** Ask the family in the citizen portal (via CamDX) — for a 15+ applicant with a portal account, the young person themself. */
   async requestAccess(dto: GdiAccessRequestDtoIn) {
     const res = await this.gateway.call<{ id: string }>({
       method: 'POST',
-      member: MemberCode.CAMDIGIKEY,
+      member: MemberCode.PORTAL,
       service: ServiceCode.createConsentRequest,
       body: { purpose: 'NATIONAL_ID_APPLICATION', fields: GDI_FIELDS, subjectRootRecordId: dto.rootRecordId },
     });
@@ -167,7 +167,7 @@ export class GdiService {
     if (!ar || ar.status !== 'REQUESTED') return { ignored: true };
     await this.db.accessRequest.update({
       where: { id: ar.id },
-      data: { status: 'REVOKED', errorCode: 'CONSENT_REVOKED', errorMessage: 'The family withdrew its consent in CamDigiKey' },
+      data: { status: 'REVOKED', errorCode: 'CONSENT_REVOKED', errorMessage: 'The family withdrew its consent in the citizen portal' },
     });
     return { updated: true };
   }
@@ -176,11 +176,11 @@ export class GdiService {
     const ar = await this.db.accessRequest.findUnique({ where: { consentRequestId: d.consentRequestId } });
     if (!ar || ar.status !== 'REQUESTED') return { ignored: true };
     if (d.status !== 'APPROVED') {
-      await this.db.accessRequest.update({ where: { id: ar.id }, data: { status: 'REJECTED', errorCode: 'CONSENT_DENIED', errorMessage: 'Access was denied in CamDigiKey' } });
+      await this.db.accessRequest.update({ where: { id: ar.id }, data: { status: 'REJECTED', errorCode: 'CONSENT_DENIED', errorMessage: 'Access was denied in the citizen portal' } });
       return { updated: true };
     }
     try {
-      const tok = await this.gateway.call<{ consentToken: string }>({ method: 'GET', member: MemberCode.CAMDIGIKEY, service: ServiceCode.getConsentToken, path: d.consentRequestId });
+      const tok = await this.gateway.call<{ consentToken: string }>({ method: 'GET', member: MemberCode.PORTAL, service: ServiceCode.getConsentToken, path: d.consentRequestId });
       const { application, fieldsReceived } = await this.applyWithToken(ar.rootRecordId, tok.body.consentToken);
       await this.db.accessRequest.update({ where: { id: ar.id }, data: { status: 'DONE', applicationId: application.id, fieldsReceived, consentId: application.consentId } });
     } catch (err) {

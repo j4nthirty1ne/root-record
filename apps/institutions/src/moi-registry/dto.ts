@@ -1,8 +1,11 @@
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { ALL_CORRECTION_TYPES, COURT_ONLY_CORRECTION_TYPES, HEIGHT_CM_RANGE } from '@rr/shared';
+import { ApiProperty, ApiPropertyOptional, IntersectionType } from '@nestjs/swagger';
+import { ALL_CORRECTION_TYPES, COURT_ONLY_CORRECTION_TYPES, HEIGHT_CM_RANGE, NOTICE_REF_PATTERN } from '@rr/shared';
 import { Type } from 'class-transformer';
 import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsISO8601, IsNotEmpty, IsObject, IsOptional, IsString, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 import { AdminCodesDto } from '../common/admin-codes.dto';
+import { BirthRequestFillDto } from '../common/birth-request.dto';
+
+export { BirthRequestFillDto };
 
 const NID = /^\d{9}$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -15,7 +18,7 @@ export class PlaceOfDeliveryInDto {
   @ApiProperty({ example: '12020203', description: 'Village code of the hospital' }) @Matches(AREA) villageCode!: string;
 }
 
-/** Sent by MOH (through the gateway) for each hospital birth. The hospital name is not sent. */
+/** A hospital birth notice as a draft input (CamDX sandbox import: the clerk then sends it to the parents). */
 export class CreateDraftDto {
   @ApiProperty({ description: 'MOH notification id' }) @IsString() @IsNotEmpty() notificationId!: string;
   @ApiProperty({ example: '100000001' }) @Matches(NID) motherIdNumber!: string;
@@ -62,7 +65,87 @@ export class ParentPatchDto {
   idNumber?: string;
 }
 
-/** Clerk edits to a draft. Every edit is validated; errors block the save. */
+// ── Confirmed Flow 1 ─────────────────────────────────────────────────────────
+/** MOH's birth signal: the reference, the commune that registers the birth, the birth date. No names, no ID numbers. */
+export class BirthSignalInDto {
+  @ApiProperty({ example: 'BN-1A2B3C4D' }) @Matches(NOTICE_REF_PATTERN) noticeRef!: string;
+  @ApiProperty({ example: '120101', description: 'Commune/sangkat of the parents’ residence' }) @Matches(/^\d{6}$/) residenceCommuneCode!: string;
+  @ApiProperty({ example: '2026-12-10' }) @Matches(DATE) birthDate!: string;
+}
+
+/** Fallback when the slip is lost: the mother's ID number, the birth date and the hospital. */
+export class NoticeMatchDto {
+  @ApiProperty({ example: '100000001' }) @Matches(NID) motherNid!: string;
+  @ApiProperty({ example: '2026-12-10' }) @Matches(DATE) birthDate!: string;
+  @ApiProperty({ example: 'H-PP-001' }) @IsString() @IsNotEmpty() hospitalId!: string;
+}
+
+export class RequesterDto {
+  @ApiProperty({ example: '100000001', description: 'The parent’s ID number, from their portal session (proved by CamDigiKey at sign-in, never from the browser)' })
+  @Matches(NID)
+  requesterNid!: string;
+}
+
+export class StartBirthRequestDto extends RequesterDto {
+  @ApiPropertyOptional({ example: 'BN-1A2B3C4D', description: 'The reference on the mother’s slip' }) @IsOptional() @IsString() @IsNotEmpty() noticeRef?: string;
+  @ApiPropertyOptional({ type: NoticeMatchDto, description: 'Fallback match when there is no reference' }) @IsOptional() @ValidateNested() @Type(() => NoticeMatchDto) match?: NoticeMatchDto;
+}
+
+export class UpdateBirthRequestDto extends IntersectionType(RequesterDto, BirthRequestFillDto) {}
+
+export class ConfirmationInDto {
+  @ApiProperty({ enum: ['CAMDIGIKEY'], description: 'Through the portal, the informant confirms with CamDigiKey' }) @IsIn(['CAMDIGIKEY']) method!: 'CAMDIGIKEY';
+  @ApiProperty({ description: 'Id (jti) of the CamDigiKey assertion the portal checked: each confirms once' }) @IsString() @IsNotEmpty() ref!: string;
+}
+
+export class ConfirmBirthRequestDto extends RequesterDto {
+  @ApiProperty({ type: ConfirmationInDto }) @ValidateNested() @Type(() => ConfirmationInDto) confirmation!: ConfirmationInDto;
+}
+
+/** The commune office: the clerk opens the same form for the family (the informant is at the counter). */
+export class OfficeStartDto {
+  @ApiProperty({ example: '100000001', description: 'The parent at the counter (shows their ID card)' }) @Matches(NID) informantNid!: string;
+  @ApiPropertyOptional({ example: 'BN-1A2B3C4D' }) @IsOptional() @IsString() @IsNotEmpty() noticeRef?: string;
+  @ApiPropertyOptional({ type: NoticeMatchDto }) @IsOptional() @ValidateNested() @Type(() => NoticeMatchDto) match?: NoticeMatchDto;
+}
+
+export class ThumbprintDto {
+  @ApiProperty({ enum: [true], description: 'The informant put their thumbprint on the printed form' }) @IsIn([true]) thumbprint!: true;
+}
+
+// ── consent records (captured in the portal, stored by MoI) ──────────────────
+export class ConsentCreateDto {
+  @ApiProperty({ example: 'MOEYS' }) @IsString() @IsNotEmpty() requesterMember!: string;
+  @ApiProperty({ example: 'SCHOOL_ENROLLMENT' }) @IsString() @IsNotEmpty() purpose!: string;
+  @ApiProperty({ type: [String] }) @IsArray() @IsString({ each: true }) fields!: string[];
+  @ApiProperty() @IsString() @IsNotEmpty() subjectRootRecordId!: string;
+  @ApiProperty({ enum: ['GUARDIAN', 'SUBJECT'] }) @IsIn(['GUARDIAN', 'SUBJECT']) approverRule!: string;
+}
+
+export class SignedConsentDto {
+  @ApiProperty() @IsString() id!: string;
+  @ApiProperty() @IsString() token!: string;
+  @ApiProperty() @IsString() tokenHash!: string;
+  @ApiProperty() @IsISO8601() issuedAt!: string;
+  @ApiProperty() @IsISO8601() expiresAt!: string;
+}
+
+export class ConsentDecisionDto {
+  @ApiProperty({ enum: ['APPROVED', 'REJECTED'] }) @IsIn(['APPROVED', 'REJECTED']) status!: 'APPROVED' | 'REJECTED';
+  @ApiProperty() @IsString() @IsNotEmpty() approverAccountId!: string;
+  @ApiProperty() @IsString() approverName!: string;
+  @ApiPropertyOptional({ enum: ['GUARDIAN', 'SUBJECT'] }) @IsOptional() @IsIn(['GUARDIAN', 'SUBJECT']) approverRole?: string;
+  @ApiPropertyOptional({ type: SignedConsentDto }) @IsOptional() @ValidateNested() @Type(() => SignedConsentDto) consent?: SignedConsentDto;
+}
+
+export class ConsentRevokeDto {
+  @ApiProperty() @IsISO8601() revokedAt!: string;
+}
+
+export class ConsentCollectDto {
+  @ApiProperty({ example: 'MOEYS' }) @IsString() @IsNotEmpty() requesterMember!: string;
+}
+
 export class UpdateDraftDto {
   @ApiPropertyOptional() @IsOptional() @IsString() lastNameKh?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() firstNameKh?: string;
@@ -134,7 +217,7 @@ export class ClerkDraftDto {
   @Type(() => ParentPatchDto)
   mother!: ParentPatchDto;
   @ApiPropertyOptional({ type: ParentPatchDto }) @IsOptional() @ValidateNested() @Type(() => ParentPatchDto) father?: ParentPatchDto;
-  @ApiPropertyOptional({ example: '100000010', description: 'The person’s own national ID card number. From 15, with it, only they confirm in CamDigiKey' })
+  @ApiPropertyOptional({ example: '100000010', description: 'The person’s own national ID card number. From 15, with it, only they confirm in the citizen portal' })
   @IsOptional()
   @Matches(NID)
   subjectIdNumber?: string;

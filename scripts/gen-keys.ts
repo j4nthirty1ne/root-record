@@ -1,6 +1,6 @@
 /**
  * Creates/updates the root .env from .env.example, filling in any empty key:
- * Ed25519 key pairs (gateway, camdigikey, MOI QR) and per-member gateway API keys.
+ * Ed25519 key pairs (gateway, camdigikey, portal, MOI QR) and per-member gateway API keys.
  * Existing non-empty values are kept, so it is safe to re-run.
  */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
@@ -12,7 +12,7 @@ const examplePath = path.join(root, '.env.example');
 const envPath = path.join(root, '.env');
 
 const generated: Record<string, string> = {};
-for (const name of ['GATEWAY', 'CAMDIGIKEY', 'MOI_QR']) {
+for (const name of ['GATEWAY', 'CAMDIGIKEY', 'PORTAL', 'MOI_QR']) {
   const kp = generateEd25519KeyPair();
   generated[`${name}_PRIVATE_KEY`] = kp.privateKey;
   generated[`${name}_PUBLIC_KEY`] = kp.publicKey;

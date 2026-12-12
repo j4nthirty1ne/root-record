@@ -36,36 +36,38 @@ test.beforeAll(async () => {
 
 /** What must become visible after each step (English UI for stable assertions). */
 const PLAN_ALL: Plan[] = [
-  { scenario: 'A', step: 'A1', expect: [{ pane: 'L', text: 'Sent to Tonle Basak via CamDX' }, { pane: 'R', text: 'All checks passed' }, { exchange: /createDraft/ }] },
-  { scenario: 'A', step: 'A2', expect: [{ pane: 'L', text: 'Waiting for the parents' }, { pane: 'R', text: 'Confirm your baby’s birth registration' }, { exchange: /registration\.awaiting_parent/ }] },
-  { scenario: 'A', step: 'A3', familyBook: false, expect: [{ pane: 'L', text: 'Registered — birth record issued' }, { pane: 'L', text: /\b1\d{9}\b/ }, { exchange: /confirmRegistration/ }] },
+  { scenario: 'A', step: 'A1', expect: [{ pane: 'L', text: 'Birth notice saved' }, { pane: 'L', text: 'Slip for the mother' }, { exchange: /sendBirthSignal/ }] },
+  { scenario: 'A', step: 'A1b', expect: [{ pane: 'R', text: 'From the hospital notice' }, { pane: 'R', text: 'KEO SOVANN' }, { exchange: /getBirthNotice/ }, { exchange: /getParentIdentity/ }] },
+  { scenario: 'A', step: 'A2', expect: [{ pane: 'L', text: 'Notice reference valid at MOH' }, { pane: 'R', text: 'Submitted' }, { exchange: /submitBirthRequest/ }] },
+  { scenario: 'A', step: 'A3', familyBook: false, expect: [{ pane: 'L', text: 'Registered — birth record issued' }, { pane: 'L', text: /\b1\d{9}\b/ }, { exchange: /setBirthNoticeStatus/ }] },
   {
     scenario: 'A',
     step: 'A3',
     familyBook: true,
-    expect: [{ pane: 'L', text: 'Registered — birth record issued' }, { pane: 'L', text: /\b1\d{9}\b/ }, { exchange: /confirmRegistration/ }, { exchange: /family-book-member-add/ }],
+    expect: [{ pane: 'L', text: 'Registered — birth record issued' }, { pane: 'L', text: /\b1\d{9}\b/ }, { exchange: /setBirthNoticeStatus/ }, { exchange: /family-book-member-add/ }],
   },
   { scenario: 'A', step: 'A4', expect: [{ pane: 'L', text: 'សេចក្តីចម្លងសំបុត្រកំណើត' }, { pane: 'L', text: 'Copy of birth certificate — prototype' }, { pane: 'R', text: 'Valid certificate' }] },
   { scenario: 'A', step: 'A5', familyBook: true, expect: [{ pane: 'L', text: 'From MOI ✓ — no need to bring the birth certificate' }, { pane: 'L', text: 'KEO SOVANN' }, { exchange: /family-book-member-add/ }] },
   { scenario: 'B', step: 'B1', expect: [{ pane: 'R', text: 'NAME_ROMANISATION_MISMATCH' }] },
-  { scenario: 'B', step: 'B2', expect: [{ pane: 'L', text: 'GENDER_MISMATCH_HOSPITAL' }, { pane: 'L', text: 'Not saved' }] },
-  { scenario: 'B', step: 'B3', expect: [{ pane: 'L', text: 'All checks passed' }] },
-  { scenario: 'B', step: 'B4', familyBook: false, expect: [{ pane: 'L', text: 'Registered — birth record issued' }, { pane: 'R', text: /\b1\d{9}\b/ }] },
-  { scenario: 'B', step: 'B4', familyBook: true, expect: [{ pane: 'L', text: 'ត្រូវបង្កើតសៀវភៅគ្រួសារ' }, { pane: 'R', text: /\b1\d{9}\b/ }] },
+  { scenario: 'B', step: 'B2', expect: [{ pane: 'R', text: 'Submitted' }, { exchange: /submitBirthRequest/ }] },
+  { scenario: 'B', step: 'B3', expect: [] },
+  { scenario: 'B', step: 'B4', expect: [{ pane: 'L', text: 'Waiting for the parent to re-confirm your change' }, { pane: 'R', text: 'SOPHA' }] },
+  { scenario: 'B', step: 'B5', expect: [{ pane: 'R', text: /\b1\d{9}\b/ }, { exchange: /reconfirmBirthRequest/ }] },
+  { scenario: 'B', step: 'B6', expect: [{ pane: 'L', text: 'Correction requests' }, { exchange: /reportBirthNoticeMistake/ }] },
   { scenario: 'C', step: 'C1', expect: [{ exchange: /CONSENT_REQUIRED/ }] },
   { scenario: 'C', step: 'C2', expect: [{ pane: 'L', text: 'Waiting for a parent to approve' }, { pane: 'R', text: 'School system (MoEYS)' }, { exchange: /createConsentRequest/ }] },
   { scenario: 'C', step: 'C3', expect: [] },
   { scenario: 'C', step: 'C4', expect: [{ pane: 'L', text: 'Filled from the root record via CamDX' }, { pane: 'L', text: 'HENG DALIN' }, { exchange: /getRecord/ }] },
   { scenario: 'C', step: 'C5', expect: [{ pane: 'L', text: /Enrolled|HENG DALIN/ }] },
-  // The mother withdraws her consent on the phone: CamDX keeps the withdrawal (consent.revoked) and refuses the token from then on.
+  // The mother withdraws her consent in the citizen portal: CamDX keeps the withdrawal (consent.revoked) and refuses the token from then on.
   { scenario: 'C', step: 'C6', expect: [{ pane: 'R', text: 'withdrawn' }, { exchange: /consent\.revoked/ }] },
   { scenario: 'D', step: 'D1', expect: [] },
-  // No ID card yet → no CamDigiKey account: the father's phone can approve, and says why.
-  { scenario: 'D', step: 'D2', expect: [{ pane: 'R', text: /PICH MAKARA is 15 but has no ID card yet/ }, { exchange: /createConsentRequest/ }] },
+  // No ID card yet → no CamDigiKey, so he cannot sign in: the father approves in the portal, which says why.
+  { scenario: 'D', step: 'D2', expect: [{ pane: 'R', text: /PICH MAKARA is 15 but has not signed in to the portal/ }, { exchange: /createConsentRequest/ }] },
   { scenario: 'D', step: 'D3', expect: [{ pane: 'L', text: 'Awaiting photo & fingerprints' }, { pane: 'L', text: 'PICH MAKARA' }] },
   { scenario: 'D', step: 'D4', expect: [{ pane: 'L', text: /Issued: \d{9}/ }, { exchange: /registerNationalId/ }, { exchange: /national_id\.issued · delivery/ }] },
-  // He opens CamDigiKey with the card; his phone then shows the card, read from the register.
-  { scenario: 'D', step: 'D5', expect: [{ pane: 'R', text: 'PICH<<MAKARA' }, { exchange: /getIdCard/ }] },
+  // He opens CamDigiKey with the card (eKYC) and signs in to the portal; both show the card, read from the register.
+  { scenario: 'D', step: 'D5', expect: [{ pane: 'L', text: 'PICH<<MAKARA' }, { pane: 'R', text: 'PICH<<MAKARA' }, { exchange: /getIdCard/ }] },
   { scenario: 'D', step: 'D6', expect: [{ pane: 'R', text: /Only .*PICH MAKARA.* can approve now/ }] },
   { scenario: 'D', step: 'D7', expect: [{ pane: 'L', text: 'under 15' }, { exchange: /SUBJECT_TOO_YOUNG/ }] },
   { scenario: 'E', step: 'E1', expect: [{ pane: 'L', text: 'TEP CHANMONEY' }, { pane: 'R', text: 'TEP CHANMONEY' }] },
@@ -79,6 +81,10 @@ const PLAN_ALL: Plan[] = [
   { scenario: 'F', step: 'F1', expect: [{ pane: 'L', text: 'Court order required' }, { exchange: /COURT_ORDER_REQUIRED/ }] },
   // With the court decision number the change applies, and the holders pull it like any correction.
   { scenario: 'F', step: 'F2', expect: [{ pane: 'L', text: /Ordered by court decision/ }, { pane: 'R', text: 'SAO VICHEKA' }, { exchange: /getRecordUpdate/ }] },
+  { scenario: 'G', step: 'G1', expect: [{ exchange: /NO_BIRTH_NOTICE|NOT_FOUND/ }] },
+  { scenario: 'G', step: 'G2', expect: [{ pane: 'L', text: 'BN-OLD00025' }, { exchange: /remindBirthNotice/ }] },
+  { scenario: 'G', step: 'G3', expect: [{ pane: 'L', text: 'Registered — birth record issued' }, { exchange: /getBirthNotice/ }] },
+  { scenario: 'G', step: 'G4', expect: [] },
 ];
 
 const frame = (page: Page, pane: 'L' | 'R'): FrameLocator => page.frameLocator('iframe').nth(pane === 'L' ? 0 : 1);
@@ -140,7 +146,7 @@ test('rehearse the full demo through /presenter', async ({ page, context, reques
     }
     // The CamDX lane between the panes is the main view: the step's messages must land there too.
     // MVP (family book off): MOI never calls the commune police, so no police packet may reach the lane.
-    if (!FAMILY_BOOK && (p.step === 'A3' || p.step === 'B4')) {
+    if (!FAMILY_BOOK && (p.step === 'A3' || p.step === 'B5')) {
       if ((await page.getByTestId('lane-packet').filter({ hasText: 'family-book' }).count()) === 0) checks.push('lane ✓ no family-book packet (MVP)');
       else findings.push(`BROKEN ${p.step}: a family-book packet reached the lane with FEATURE_FAMILY_BOOK off`);
     }
@@ -166,7 +172,7 @@ test('rehearse the full demo through /presenter', async ({ page, context, reques
     if (stepMs > 6000) findings.push(`SLOW ${p.step}: step took ${stepMs}ms`);
     note(`${p.step} [${status}] ${stepMs}ms · exchange +${newRows} rows · "${message.trim()}"\n    ${checks.join('\n    ')}`);
     await page.screenshot({ path: path.join(OUT, `${p.step}-presenter.png`) });
-    if (['A1', 'A5', 'C1', 'C6', 'D4', 'D5', 'D7', 'E2', 'F1', 'F2'].includes(p.step)) await exchange.screenshot({ path: path.join(OUT, `${p.step}-exchange.png`) });
+    if (['A1b', 'A5', 'C1', 'C6', 'D4', 'D5', 'D7', 'E2', 'F1', 'F2'].includes(p.step)) await exchange.screenshot({ path: path.join(OUT, `${p.step}-exchange.png`) });
   }
 
   // Exchange drill-down: signed headers + stripped fields on a minimised read.
@@ -185,7 +191,8 @@ test('rehearse the full demo through /presenter', async ({ page, context, reques
   await context.addInitScript(() => localStorage.setItem('rr:prefs', JSON.stringify({ lang: 'km', khmerNumerals: true, showLunar: true })));
   for (const [name, url] of [
     ['km-commune', '/commune?tab=records'],
-    ['km-citizen', '/citizen?as=U-100000004&tab=family'],
+    ['km-citizen', '/citizen?as=U-100000004'],
+    ['km-portal', '/portal?as=U-100000004'],
     ['km-school', '/school?school=S-PP-002'],
     ['km-exchange', '/exchange'],
     ...(FAMILY_BOOK ? ([['km-police', '/police?q=FB-120101-0035']] as const) : []),
@@ -202,7 +209,7 @@ test('rehearse the full demo through /presenter', async ({ page, context, reques
   expect(findings.filter((f) => f.startsWith('BROKEN'))).toEqual([]);
 });
 
-test('CamDX lane: A1 puts a packet with a consent chip on the lane; it opens with headers and its hash-chain entry', async ({ page, context, request }) => {
+test('CamDX lane: A1b puts the pull MOI → MOH on the lane; it opens with headers and its hash-chain entry', async ({ page, context, request }) => {
   await request.post(`${GW}/admin/reset`);
   await request.post(`${INST}/admin/reset`);
   await context.addInitScript(() => {
@@ -214,30 +221,35 @@ test('CamDX lane: A1 puts a packet with a consent chip on the lane; it opens wit
   await expect(lane).toBeVisible();
   await expect(lane.getByText('Waiting for messages…')).toBeVisible();
 
+  // A1: the hospital saves the notice; it stays at MoH, so nothing crosses CamDX.
   const li = page.locator('li[data-step="A1"]');
   await li.getByRole('button', { name: 'Run A1' }).click();
   await expect(li).toHaveAttribute('data-status', 'done', { timeout: 60_000 });
+  await expect(lane.getByTestId('lane-packet').filter({ hasText: /createDraft|findBirthNotices/ })).toHaveCount(0);
 
-  // The birth notice MOH → MOI: signed, with its consent chip and the service name.
-  const packet = lane.getByTestId('lane-packet').filter({ hasText: 'createDraft' }).first();
+  // A1b: the mother asks in the portal; MOI pulls the notice from MOH. Signed, with its consent chip and the service name.
+  const lib = page.locator('li[data-step="A1b"]');
+  await lib.getByRole('button', { name: 'Run A1b' }).click();
+  await expect(lib).toHaveAttribute('data-status', 'done', { timeout: 60_000 });
+  const packet = lane.getByTestId('lane-packet').filter({ hasText: 'findBirthNotices' }).first();
   await expect(packet).toBeVisible({ timeout: 10_000 });
   await expect(packet).toHaveAttribute('data-status', 'ok');
   await expect(packet.getByTestId('chip-consent')).toBeVisible();
   await expect(packet.getByTestId('chip-signed')).toHaveText('✓ signed');
-  await expect(packet.getByTestId('chip-service')).toHaveText('moi-civil-registry/createDraft');
-  await expect(packet.getByText('MOH')).toBeVisible();
+  await expect(packet.getByTestId('chip-service')).toHaveText('moh-birth-notify/findBirthNotices');
+  await expect(packet.getByText('MOI')).toBeVisible();
 
   // Click → drawer: X-Road headers, minimised payload, hash-chain entry.
   mkdirSync(OUT, { recursive: true });
-  await page.screenshot({ path: path.join(OUT, 'lane-A1.png') });
+  await page.screenshot({ path: path.join(OUT, 'lane-A1b.png') });
   await packet.click();
   const drawer = page.getByTestId('message-drawer');
-  await expect(drawer.getByText(/X-Road-Client: CAMBODIA\/GOV\/MOH\//)).toBeVisible();
+  await expect(drawer.getByText(/X-Road-Client: CAMBODIA\/GOV\/MOI\//)).toBeVisible();
   await expect(drawer.getByTestId('payload-shape')).toBeVisible();
   await expect(drawer.getByTestId('chain-entry')).toContainText('Unchanged and linked');
   await expect(drawer.getByTestId('chain-status')).toContainText('intact');
   await page.waitForTimeout(400); // let the drawer finish sliding in
-  await page.screenshot({ path: path.join(OUT, 'lane-A1-message.png') });
+  await page.screenshot({ path: path.join(OUT, 'lane-A1b-message.png') });
   await page.keyboard.press('Escape');
   await expect(drawer).toBeHidden();
 });
@@ -257,9 +269,12 @@ test('backup plan: realtime stream down → polling, manual refresh, paste inste
   const ar = await (await request.post(`${INST}/moeys/access-requests`, { data: { schoolId: 'S-SR-001', rootRecordId: rid } })).json();
   await page.goto('/school?school=S-SR-001');
   await expect(page.getByText('Waiting for a parent to approve')).toBeVisible({ timeout: 10_000 });
-  const login = await (await request.post(`${INST}/camdigikey/login`, { data: { userId: 'U-100000004' } })).json();
+  // Sign in to the portal with CamDigiKey (identity assertion), then approve there.
+  const cdk = await (await request.post(`${INST}/camdigikey/login`, { data: { userId: 'U-100000004' } })).json();
+  const assertion = await (await request.post(`${INST}/camdigikey/me/identity-assertion`, { headers: { authorization: `Bearer ${cdk.sessionToken}` } })).json();
+  const portal = await (await request.post(`${INST}/portal/sessions`, { data: { assertion: assertion.identityAssertion } })).json();
   const t0 = Date.now();
-  await request.post(`${INST}/camdigikey/consent-requests/${ar.consentRequestId}/approve`, { headers: { authorization: `Bearer ${login.sessionToken}` } });
+  await request.post(`${INST}/portal/consent-requests/${ar.consentRequestId}/approve`, { headers: { authorization: `Bearer ${portal.sessionToken}` } });
   await expect(page.getByText('Filled from the root record via CamDX')).toBeVisible({ timeout: 12_000 });
   console.log(`polling fallback: school updated ${Date.now() - t0}ms after approval (stream blocked)`);
 
@@ -281,8 +296,8 @@ test('backup plan: realtime stream down → polling, manual refresh, paste inste
  * The family-book step A5 is on both paths only with FEATURE_FAMILY_BOOK on.
  */
 const PATH_RUNS: { key: '3' | '5'; minutes: number; steps: (fb: boolean) => string[] }[] = [
-  { key: '3', minutes: 3, steps: (fb) => ['A1', 'A2', 'A3', 'A4', ...(fb ? ['A5'] : []), 'C1', 'C2', 'C4', 'E1', 'E2'] },
-  { key: '5', minutes: 5, steps: (fb) => ['A1', 'A2', 'A3', 'A4', ...(fb ? ['A5'] : []), 'C1', 'C2', 'C4', 'D1', 'D2', 'D3', 'D4', 'D5', 'E1', 'E2', 'F1'] },
+  { key: '3', minutes: 3, steps: (fb) => ['A1', 'A1b', 'A2', 'A3', 'A4', ...(fb ? ['A5'] : []), 'C1', 'C2', 'C4', 'E1', 'E2'] },
+  { key: '5', minutes: 5, steps: (fb) => ['A1', 'A1b', 'A2', 'A3', 'A4', ...(fb ? ['A5'] : []), 'C1', 'C2', 'C4', 'D1', 'D2', 'D3', 'D4', 'D5', 'E1', 'E2', 'F1'] },
 ];
 for (const run of PATH_RUNS) {
   test(`${run.minutes}-minute path: clicker only (ArrowRight), from reset to the end of the path`, async ({ page, context, request }) => {

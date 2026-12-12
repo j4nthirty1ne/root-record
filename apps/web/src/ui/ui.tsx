@@ -95,7 +95,11 @@ const STATUS_TONE: Record<string, keyof typeof TONE> = {
   AWAITING_PARENT: 'amber',
   REQUESTED: 'amber',
   PENDING: 'amber',
-  SENT_TO_MOI: 'blue',
+  RECORDED: 'blue',
+  CLAIMED: 'blue',
+  DRAFT_UNSUBMITTED: 'slate',
+  SUBMITTED: 'blue',
+  AWAITING_RECONFIRMATION: 'amber',
   ACCEPTED: 'blue',
   DENIED: 'red',
   REJECTED: 'red',
@@ -104,7 +108,6 @@ const STATUS_TONE: Record<string, keyof typeof TONE> = {
   UPSTREAM_ERROR: 'red',
   ERROR: 'red',
   DELIVERY_FAILED: 'red',
-  MOI_UNREACHABLE: 'red',
 };
 
 export function StatusBadge({ status }: { status: string }) {

@@ -1,0 +1,629 @@
+import { HttpException, Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
+import {
+  AGE_OF_SELF_CONSENT,
+  CONSENT_TTL_SECONDS,
+  ConsentApproverRole,
+  ConsentClaims,
+  ConsentRevokedData,
+  ErrorCode,
+  EventType,
+  GuardiansView,
+  IdentityAssertionClaims,
+  MemberCode,
+  NationalIdCard,
+  NotificationKind,
+  RegistrationAwaitingParentData,
+  ServiceCode,
+  ageInYears,
+  familyBookEnabled,
+  requireEnv,
+  sha256Hex,
+  signJwt,
+  verifyJwt,
+} from '@rr/shared';
+import { randomUUID } from 'node:crypto';
+import { apiError } from '../common/api-error';
+import { GatewayEventDto } from '../common/event.dto';
+import { GatewayClient } from '../common/gateway-client';
+import { pgAdapter } from '../common/prisma-adapter';
+import { PrismaClient } from './generated/prisma/client';
+
+@Injectable()
+export class PortalPrisma extends PrismaClient implements OnModuleDestroy {
+  constructor() {
+    super({ adapter: pgAdapter() });
+  }
+  async onModuleDestroy(): Promise<void> {
+    await this.$disconnect();
+  }
+}
+
+const SESSION_TTL_SECONDS = 8 * 60 * 60;
+const ADULT_AGE = 18;
+
+/** The portal's own session token: signed by the portal, carrying what CamDigiKey asserted (nothing of it is stored). */
+export interface PortalSessionClaims {
+  iss: 'PORTAL';
+  aud: 'PORTAL_SESSION';
+  /** The account (CamDigiKey subject). */
+  sub: string;
+  jti: string;
+  iat: number;
+  exp: number;
+  nid: string;
+  rootRecordId: string | null;
+  nameKh: string;
+  nameLatin: string;
+  dateOfBirth: string;
+}
+
+/** The signed-in person, from the session token. */
+export interface SessionUser {
+  id: string;
+  nid: string | null;
+  rootRecordId: string | null;
+  nameKh: string;
+  nameLatin: string;
+  dateOfBirth: string;
+}
+
+/**
+ * Who decides: the young person from 15, but only once they have signed in to the portal with CamDigiKey (which needs
+ * a national ID card). Under 15, or 15+ without a portal account, a parent on the birth record approves.
+ */
+export function approverRuleFor(age: number, subjectHasAccount: boolean): 'GUARDIAN' | 'SUBJECT' {
+  return age >= AGE_OF_SELF_CONSENT && subjectHasAccount ? 'SUBJECT' : 'GUARDIAN';
+}
+
+/** Pure approval rule — unit tested. */
+export function decideApprover(
+  user: { nid: string | null; rootRecordId: string | null },
+  subject: { rootRecordId: string; dateOfBirth: string; guardianNids: string[]; hasAccount: boolean },
+  today?: string,
+): { ok: true; role: ConsentApproverRole } | { ok: false; error: string; message: string } {
+  const age = ageInYears(subject.dateOfBirth, today);
+  if (approverRuleFor(age, subject.hasAccount) === 'SUBJECT') {
+    if (user.rootRecordId === subject.rootRecordId) return { ok: true, role: 'SUBJECT' };
+    return {
+      ok: false,
+      error: ErrorCode.SUBJECT_MUST_APPROVE,
+      message: `The subject is ${age} and signs in to the citizen portal themself: only they may approve, not a parent`,
+    };
+  }
+  if (user.nid && subject.guardianNids.includes(user.nid)) return { ok: true, role: 'GUARDIAN' };
+  return {
+    ok: false,
+    error: ErrorCode.NOT_A_GUARDIAN,
+    message:
+      age < AGE_OF_SELF_CONSENT
+        ? `The subject is ${age}: only a parent/guardian listed on the birth record may approve`
+        : `The subject is ${age} but has no portal account yet (signing in with CamDigiKey needs a national ID card): only a parent/guardian listed on the birth record may approve`,
+  };
+}
+
+/**
+ * Check a CamDigiKey identity assertion (pure, unit tested): CamDigiKey's signature, not expired, issued by CamDigiKey
+ * for the portal, with an ID number. Single use is checked by the caller (each jti is used once).
+ */
+export function checkIdentityAssertion(
+  token: string,
+  camdigikeyPublicKey: string,
+  nowSec?: number,
+): { ok: true; claims: IdentityAssertionClaims } | { ok: false; reason: string } {
+  const res = verifyJwt<IdentityAssertionClaims>(token, camdigikeyPublicKey, nowSec);
+  if (!res.ok) return { ok: false, reason: res.reason };
+  const c = res.claims;
+  if (c.iss !== 'CAMDIGIKEY') return { ok: false, reason: 'WRONG_ISSUER' };
+  if (c.aud !== 'PORTAL') return { ok: false, reason: 'WRONG_AUDIENCE' };
+  if (!c.sub || !c.jti || !/^\d{9}$/.test(c.nid ?? '')) return { ok: false, reason: 'BAD_CLAIMS' };
+  return { ok: true, claims: c };
+}
+
+/** A consent request as MoI stores it for the portal. */
+interface StoredConsent {
+  id: string;
+  requesterMember: string;
+  purpose: string;
+  fields: string[];
+  subjectRootRecordId: string;
+  subjectNameKh: string | null;
+  subjectNameLatin: string | null;
+  subjectDateOfBirth: string | null;
+  subjectNid?: string | null;
+  approverRule: string | null;
+  guardianNids: string[];
+  status: string;
+  approverAccountId: string | null;
+  approverName: string | null;
+  approverRole: string | null;
+  decidedAt: string | null;
+  createdAt: string;
+  consentId: string | null;
+}
+
+const NOTIFICATION_KINDS: NotificationKind[] = ['BIRTH_NOTICE_REMINDER', 'BIRTH_REQUEST_RECONFIRM', 'BIRTH_REGISTERED', 'REGISTRATION_TO_CONFIRM'];
+/** A notification link: a portal page and at most one reference (a notice ref or a request id), never personal data. */
+const LINK = /^\/portal(\?(notice|request|confirm)=[A-Za-z0-9-]{1,64})?$/;
+
+/**
+ * The citizen portal: a CamDX member of its own, and the citizens' front door. People sign in with CamDigiKey
+ * (identity only). The portal stores NO personal data: its session token carries what CamDigiKey asserted, its tables
+ * hold only the account link (CamDigiKey subject ↔ ID number), session ids, notifications with links and settings.
+ * Everything else is read and written at its owner through CamDX: birth requests and consent at MoI, hospital notices
+ * at MOH (through MoI), identity at GDI. Requests go out with the ID number CamDigiKey proved, never one from the browser.
+ */
+@Injectable()
+export class PortalService {
+  private readonly log = new Logger('Portal');
+  private readonly gateway = new GatewayClient(MemberCode.PORTAL);
+
+  constructor(private readonly db: PortalPrisma) {}
+
+  // ── sign-in (Login with CamDigiKey) ──────────────────────────────────────
+  private async assertionUnused(jti: string) {
+    const [session, used] = await Promise.all([
+      this.db.session.findUnique({ where: { assertionJti: jti }, select: { jti: true } }),
+      this.db.usedAssertion.findUnique({ where: { jti } }),
+    ]);
+    return !session && !used;
+  }
+
+  /** Open a portal session from a CamDigiKey identity assertion. Only the account link is stored. */
+  async openSession(assertion: string) {
+    const check = checkIdentityAssertion(assertion, requireEnv('CAMDIGIKEY_PUBLIC_KEY'));
+    if (!check.ok) throw apiError(401, ErrorCode.UNAUTHENTICATED, `CamDigiKey identity assertion refused (${check.reason})`);
+    const c = check.claims;
+    if (!(await this.assertionUnused(c.jti))) throw apiError(401, ErrorCode.UNAUTHENTICATED, 'This CamDigiKey identity assertion was already used: sign in again');
+    await this.db.accountLink.upsert({ where: { id: c.sub }, create: { id: c.sub, nid: c.nid }, update: { nid: c.nid, lastSignInAt: new Date() } });
+    const now = Math.floor(Date.now() / 1000);
+    const claims: PortalSessionClaims = {
+      iss: 'PORTAL',
+      aud: 'PORTAL_SESSION',
+      sub: c.sub,
+      jti: randomUUID(),
+      iat: now,
+      exp: now + SESSION_TTL_SECONDS,
+      nid: c.nid,
+      rootRecordId: c.rootRecordId,
+      nameKh: c.nameKh,
+      nameLatin: c.nameLatin,
+      dateOfBirth: c.dateOfBirth,
+    };
+    await this.db.session.create({ data: { jti: claims.jti, accountId: c.sub, assertionJti: c.jti, expiresAt: new Date(claims.exp * 1000) } });
+    const token = signJwt(claims, requireEnv('PORTAL_PRIVATE_KEY'));
+    return { sessionToken: token, user: this.presentUser(this.userOf(claims)) };
+  }
+
+  private userOf(c: PortalSessionClaims): SessionUser {
+    return { id: c.sub, nid: c.nid, rootRecordId: c.rootRecordId, nameKh: c.nameKh, nameLatin: c.nameLatin, dateOfBirth: c.dateOfBirth };
+  }
+
+  private presentUser(u: SessionUser) {
+    const age = ageInYears(u.dateOfBirth);
+    return { ...u, age, kind: age >= ADULT_AGE ? 'ADULT' : 'YOUNG_PERSON' };
+  }
+
+  private sessionClaims(authorization: string | undefined): PortalSessionClaims | null {
+    const token = authorization?.startsWith('Bearer ') ? authorization.slice(7) : '';
+    if (!token) return null;
+    const res = verifyJwt<PortalSessionClaims>(token, requireEnv('PORTAL_PUBLIC_KEY'));
+    return res.ok && res.claims.iss === 'PORTAL' && res.claims.aud === 'PORTAL_SESSION' ? res.claims : null;
+  }
+
+  async userFromSession(authorization: string | undefined): Promise<SessionUser> {
+    const claims = this.sessionClaims(authorization);
+    const session = claims ? await this.db.session.findUnique({ where: { jti: claims.jti } }) : null;
+    if (!claims || !session || session.expiresAt < new Date()) {
+      throw apiError(401, ErrorCode.UNAUTHENTICATED, 'Valid portal session required (sign in with CamDigiKey: POST /portal/sessions)');
+    }
+    return this.userOf(claims);
+  }
+
+  async me(authorization: string | undefined) {
+    return this.presentUser(await this.userFromSession(authorization));
+  }
+
+  async signOut(authorization: string | undefined) {
+    const claims = this.sessionClaims(authorization);
+    if (claims) await this.db.session.deleteMany({ where: { jti: claims.jti } });
+    return { signedOut: true };
+  }
+
+  /** Has this person (by their ID card number) signed in to the portal with CamDigiKey? */
+  private async hasAccount(nid: string | null | undefined): Promise<boolean> {
+    return !!nid && !!(await this.db.accountLink.findUnique({ where: { nid }, select: { id: true } }));
+  }
+
+  // ── consent (captured here, stored by MoI) ───────────────────────────────
+  /** Consent records live at MoI: one CamDX service per action, with at most the request id as the path. */
+  private async consentStore<T>(
+    action: 'store' | 'list' | 'get' | 'decide' | 'revoke' | 'collect',
+    opts: { id?: string; body?: unknown; query?: Record<string, string> } = {},
+  ): Promise<T> {
+    const service = {
+      store: ServiceCode.storeConsentRequest,
+      list: ServiceCode.listStoredConsents,
+      get: ServiceCode.getStoredConsent,
+      decide: ServiceCode.decideStoredConsent,
+      revoke: ServiceCode.revokeStoredConsent,
+      collect: ServiceCode.collectStoredConsent,
+    }[action];
+    const method = action === 'list' || action === 'get' ? 'GET' : 'POST';
+    const res = await this.gateway.call<T>({ method, member: MemberCode.MOI, service, path: opts.id, body: opts.body, query: opts.query });
+    return res.body;
+  }
+
+  async createRequest(requesterMember: string, input: { purpose: string; fields: string[]; subjectRootRecordId: string }) {
+    // Ask the root-record owner who may decide (guardians + age) — through the gateway.
+    const g = await this.guardians(input.subjectRootRecordId);
+    const approverRule = approverRuleFor(ageInYears(g.dob), await this.hasAccount(g.subjectNid));
+    const stored = await this.consentStore<StoredConsent>('store', {
+      body: { requesterMember, purpose: input.purpose, fields: input.fields, subjectRootRecordId: input.subjectRootRecordId, approverRule },
+    });
+    return this.presentRequest(stored);
+  }
+
+  private async guardians(rootRecordId: string) {
+    const g = await this.gateway.call<GuardiansView>({ method: 'GET', member: MemberCode.MOI, service: ServiceCode.getGuardians, path: rootRecordId });
+    return g.body;
+  }
+
+  private presentRequest(r: StoredConsent) {
+    return {
+      id: r.id,
+      requesterMember: r.requesterMember,
+      purpose: r.purpose,
+      fields: r.fields,
+      subjectRootRecordId: r.subjectRootRecordId,
+      status: r.status,
+      approverRole: r.approverRole,
+      approverRule: r.approverRule,
+      decidedAt: r.decidedAt,
+      createdAt: r.createdAt,
+    };
+  }
+
+  async getRequest(id: string) {
+    return this.consentStore<StoredConsent>('get', { id });
+  }
+
+  async getRequestPublic(id: string) {
+    return this.presentRequest(await this.getRequest(id));
+  }
+
+  /** The requesting institution collects its token — once. The person's browser never sees it. */
+  async collectToken(id: string, requesterMember: string) {
+    return this.consentStore<{ consentId: string; consentToken: string; expiresAt: string }>('collect', { id, body: { requesterMember } });
+  }
+
+  async approve(id: string, authorization: string | undefined) {
+    const user = await this.userFromSession(authorization);
+    const req = await this.getRequest(id);
+    if (req.status !== 'PENDING') throw apiError(409, ErrorCode.CONSENT_REQUEST_CLOSED, `Consent request is already ${req.status}`);
+
+    // Re-check at decision time: guardians may have been corrected, and the young person may have signed in since.
+    const g = await this.guardians(req.subjectRootRecordId);
+    const decision = decideApprover(user, {
+      rootRecordId: req.subjectRootRecordId,
+      dateOfBirth: g.dob,
+      guardianNids: (g.guardians ?? []).map((p) => p.idNumber),
+      hasAccount: await this.hasAccount(g.subjectNid),
+    });
+    if (!decision.ok) throw apiError(403, decision.error, decision.message);
+
+    const now = Math.floor(Date.now() / 1000);
+    const consentId = randomUUID();
+    const claims: ConsentClaims = {
+      iss: 'PORTAL',
+      sub: req.subjectRootRecordId,
+      aud: req.requesterMember,
+      purpose: req.purpose,
+      fields: req.fields,
+      jti: consentId,
+      iat: now,
+      exp: now + CONSENT_TTL_SECONDS,
+      approver: { userId: user.id, role: decision.role },
+    };
+    const token = signJwt(claims, requireEnv('PORTAL_PRIVATE_KEY'));
+    await this.consentStore('decide', {
+      id,
+      body: {
+        status: 'APPROVED',
+        approverAccountId: user.id,
+        approverName: user.nameLatin,
+        approverRole: decision.role,
+        consent: { id: consentId, token, tokenHash: sha256Hex(token), issuedAt: new Date(now * 1000).toISOString(), expiresAt: new Date(claims.exp * 1000).toISOString() },
+      },
+    });
+    await this.publishDecision(req, 'APPROVED');
+    return {
+      consentId,
+      expiresAt: new Date(claims.exp * 1000).toISOString(),
+      approverRole: decision.role,
+      requesterMember: req.requesterMember,
+      purpose: req.purpose,
+      fields: req.fields,
+      subjectRootRecordId: req.subjectRootRecordId,
+    };
+  }
+
+  async reject(id: string, authorization: string | undefined) {
+    const user = await this.userFromSession(authorization);
+    const req = await this.getRequest(id);
+    if (req.status !== 'PENDING') throw apiError(409, ErrorCode.CONSENT_REQUEST_CLOSED, `Consent request is already ${req.status}`);
+    const allowed = req.guardianNids.includes(user.nid ?? '-') || req.subjectRootRecordId === user.rootRecordId;
+    if (!allowed) throw apiError(403, ErrorCode.NOT_A_GUARDIAN, 'Only the family of the subject can deny this request');
+    const updated = await this.consentStore<StoredConsent>('decide', {
+      id,
+      body: { status: 'REJECTED', approverAccountId: user.id, approverName: user.nameLatin },
+    });
+    await this.publishDecision(req, 'REJECTED');
+    return this.presentRequest(updated);
+  }
+
+  private async publishDecision(req: StoredConsent, status: 'APPROVED' | 'REJECTED') {
+    try {
+      await this.gateway.publish(EventType.ConsentDecided, req.subjectRootRecordId, {
+        consentRequestId: req.id,
+        requesterMember: req.requesterMember,
+        status,
+      });
+    } catch (err) {
+      this.log.warn(`consent.decided publish failed: ${String(err)}`);
+    }
+  }
+
+  /** Who may withdraw an approved consent: whoever approved it, or whoever decides for the person now. */
+  private mayWithdraw(user: SessionUser, req: StoredConsent, subjectHasAccount: boolean): boolean {
+    if (req.status !== 'APPROVED') return false;
+    if (req.approverAccountId === user.id) return true;
+    const age = req.subjectDateOfBirth ? ageInYears(req.subjectDateOfBirth) : 0;
+    return approverRuleFor(age, subjectHasAccount) === 'SUBJECT' ? req.subjectRootRecordId === user.rootRecordId : req.guardianNids.includes(user.nid ?? '-');
+  }
+
+  /**
+   * Withdraw an approved consent. CamDX is told first (consent.revoked): it records the withdrawal before answering,
+   * so once this returns the gateway refuses the token, even before it expires. The outbox then tells the requester.
+   * If CamDX cannot be reached nothing changes, and the family can try again.
+   */
+  async revoke(id: string, authorization: string | undefined) {
+    const user = await this.userFromSession(authorization);
+    const req = await this.getRequest(id);
+    if (req.status !== 'APPROVED' || !req.consentId) {
+      throw apiError(409, ErrorCode.CONSENT_REQUEST_CLOSED, `Only an approved consent can be withdrawn (this one is ${req.status})`);
+    }
+    if (!this.mayWithdraw(user, req, await this.hasAccount(req.subjectNid))) {
+      throw apiError(403, ErrorCode.NOT_A_GUARDIAN, 'Only the person who approved, or who decides for this person now, can withdraw the consent');
+    }
+    const revokedAt = new Date().toISOString();
+    const data: ConsentRevokedData = { consentId: req.consentId, consentRequestId: req.id, requesterMember: req.requesterMember, revokedAt };
+    await this.gateway.publish(EventType.ConsentRevoked, req.subjectRootRecordId, data);
+    const updated = await this.consentStore<StoredConsent>('revoke', { id, body: { revokedAt } });
+    return this.presentRequest(updated);
+  }
+
+  /** Family view: every consent request about a subject (tokens are never returned). */
+  async list(subject: string) {
+    const res = await this.consentStore<{ requests: StoredConsent[] }>('list', { query: { subject } });
+    return res.requests.map((r) => ({ ...this.presentRequest(r), approverName: r.approverName }));
+  }
+
+  // ── the signed-in person ─────────────────────────────────────────────────
+  /** Requests waiting for this person's decision, recent decisions (to withdraw), and births to confirm. */
+  async inbox(authorization: string | undefined) {
+    const user = await this.userFromSession(authorization);
+    const [stored, confirmations] = await Promise.all([
+      this.consentStore<{ pending: StoredConsent[]; decided: StoredConsent[] }>('list', {
+        query: { ...(user.nid ? { nid: user.nid } : {}), ...(user.rootRecordId ? { rootRecordId: user.rootRecordId } : {}) },
+      }),
+      user.nid
+        ? this.gateway.call<{ confirmations: ConfirmationItem[] }>({ method: 'GET', member: MemberCode.MOI, service: ServiceCode.listConfirmations, query: { nid: user.nid } })
+        : null,
+    ]);
+    // Who decides a request now (the young person may have signed in since it was made).
+    const subjectNids = [...new Set([...stored.pending, ...stored.decided].map((r) => r.subjectNid).filter((n): n is string => !!n))];
+    const withAccount = new Set(
+      subjectNids.length ? (await this.db.accountLink.findMany({ where: { nid: { in: subjectNids } }, select: { nid: true } })).map((a) => a.nid) : [],
+    );
+    const card = (r: StoredConsent) => {
+      const isSubject = r.subjectRootRecordId === user.rootRecordId;
+      const age = r.subjectDateOfBirth ? ageInYears(r.subjectDateOfBirth) : null;
+      const has = !!r.subjectNid && withAccount.has(r.subjectNid);
+      const rule = r.status === 'PENDING' && age !== null ? approverRuleFor(age, has) : r.approverRule;
+      const canApprove = r.status === 'PENDING' && (rule === 'SUBJECT' ? isSubject : r.guardianNids.includes(user.nid ?? '-'));
+      return {
+        ...this.presentRequest(r),
+        approverRule: rule,
+        subject: { rootRecordId: r.subjectRootRecordId, nameKh: r.subjectNameKh, nameLatin: r.subjectNameLatin, age, isMe: isSubject },
+        canApprove,
+        canRevoke: this.mayWithdraw(user, r, has),
+        blockedReason: r.status === 'PENDING' && !canApprove ? (rule === 'SUBJECT' ? 'ONLY_SUBJECT' : 'NOT_A_GUARDIAN') : null,
+        validForMinutes: CONSENT_TTL_SECONDS / 60,
+      };
+    };
+    return {
+      consents: stored.pending.map(card),
+      recentDecisions: stored.decided.map(card),
+      registrations: (confirmations?.body.confirmations ?? []).map((c) => ({
+        registrationId: c.registrationId,
+        status: c.status,
+        child: { nameKh: c.childNameKh, nameEn: c.childNameEn, gender: c.gender, dob: c.dob },
+        placeOfBirth: c.placeOfBirth,
+        confirmerRole: c.confirmerRole,
+        kidc: c.kidc,
+        createdAt: c.createdAt,
+      })),
+    };
+  }
+
+  /** "My family": a parent's children come from MOI (getChildren via CamDX); a young person sees themself. */
+  async family(authorization: string | undefined) {
+    const user = await this.userFromSession(authorization);
+    const self = user.rootRecordId ? { rootRecordId: user.rootRecordId, nameKh: user.nameKh, nameLatin: user.nameLatin, dateOfBirth: user.dateOfBirth } : null;
+    if (!user.nid) return { self, children: [] };
+    const res = await this.gateway.call<{ children: FamilyChild[] }>({ method: 'GET', member: MemberCode.MOI, service: ServiceCode.getChildren, path: user.nid });
+    return { self, children: res.body.children };
+  }
+
+  /**
+   * A parent (or the person themself, 15+) confirms a paper-certificate or declaration registration; MOI checks who may
+   * confirm and assigns the KIDC and the QR.
+   */
+  async confirmRegistration(registrationId: string, authorization: string | undefined) {
+    const user = await this.userFromSession(authorization);
+    if (!user.nid) throw apiError(403, ErrorCode.NOT_A_PARENT, 'Only a person with a national ID number can confirm a birth registration');
+    const res = await this.gateway.call<{ kidc: string; qrToken: string; registeredAt: string; familyBook: unknown }>({
+      method: 'POST',
+      member: MemberCode.MOI,
+      service: ServiceCode.confirmRegistration,
+      path: registrationId,
+      body: { confirmedByNid: user.nid },
+    });
+    return { registrationId, kidc: res.body.kidc, qrToken: res.body.qrToken, registeredAt: res.body.registeredAt, familyBook: res.body.familyBook };
+  }
+
+  // ── request a birth certificate (confirmed Flow 1) ───────────────────────
+  /** The ID number sent to MoI is the signed-in person's own (CamDigiKey proved it), never one from the browser. */
+  private async requesterNid(authorization: string | undefined) {
+    const user = await this.userFromSession(authorization);
+    if (!user.nid) throw apiError(403, ErrorCode.NOT_A_PARENT, 'Only a person with a national ID number can ask for a birth certificate');
+    return { user, nid: user.nid };
+  }
+
+  private moi<T>(method: 'GET' | 'POST' | 'PATCH', service: string, opts: { path?: string; body?: unknown; query?: Record<string, string> }) {
+    return this.gateway.call<T>({ method, member: MemberCode.MOI, service, ...opts }).then((r) => r.body);
+  }
+
+  async startBirthRequest(input: { noticeRef?: string; match?: { motherNid: string; birthDate: string; hospitalId: string } }, authorization: string | undefined) {
+    const { nid } = await this.requesterNid(authorization);
+    return this.moi('POST', ServiceCode.startBirthRequest, { body: { ...input, requesterNid: nid } });
+  }
+
+  async birthRequests(authorization: string | undefined) {
+    const { nid } = await this.requesterNid(authorization);
+    return this.moi('GET', ServiceCode.listBirthRequests, { query: { requesterNid: nid } });
+  }
+
+  async birthRequest(id: string, authorization: string | undefined) {
+    const { nid } = await this.requesterNid(authorization);
+    return this.moi<{ noticeRef: string }>('GET', ServiceCode.getBirthRequest, { path: id, query: { requesterNid: nid } });
+  }
+
+  async updateBirthRequest(id: string, patch: Record<string, unknown>, authorization: string | undefined) {
+    const { nid } = await this.requesterNid(authorization);
+    return this.moi('PATCH', ServiceCode.updateBirthRequest, { path: id, body: { ...patch, requesterNid: nid } });
+  }
+
+  /** រាយការណ៍កំហុស: the parent cannot change hospital data; MOH receives a correction request. */
+  async reportMistake(id: string, input: { field: string; note: string }, authorization: string | undefined) {
+    const { nid } = await this.requesterNid(authorization);
+    const req = await this.moi<{ noticeRef: string }>('GET', ServiceCode.getBirthRequest, { path: id, query: { requesterNid: nid } });
+    const res = await this.gateway.call({ method: 'POST', member: MemberCode.MOH, service: ServiceCode.reportBirthNoticeMistake, path: req.noticeRef, body: { ...input, requesterNid: nid } });
+    return res.body;
+  }
+
+  /**
+   * Confirm with CamDigiKey: a fresh identity assertion from CamDigiKey for the same person (signed for the portal,
+   * unused). Its id goes to MoI as the confirmation reference.
+   */
+  private async confirmation(assertion: string, user: SessionUser) {
+    const check = checkIdentityAssertion(assertion, requireEnv('CAMDIGIKEY_PUBLIC_KEY'));
+    if (!check.ok) throw apiError(401, ErrorCode.UNAUTHENTICATED, `CamDigiKey confirmation refused (${check.reason})`);
+    if (check.claims.sub !== user.id || check.claims.nid !== user.nid) throw apiError(403, 'NOT_THE_SIGNED_IN_PERSON', 'Confirm with your own CamDigiKey');
+    if (!(await this.assertionUnused(check.claims.jti))) throw apiError(409, 'CONFIRMATION_ALREADY_USED', 'This CamDigiKey confirmation was already used: confirm again');
+    await this.db.usedAssertion.create({ data: { jti: check.claims.jti } });
+    return { method: 'CAMDIGIKEY' as const, ref: check.claims.jti };
+  }
+
+  async submitBirthRequest(id: string, assertion: string, authorization: string | undefined) {
+    const { user, nid } = await this.requesterNid(authorization);
+    const confirmation = await this.confirmation(assertion, user);
+    return this.moi('POST', ServiceCode.submitBirthRequest, { path: id, body: { requesterNid: nid, confirmation } });
+  }
+
+  async reconfirmBirthRequest(id: string, assertion: string, authorization: string | undefined) {
+    const { user, nid } = await this.requesterNid(authorization);
+    const confirmation = await this.confirmation(assertion, user);
+    return this.moi('POST', ServiceCode.reconfirmBirthRequest, { path: id, body: { requesterNid: nid, confirmation } });
+  }
+
+  // ── own records ──────────────────────────────────────────────────────────
+  /** The signed-in person's own card, from the national ID register (getIdCard via CamDX). */
+  async idCard(authorization: string | undefined): Promise<{ card: NationalIdCard | null }> {
+    const user = await this.userFromSession(authorization);
+    if (!user.nid) return { card: null };
+    const res = await this.gateway.raw({ method: 'GET', member: MemberCode.MOI, service: ServiceCode.getIdCard, path: user.nid });
+    if (res.status === 404) return { card: null };
+    if (res.status >= 400) throw new HttpException(res.body as object, res.status);
+    return { card: res.body as NationalIdCard };
+  }
+
+  /** The family book the signed-in person keeps, from the commune police (family-book-get via CamDX). */
+  async familyBook(authorization: string | undefined): Promise<{ book: unknown }> {
+    const user = await this.userFromSession(authorization);
+    // Family book: a prototype outside the MVP. Off, there is no book to read and no call to the commune police.
+    if (!user.nid || !familyBookEnabled()) return { book: null };
+    const res = await this.gateway.raw({ method: 'GET', member: MemberCode.COMMUNE_POLICE, service: ServiceCode.familyBookGet, path: user.nid });
+    if (res.status === 404) return { book: null };
+    if (res.status >= 400) throw new HttpException(res.body as object, res.status);
+    return { book: res.body };
+  }
+
+  // ── notifications (a kind and a link only) ───────────────────────────────
+  /** MOH or MoI asks the portal to notify these people; only those with an account get it. */
+  async notify(input: { nids: string[]; kind: string; link: string }) {
+    if (!NOTIFICATION_KINDS.includes(input.kind as NotificationKind)) throw apiError(400, ErrorCode.VALIDATION_FAILED, `Unknown notification kind ${input.kind}`);
+    if (!LINK.test(input.link)) throw apiError(400, ErrorCode.VALIDATION_FAILED, 'A notification link is a portal page with at most one reference, never personal data');
+    const accounts = await this.db.accountLink.findMany({ where: { nid: { in: input.nids } }, select: { id: true } });
+    if (accounts.length) await this.db.notification.createMany({ data: accounts.map((a) => ({ accountId: a.id, kind: input.kind, link: input.link })) });
+    return { delivered: accounts.length };
+  }
+
+  async notifications(authorization: string | undefined) {
+    const user = await this.userFromSession(authorization);
+    const rows = await this.db.notification.findMany({ where: { accountId: user.id }, orderBy: { createdAt: 'desc' }, take: 30 });
+    return { notifications: rows.map((n) => ({ id: n.id, kind: n.kind, link: n.link, createdAt: n.createdAt.toISOString(), read: !!n.readAt })) };
+  }
+
+  async readNotification(id: string, authorization: string | undefined) {
+    const user = await this.userFromSession(authorization);
+    await this.db.notification.updateMany({ where: { id, accountId: user.id, readAt: null }, data: { readAt: new Date() } });
+    return this.notifications(authorization);
+  }
+
+  // ── events from CamDX ────────────────────────────────────────────────────
+  /** registration.awaiting_parent → a notification (kind + link) for each confirmer who has an account. */
+  async onEvent(ev: GatewayEventDto) {
+    if (ev.eventType !== EventType.RegistrationAwaitingParent) return { ignored: true };
+    const d = ev.data as unknown as RegistrationAwaitingParentData;
+    const res = await this.notify({ nids: d.parentIdNumbers, kind: 'REGISTRATION_TO_CONFIRM', link: `/portal?confirm=${d.registrationId}` });
+    return { stored: true, delivered: res.delivered };
+  }
+}
+
+export interface FamilyChild {
+  kidc: string;
+  lastNameKh: string;
+  firstNameKh: string;
+  lastNameEn: string;
+  firstNameEn: string;
+  gender: string;
+  dob: string;
+  lunarDob: string | null;
+  relationship: string;
+  registeredAt: string;
+  qrToken: string;
+}
+
+interface ConfirmationItem {
+  registrationId: string;
+  status: string;
+  childNameKh: string;
+  childNameEn: string;
+  gender: string;
+  dob: string;
+  placeOfBirth: string | null;
+  confirmerRole: string;
+  kidc: string | null;
+  createdAt: string;
+}

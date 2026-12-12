@@ -69,7 +69,7 @@
             "gateway-signature": []
           }
         ],
-        "summary": "[gateway only, CamDigiKey] family-book-get: the family book the signed-in holder keeps (head of family or spouse)",
+        "summary": "[gateway only, citizen portal] family-book-get: the family book the signed-in holder keeps (head of family or spouse)",
         "tags": [
           "commune-police"
         ]
