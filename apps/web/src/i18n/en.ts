@@ -269,6 +269,9 @@ export const en = {
     presetG: 'Scenario G (request online)',
   },
   portal: {
+    forYou: 'For you',
+    welcome: 'Welcome',
+    sections: 'Sections of the portal',
     stepStarted: 'Started',
     signInTitle: 'Sign in',
     signIn: 'Login with CamDigiKey',
@@ -374,6 +377,7 @@ export const en = {
     back: 'Back to the portal',
   },
   birth: {
+    checkDetails: 'Check the details (from the hospital and the ID register)',
     startHint: 'Type the reference on the slip the hospital gave you (BN-…). The hospital’s notice and your identity are pulled for you; you only give the child’s name.',
     slipRef: 'Reference on the slip',
     start: 'Start the request',

@@ -94,7 +94,10 @@ export function Shell({
               <div className="truncate font-display text-lg font-bold leading-tight">{title ?? t(`screens.${inst}`)}</div>
               {theme.member && <div className="truncate text-xs opacity-80">{t(`members.${theme.member}`)}</div>}
             </div>
-            <LivePill dark={dark} />
+            {/* On a phone the title needs the room: the live pill shows from sm up. */}
+            <div className="hidden sm:block">
+              <LivePill dark={dark} />
+            </div>
             {!IS_EMBEDDED && <PrefToggles dark={dark} />}
             <button
               onClick={refreshAll}

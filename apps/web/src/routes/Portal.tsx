@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Ban,
+  CircleDashed,
   Baby,
   Bell,
   BadgeCheck,
@@ -25,7 +26,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router';
@@ -42,7 +43,7 @@ import { NationalIdCard } from '../ui/IdCard';
 import { BirthRequestPreview } from '../ui/BirthRequestPreview';
 import { Shell } from '../ui/Shell';
 import { KhDate, Kidc } from '../ui/widgets';
-import { Badge, Button, Card, Chip, Empty, Field, Input, Notice, Select, Spinner, cx } from '../ui/ui';
+import { Badge, Button, Card, Chip, Field, Input, Notice, Select, Spinner, cx } from '../ui/ui';
 
 /**
  * Citizen portal: the government's online service for people, a CamDX member of its own. People sign in with
@@ -530,7 +531,9 @@ function NamesForm({ req, token, onSaved }: { req: BirthRequest; token: string; 
       else toastError(e);
     },
   });
-  const issuesOf = (k: string) => [...issues, ...req.issues].filter((i) => i.field === k);
+  // A fresh request has no name yet: "missing" is not an error until the parent has typed something.
+  const stored = req.issues.filter((i) => !i.code.endsWith('_MISSING'));
+  const issuesOf = (k: string) => (issues.length ? issues : stored).filter((i) => i.field === k);
   return (
     <form
       className="grid gap-3 rounded-lg bg-slate-50 p-3 sm:grid-cols-2"
@@ -852,8 +855,12 @@ function Notifications({ token, userId }: { token: string; userId: string }) {
     onSuccess: () => void q.refetch(),
   });
   const items = q.data?.notifications ?? [];
-  if (!items.length) return <Empty>{t('birth.noNotifications')}</Empty>;
+  if (!items.length) return null;
   return (
+    <div className="mt-4">
+    <h3 className="mb-1 flex items-center gap-1.5 text-sm font-bold text-slate-600">
+      <Bell className="size-4" /> {t('birth.notifications')}
+    </h3>
     <ul className="divide-y divide-slate-100" data-testid="portal-notifications">
       {items.map((n) => (
         <li key={n.id} className={cx('flex flex-wrap items-center gap-3 py-2', !n.read && 'font-semibold')} data-kind={n.kind}>
@@ -879,6 +886,7 @@ function Notifications({ token, userId }: { token: string; userId: string }) {
         </li>
       ))}
     </ul>
+    </div>
   );
 }
 
@@ -1086,6 +1094,69 @@ function MyIdCard({ userId, token }: { userId: string; token: string }) {
   return <NationalIdCard card={q.data.card} />;
 }
 
+/** The portal's empty state: one quiet line, not a box (most sections are empty for most people). */
+function Empty({ children }: { children?: ReactNode }) {
+  const { t } = useTranslation();
+  return (
+    <p className="flex items-center gap-2 rounded-lg bg-slate-50 px-3 py-2.5 text-sm text-slate-500">
+      <CircleDashed className="size-4 shrink-0 text-slate-400" aria-hidden /> {children ?? t('common.empty')}
+    </p>
+  );
+}
+
+// ── The signed-in person: who they are, and shortcuts to each section ──────
+const SHORTCUTS = [
+  { id: 'request', icon: Send, key: 'portal.requestOnline' },
+  { id: 'records', icon: FileText, key: 'portal.records' },
+  { id: 'consents', icon: ShieldCheck, key: 'portal.consentsTitle' },
+  { id: 'data-use', icon: History, key: 'portal.dataUseTitle' },
+  { id: 'id-card', icon: IdCard, key: 'portal.idCard' },
+] as const;
+
+function AccountHeader({ user, waiting, onSignOut }: { user: { nameKh: string; nameLatin: string; nid: string | null }; waiting: number; onSignOut: () => void }) {
+  const { t } = useTranslation();
+  const { n } = usePrefs();
+  const go = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  return (
+    <section className="overflow-hidden rounded-2xl bg-accent text-accent-ink shadow-sm" data-testid="portal-account">
+      <div className="flex items-start gap-4 p-5 sm:items-center">
+        <div className="grid size-12 shrink-0 place-items-center rounded-full bg-white text-lg font-bold text-accent shadow-sm">{user.nameLatin.slice(0, 1)}</div>
+        <div className="min-w-0 flex-1">
+          <div className="text-sm opacity-80">{t('portal.welcome')}</div>
+          <div className="truncate font-display text-xl font-bold leading-tight" lang="km">
+            {user.nameKh}
+          </div>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm opacity-90">
+            <span>{user.nameLatin}</span>
+            {user.nid && <span className="font-mono">ID {user.nid}</span>}
+          </div>
+          <div className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-white/15 px-2.5 py-1 text-xs font-semibold" title={t('portal.verifiedHint')}>
+            <BadgeCheck className="size-4" /> {t('portal.verified')}
+          </div>
+        </div>
+        <button
+          onClick={onSignOut}
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-white/40 px-3 py-1.5 text-sm font-semibold hover:bg-white/15"
+        >
+          <LogOut className="size-4" /> <span className="hidden sm:inline">{t('portal.signOut')}</span>
+        </button>
+      </div>
+      <nav className="flex gap-1.5 overflow-x-auto border-t border-white/15 bg-black/10 px-4 py-2.5" aria-label={t('portal.sections')}>
+        {waiting > 0 && (
+          <button onClick={() => go('for-you')} className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-white px-3 py-1.5 text-sm font-bold text-accent">
+            <Inbox className="size-4" /> {t('portal.forYou')} <span className="grid size-5 place-items-center rounded-full bg-red-600 text-xs text-white">{n(waiting)}</span>
+          </button>
+        )}
+        {SHORTCUTS.map(({ id, icon: Icon, key }) => (
+          <button key={id} onClick={() => go(id)} className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-white/15 px-3 py-1.5 text-sm font-semibold hover:bg-white/25">
+            <Icon className="size-4" /> {t(key)}
+          </button>
+        ))}
+      </nav>
+    </section>
+  );
+}
+
 // ── Page ────────────────────────────────────────────────────────────────────
 const title = (Icon: typeof Inbox, text: string, count?: number) => (
   <span className="flex items-center gap-2">
@@ -1147,58 +1218,55 @@ export default function Portal() {
       ) : session.isError || !token || !user ? (
         <Notice tone="error" title={explain(session.error)} />
       ) : (
-        <div className="mx-auto max-w-5xl space-y-5">
-          <section className="flex flex-wrap items-center gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm" data-testid="portal-account">
-            <div className="grid size-12 place-items-center rounded-full bg-accent text-lg font-bold text-white">{user.nameLatin.slice(0, 1)}</div>
-            <div className="min-w-0 flex-1">
-              <div className="text-lg font-bold" lang="km">
-                {user.nameKh}
+        <div className="mx-auto max-w-6xl space-y-5">
+          <AccountHeader user={user} waiting={waiting} onSignOut={signOut} />
+
+          <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
+            <div className="min-w-0 space-y-5">
+              <div id="for-you" className="scroll-mt-4">
+                <Card title={title(Inbox, t('portal.forYou'), waiting)}>
+                  {inbox.isLoading ? <Spinner /> : inbox.isError ? <Notice tone="error" title={explain(inbox.error)} /> : <Waiting inbox={inbox.data!} token={token} onDone={refresh} />}
+                  <Notifications token={token} userId={userId} />
+                </Card>
               </div>
-              <div className="text-sm text-slate-600">
-                {user.nameLatin}
-                {user.nid && <span className="ml-2 font-mono">ID {user.nid}</span>}
+
+              <div id="request" className="scroll-mt-4">
+                <Card title={title(Send, t('portal.requestOnline'))} className="border-accent/40 ring-1 ring-accent/10">
+                  <BirthRequests userId={userId} token={token} nid={user.nid} />
+                </Card>
               </div>
-              <div className="mt-1 flex items-center gap-1 text-sm font-semibold text-emerald-700">
-                <BadgeCheck className="size-4" /> {t('portal.verified')}
+
+              <div id="registrations" className="scroll-mt-4">
+                <Card title={title(Baby, t('portal.registrations'))}>
+                  {inbox.isLoading ? <Spinner /> : inbox.isError ? <Notice tone="error" title={explain(inbox.error)} /> : <Registrations userId={userId} regs={inbox.data?.registrations ?? []} token={token} onDone={refresh} />}
+                </Card>
               </div>
-              <p className="text-xs text-slate-500">{t('portal.verifiedHint')}</p>
+
+              <div id="records" className="scroll-mt-4">
+                <Card title={title(FileText, t('portal.records'))}>
+                  <Records userId={userId} token={token} />
+                </Card>
+              </div>
             </div>
-            <Button variant="secondary" icon={<LogOut className="size-4" />} onClick={signOut}>
-              {t('portal.signOut')}
-            </Button>
-          </section>
 
-          <Card title={title(Inbox, t('portal.waitingTitle'), waiting)}>
-            {inbox.isLoading ? <Spinner /> : inbox.isError ? <Notice tone="error" title={explain(inbox.error)} /> : <Waiting inbox={inbox.data!} token={token} onDone={refresh} />}
-          </Card>
-
-          <Card title={title(Bell, t('birth.notifications'))}>
-            <Notifications token={token} userId={userId} />
-          </Card>
-
-          <Card title={title(Send, t('portal.requestOnline'))}>
-            <BirthRequests userId={userId} token={token} nid={user.nid} />
-          </Card>
-
-          <Card title={title(Baby, t('portal.registrations'))}>
-            {inbox.isLoading ? <Spinner /> : inbox.isError ? <Notice tone="error" title={explain(inbox.error)} /> : <Registrations userId={userId} regs={inbox.data?.registrations ?? []} token={token} onDone={refresh} />}
-          </Card>
-
-          <Card title={title(ShieldCheck, t('portal.consentsTitle'))}>
-            {inbox.isLoading ? <Spinner /> : inbox.isError ? <Notice tone="error" title={explain(inbox.error)} /> : <Consents inbox={inbox.data!} token={token} onDone={refresh} />}
-          </Card>
-
-          <Card title={title(FileText, t('portal.records'))}>
-            <Records userId={userId} token={token} />
-          </Card>
-
-          <Card title={title(History, t('portal.dataUseTitle'))}>
-            <DataUse userId={userId} token={token} />
-          </Card>
-
-          <Card title={title(IdCard, t('portal.idCard'))}>
-            <MyIdCard userId={userId} token={token} />
-          </Card>
+            <aside className="min-w-0 space-y-5">
+              <div id="id-card" className="scroll-mt-4">
+                <Card title={title(IdCard, t('portal.idCard'))}>
+                  <MyIdCard userId={userId} token={token} />
+                </Card>
+              </div>
+              <div id="consents" className="scroll-mt-4">
+                <Card title={title(ShieldCheck, t('portal.consentsTitle'))}>
+                  {inbox.isLoading ? <Spinner /> : inbox.isError ? <Notice tone="error" title={explain(inbox.error)} /> : <Consents inbox={inbox.data!} token={token} onDone={refresh} />}
+                </Card>
+              </div>
+              <div id="data-use" className="scroll-mt-4">
+                <Card title={title(History, t('portal.dataUseTitle'))}>
+                  <DataUse userId={userId} token={token} />
+                </Card>
+              </div>
+            </aside>
+          </div>
         </div>
       )}
     </Shell>

@@ -18,14 +18,27 @@ type Req = I['BirthRequestDto'];
 type MohField = I['NoticeCorrectionViewDto']['field'];
 export const MOH_FIELDS: MohField[] = ['childGender', 'birthAt', 'birthWeightGrams', 'placeOfDelivery'];
 
-function LockedValue({ label, value, testid }: { label: ReactNode; value: ReactNode; testid?: string }) {
+/** A read-only value: a small label with a lock, the value under it (no box: the panel around it groups them). */
+function LockedValue({ label, value, testid, wide }: { label: ReactNode; value: ReactNode; testid?: string; wide?: boolean }) {
   return (
-    <div className="rounded-lg border border-slate-200 bg-white px-3 py-2" data-testid={testid}>
+    <div className={cx('min-w-0', wide && 'col-span-2')} data-testid={testid}>
       <div className="flex items-center gap-1 text-xs font-semibold text-slate-500">
-        <Lock className="size-3" aria-hidden /> {label}
+        <Lock className="size-3 shrink-0" aria-hidden /> {label}
       </div>
-      <div className="text-base font-semibold text-slate-900">{value}</div>
+      <div className="break-words font-semibold text-slate-900">{value}</div>
     </div>
+  );
+}
+
+/** The fields the parent types: their rule messages are shown at the inputs, not again in the list below. */
+const NAME_FIELDS = ['lastNameKh', 'firstNameKh', 'lastNameEn', 'firstNameEn'];
+
+function StepHeading({ n, children }: { n: number; children: ReactNode }) {
+  return (
+    <h4 className="flex items-center gap-2 font-bold">
+      <span className="grid size-6 shrink-0 place-items-center rounded-full bg-accent text-xs text-accent-ink">{n}</span>
+      {children}
+    </h4>
   );
 }
 
@@ -71,7 +84,7 @@ function ReportMistake({ onReport, busy }: { onReport: (field: MohField, note: s
 function ParentBlock({ role, p }: { role: 'mother' | 'father'; p: I['ParentIdentityDto'] }) {
   const { t } = useTranslation();
   return (
-    <div className="space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3" data-testid={`gdi-${role}`}>
+    <div className="space-y-3 rounded-lg border border-slate-200 bg-white p-3" data-testid={`gdi-${role}`}>
       <div className="flex flex-wrap items-center gap-2 font-bold">
         {t(`fields.${role}`)}
         {p.found ? (
@@ -80,7 +93,7 @@ function ParentBlock({ role, p }: { role: 'mother' | 'father'; p: I['ParentIdent
           <Badge tone="red">{t('birth.notInRegister')}</Badge>
         )}
       </div>
-      <div className="grid gap-2 sm:grid-cols-2">
+      <div className="grid grid-cols-2 gap-x-4 gap-y-2.5">
         <LockedValue label={t('fields.idNumber')} value={<span className="font-mono">{p.idNumber ?? '—'}</span>} />
         <LockedValue label={t('fields.nationality')} value={p.nationality} />
         <LockedValue
@@ -93,7 +106,7 @@ function ParentBlock({ role, p }: { role: 'mother' | 'father'; p: I['ParentIdent
         />
         <LockedValue label={t('birth.nameEn')} value={`${p.lastNameEn} ${p.firstNameEn}`} />
         <LockedValue label={t('fields.dob')} value={<KhDate date={p.dob} />} />
-        <LockedValue label={t('birth.residence')} value={<span lang="km">{p.residence ? placeText(p.residence, true) : '—'}</span>} />
+        <LockedValue label={t('birth.residence')} value={<span lang="km">{p.residence ? placeText(p.residence, true) : '—'}</span>} wide />
       </div>
     </div>
   );
@@ -156,8 +169,30 @@ export function BirthRequestPreview({
   const { time, n } = usePrefs();
   const notice = req.notice;
   const lang = i18n.language;
+  // With the name form open, its rule messages are at the inputs; the list keeps only the others.
+  const otherIssues = childSlot ? req.issues.filter((i) => !NAME_FIELDS.includes(i.field)) : req.issues;
   return (
     <div className="space-y-4" data-testid="birth-preview">
+      {/* The child: the only part the parent fills in, so it comes first */}
+      <section className="space-y-2" data-testid="child-name">
+        {childSlot ? <StepHeading n={1}>{t('birth.childName')}</StepHeading> : <h4 className="font-bold">{t('birth.childName')}</h4>}
+        {childSlot ?? (
+          <div className="grid grid-cols-2 gap-x-4 gap-y-2.5 rounded-lg border border-slate-200 bg-white p-3">
+            <LockedValue
+              label={t('birth.nameKh')}
+              value={
+                <span lang="km">
+                  {req.child.lastNameKh} {req.child.firstNameKh}
+                </span>
+              }
+            />
+            <LockedValue label={t('birth.nameEn')} value={`${req.child.lastNameEn} ${req.child.firstNameEn}`} />
+          </div>
+        )}
+      </section>
+
+      {childSlot && <StepHeading n={2}>{t('birth.checkDetails')}</StepHeading>}
+
       {/* Hospital data: MOH owns it, nobody edits it here */}
       <section className="rounded-xl border border-teal-200 bg-teal-50/60 p-3" data-testid="moh-notice">
         <div className="mb-2 flex flex-wrap items-center gap-2">
@@ -173,7 +208,7 @@ export function BirthRequestPreview({
           <p className="text-sm text-red-700">{t('birth.mohUnreachable')}</p>
         ) : (
           <>
-            <div className="grid gap-2 sm:grid-cols-2">
+            <div className="grid grid-cols-2 gap-x-4 gap-y-2.5 rounded-lg bg-white p-3">
               <LockedValue label={t('birth.f_childGender')} value={t(`common.sex_${notice.childGender}`)} testid="moh-sex" />
               <LockedValue
                 label={t('birth.f_birthAt')}
@@ -186,6 +221,7 @@ export function BirthRequestPreview({
               />
               <LockedValue label={t('birth.f_birthWeightGrams')} value={`${n(notice.birthWeightGrams)} g`} />
               <LockedValue
+                wide
                 label={t('birth.f_placeOfDelivery')}
                 value={
                   <span lang="km">
@@ -238,34 +274,16 @@ export function BirthRequestPreview({
         </p>
       </section>
 
-      {/* The child: the only part the parent fills in */}
-      <section className="space-y-2" data-testid="child-name">
-        <h4 className="font-bold">{t('birth.childName')}</h4>
-        {childSlot ?? (
-          <div className="grid gap-2 sm:grid-cols-2">
-            <LockedValue
-              label={t('birth.nameKh')}
-              value={
-                <span lang="km">
-                  {req.child.lastNameKh} {req.child.firstNameKh}
-                </span>
-              }
-            />
-            <LockedValue label={t('birth.nameEn')} value={`${req.child.lastNameEn} ${req.child.firstNameEn}`} />
-          </div>
-        )}
-      </section>
-
-      <section className="grid gap-2 sm:grid-cols-3">
+      <section className="grid grid-cols-1 gap-x-4 gap-y-2.5 rounded-lg border border-slate-200 bg-white p-3 sm:grid-cols-3">
         <LockedValue label={t('birth.registeredBy')} value={<span lang="km">{lang === 'km' ? req.commune.nameKh : req.commune.nameEn}</span>} testid="receiving-commune" />
         <LockedValue label={t('fields.placeOfBirth')} value={<span lang="km">{placeText(req.placeOfBirth, true)}</span>} />
         <LockedValue label={t('fields.residenceAtBirth')} value={<span lang="km">{placeText(req.residenceAtBirth, true)}</span>} />
       </section>
 
       <ClerkDiff changes={req.clerkChanges} />
-      {req.issues.length > 0 && (
-        <div className={cx('rounded-lg p-2', req.issues.some((i) => i.severity === 'ERROR') ? 'bg-red-50' : 'bg-amber-50')}>
-          {req.issues.map((i) => (
+      {otherIssues.length > 0 && (
+        <div className={cx('rounded-lg p-2', otherIssues.some((i) => i.severity === 'ERROR') ? 'bg-red-50' : 'bg-amber-50')}>
+          {otherIssues.map((i) => (
             <IssueLine key={i.code + i.field} issue={i} />
           ))}
         </div>
