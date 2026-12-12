@@ -1490,3 +1490,64 @@ describe('Flow 2: enrolling at school from the school’s QR form', () => {
     expect(byNid.status).toBe(403);
   });
 });
+
+describe('Flow 3: a first national ID card, applied for in the citizen portal', () => {
+  const OFFICE = 'GDI-PP-CKM';
+  const HOME = VILLAGES['120101']!; // the current address the mother types (Tonle Basak)
+  type FeedRow = { service: string; clientMember: string; status: string };
+  const lane = async () => ((await request(GW).get('/exchange/feed').query({ limit: 500 }).expect(200)).body as FeedRow[]).filter((r) => r.status === 'OK').map((r) => `${r.clientMember}→${r.service}`);
+  const cards = async (auth: { authorization: string }) => (await request(INST).get('/portal/me/id-cards').set(auth).expect(200)).body;
+  const notes = async (auth: { authorization: string }) => ((await request(INST).get('/portal/me/notifications').set(auth).expect(200)).body.notifications as { kind: string; link: string }[]).map((n) => n.kind);
+
+  it('from 15 the portal offers it; one confirm = the consent; GDI pulls the record; the office issues the card with the typed address', async () => {
+    const mother = await portalLogin(NID.A_MOTHER);
+    const before = await cards(mother);
+    expect(before.form.offices.map((o: { id: string }) => o.id)).toContain(OFFICE);
+    const teen = (before.children as { kidc: string; age: number; eligibility: { selectable: boolean; reason: string | null } }[]).find((c) => c.kidc === S.A2.kidc);
+    expect(teen).toMatchObject({ age: 15, eligibility: { selectable: true, reason: null } });
+    // Younger children are listed, not selectable.
+    expect((before.children as { age: number; eligibility: { reason: string | null } }[]).filter((c) => c.age < 15).every((c) => c.eligibility.reason === 'TOO_YOUNG')).toBe(true);
+
+    const sent = (await request(INST).post('/portal/me/id-cards').set(mother).send({ kidc: S.A2.kidc, officeId: OFFICE, residenceVillageCode: HOME }).expect(201)).body;
+    expect(sent).toMatchObject({ rootRecordId: S.A2.kidc, status: 'SENT', origin: 'PORTAL', office: { id: OFFICE } });
+
+    // GDI collects the consent and pulls the record from MoI itself: the teen can come to the office.
+    const ready = await waitFor(async () => {
+      const a = ((await cards(mother)).applications as { rootRecordId: string; status: string }[]).find((x) => x.rootRecordId === S.A2.kidc);
+      return a?.status === 'READY_FOR_COUNTER' ? a : null;
+    });
+    expect(ready).toBeTruthy();
+    expect(await notes(mother)).toContain('ID_APPLICATION_READY');
+    expect(await lane()).toEqual(
+      expect.arrayContaining(['PORTAL→GDI/ID_REGISTRY/getIdApplicationForm', 'PORTAL→GDI/ID_REGISTRY/submitIdApplication', 'GDI→MOI/CIVIL_REGISTRY/getRecord', 'GDI→PORTAL/CITIZEN_SERVICES/notifyCitizen']),
+    );
+
+    // At the counter: photo, fingerprints, height. The register gives the number and prints the address the mother typed.
+    const app = ((await request(INST).get('/gdi/id-applications').query({ rootRecordId: S.A2.kidc }).expect(200)).body as { id: string; status: string; officeId: string; residenceVillageCode: string }[])[0]!;
+    expect(app).toMatchObject({ status: 'AWAITING_BIOMETRICS', officeId: OFFICE, residenceVillageCode: HOME });
+    const issued = (await request(INST).post(`/gdi/id-applications/${app.id}/issue`).send({ heightCm: 158 }).expect(201)).body.application;
+    expect(issued.nid).toMatch(/^\d{9}$/);
+    expect(issued.card.address.code).toBe(HOME);
+
+    const after = await cards(mother);
+    expect((after.applications as { rootRecordId: string; status: string; nid: string }[]).find((x) => x.rootRecordId === S.A2.kidc)).toMatchObject({ status: 'ISSUED', nid: issued.nid });
+    expect((after.children as { kidc: string; eligibility: { reason: string } }[]).find((c) => c.kidc === S.A2.kidc)?.eligibility.reason).toBe('HAS_CARD');
+    expect(await notes(mother)).toContain('ID_CARD_ISSUED');
+    const twice = await request(INST).post('/portal/me/id-cards').set(mother).send({ kidc: S.A2.kidc, officeId: OFFICE, residenceVillageCode: HOME });
+    expect(twice.status).toBe(409);
+    expect(twice.body.error).toBe('HAS_CARD');
+  });
+
+  it('only a parent, only from 15, only through the portal; GDI notifies by child', async () => {
+    const stranger = await request(INST).post('/portal/me/id-cards').set(await portalLogin(NID.STRANGER)).send({ kidc: S.A2.kidc, officeId: OFFICE, residenceVillageCode: HOME });
+    expect(stranger.status).toBe(403);
+    expect(stranger.body.error).toBe('NOT_A_GUARDIAN');
+    const young = await request(INST).post('/portal/me/id-cards').set(await portalLogin(NID.C_MOTHER)).send({ kidc: S.C.kidc, officeId: OFFICE, residenceVillageCode: HOME });
+    expect(young.status).toBe(422);
+    expect(young.body.error).toBe('TOO_YOUNG');
+    expect((await request(GW).post(route('GDI', 'ID_REGISTRY', 'submitIdApplication')).set(MOEYS).send({})).status).toBe(403);
+    expect((await request(INST).post('/gdi/parent/applications').send({})).status).toBe(403); // no gateway signature
+    const byNid = await request(GW).post(route('PORTAL', 'CITIZEN_SERVICES', 'notifyCitizen')).set(as('GDI', 'ID_REGISTRY')).send({ nids: [NID.A_MOTHER], kind: 'ID_CARD_ISSUED', link: '/portal' });
+    expect(byNid.status).toBe(403);
+  });
+});

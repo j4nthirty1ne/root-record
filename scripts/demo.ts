@@ -748,6 +748,32 @@ async function main(): Promise<void> {
   const strangerH = await http<Any>('POST', `${INST}/portal/me/school-forms/${FORM_H}/apply`, { children: [{ kidc: S.C2.kidc, grade: 3 }] }, { authorization: `Bearer ${await login({ nid: NID.STRANGER })}` });
   check('stranger → 403 NOT_A_GUARDIAN', strangerH.status === 403 && errOf(strangerH) === 'NOT_A_GUARDIAN', strangerH.body);
 
+  // ══ Flow 3 ══════════════════════════════════════════════════════════════
+  section(`I. Flow 3: a first national ID card applied for in the portal (${nameEn(S.A2)}, ${S.A2.kidc}, 15)`);
+  step('Her mother signs in: the portal shows that her daughter, now 15, can get her first card');
+  const motherI = { authorization: `Bearer ${await login({ nid: NID.A_MOTHER })}` };
+  const cardsI = (await http<Any>('GET', `${INST}/portal/me/id-cards`, undefined, motherI)).body;
+  const teenI = (cardsI.children ?? []).find((c: Any) => c.kidc === S.A2.kidc);
+  info('children', (cardsI.children ?? []).map((c: Any) => `${c.lastNameEn} ${c.firstNameEn} (${c.age}): ${c.eligibility.selectable ? 'can apply' : c.eligibility.reason}`));
+  check('the 15-year-old can apply; younger children cannot (TOO_YOUNG)', teenI?.eligibility.selectable === true && (cardsI.children ?? []).filter((c: Any) => c.age < 15).every((c: Any) => c.eligibility.reason === 'TOO_YOUNG'), cardsI.children);
+  step('She picks the ID office and types the current address, and confirms once (the consent for GDI)');
+  const homeI = '12010103';
+  const sentI = await http<Any>('POST', `${INST}/portal/me/id-cards`, { kidc: S.A2.kidc, officeId: 'GDI-PP-CKM', residenceVillageCode: homeI }, motherI);
+  check('sent to the ID office (SENT)', sentI.status === 201 && sentI.body.status === 'SENT', sentI.body);
+  step('GDI collects the consent and pulls the record from MoI itself: the teen can come to the office');
+  const readyI = await waitFor(async () => {
+    const a = ((await http<Any>('GET', `${INST}/portal/me/id-cards`, undefined, motherI)).body.applications ?? []).find((x: Any) => x.rootRecordId === S.A2.kidc);
+    return a?.status === 'READY_FOR_COUNTER' ? a : null;
+  });
+  check('READY_FOR_COUNTER, and the mother is notified (kind + link)', !!readyI && ((await http<Any>('GET', `${INST}/portal/me/notifications`, undefined, motherI)).body.notifications ?? []).some((n: Any) => n.kind === 'ID_APPLICATION_READY'), readyI);
+  step('At the counter: photo, fingerprints, height → the register gives the number and prints the typed address');
+  const appI = ((await http<Any[]>('GET', `${INST}/gdi/id-applications?rootRecordId=${S.A2.kidc}`)).body ?? [])[0];
+  const issuedI = await http<Any>('POST', `${INST}/gdi/id-applications/${appI?.id}/issue`, { heightCm: 158 });
+  info('card', issuedI.body.application?.card && { nid: issuedI.body.application.card.nid, address: issuedI.body.application.card.address });
+  check('card issued, address = the one the mother typed', issuedI.status === 201 && /^\d{9}$/.test(issuedI.body.application?.nid ?? '') && issuedI.body.application?.card?.address?.code === homeI, issuedI.body);
+  const afterI = (await http<Any>('GET', `${INST}/portal/me/id-cards`, undefined, motherI)).body;
+  check('the portal shows ISSUED with the number; the teen cannot be applied for again (HAS_CARD)', (afterI.applications ?? []).some((a: Any) => a.rootRecordId === S.A2.kidc && a.status === 'ISSUED') && (afterI.children ?? []).find((c: Any) => c.kidc === S.A2.kidc)?.eligibility.reason === 'HAS_CARD', afterI);
+
   // ══ Audit ═══════════════════════════════════════════════════════════════
   for (const r of [S.C, S.D]) {
     section(`Audit log (family view) — ${r.key}: ${nameEn(r)} ${r.kidc}`);
