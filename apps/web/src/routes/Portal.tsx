@@ -9,7 +9,9 @@ import {
   CheckCircle2,
   CircleDashed,
   Clock,
+  Eye,
   FileText,
+  FlaskConical,
   GraduationCap,
   History,
   IdCard,
@@ -43,6 +45,7 @@ import { useRemoteCommand } from '../lib/remote';
 import { spotlight, spotlightWhenReady } from '../lib/spotlight';
 import { useExchange, useLiveInterval } from '../realtime/ExchangeProvider';
 import { NationalIdCard } from '../ui/IdCard';
+import { KbachCorner, KbachDivider, KbachLotus, KbachPattern } from '../components/kbach';
 import { BirthRequestPreview } from '../ui/BirthRequestPreview';
 import { IdCardReminder, IdCards } from '../ui/PortalIdCard';
 import { Corrections } from '../ui/PortalCorrections';
@@ -116,7 +119,7 @@ function CamDigiKeyApproval({
     return (
       <div className="space-y-4">
         {hint && <p className="text-sm text-slate-600">{hint}</p>}
-        <Button className="w-full !bg-[#1e3a8a] py-3 text-base" icon={<KeyRound className="size-5" />} loading={open.isPending || (!!requestId && poll.isLoading)} onClick={() => open.mutate()} data-testid={testid}>
+        <Button className="h-14 w-full !bg-[#1e3a8a] text-base" icon={<KeyRound className="size-5" />} loading={open.isPending || (!!requestId && poll.isLoading)} onClick={() => open.mutate()} data-testid={testid}>
           {startLabel}
         </Button>
       </div>
@@ -232,48 +235,89 @@ function SignIn({ onPick }: { onPick: (userId: string) => void }) {
   const users = useDemoUsers();
   const [demo, setDemo] = useState(false);
   return (
-    <div className="mx-auto grid max-w-5xl gap-6 md:grid-cols-[1.1fr_1fr]">
-      <section className="rounded-2xl bg-accent p-8 text-white shadow-sm">
-        <h2 className="font-display text-3xl font-bold leading-tight">{t('portal.heroTitle')}</h2>
-        <p className="mt-3 text-white/90">{t('portal.heroText')}</p>
-        <ul className="mt-6 space-y-2 text-sm">
-          {(['heroPoint1', 'heroPoint2', 'heroPoint3'] as const).map((k) => (
-            <li key={k} className="flex items-start gap-2">
-              <Check className="mt-0.5 size-4 shrink-0" /> {t(`portal.${k}`)}
-            </li>
-          ))}
-        </ul>
-      </section>
-      <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm" data-testid="portal-sign-in">
-        <h3 className="mb-3 flex items-center gap-2 font-display text-xl font-bold">
-          <KeyRound className="size-5 text-[#1e3a8a]" /> {t('portal.signInTitle')}
-        </h3>
-        <LoginWithCamDigiKey onSignedIn={onPick} />
-        <div className="mt-5 border-t border-slate-100 pt-3">
-          <button onClick={() => setDemo((d) => !d)} className="text-xs font-semibold text-slate-500 underline" data-testid="portal-demo-toggle">
-            {t('portal.demoShortcut')}
-          </button>
-          {demo &&
-            (users.isLoading ? (
-              <Spinner />
-            ) : users.isError ? (
-              <Notice tone="error" title={explain(users.error)} />
-            ) : (
-              <ul className="mt-2 space-y-1.5">
-                {(users.data ?? []).map((u) => (
-                  <li key={u.id}>
-                    <button onClick={() => onPick(u.id)} className="flex w-full items-center gap-3 rounded-lg border border-slate-200 p-2 text-left text-sm hover:border-[#1e3a8a] hover:bg-[#dbeafe]">
-                      <div className="grid size-7 place-items-center rounded-full bg-[#1e3a8a] text-xs font-bold text-white">{u.nameLatin.slice(0, 1)}</div>
-                      <div className="min-w-0 flex-1 truncate">
-                        <b>{u.nameKh}</b> · {u.nameLatin} · {t('common.years', { n: n(u.age) })}
-                      </div>
-                    </button>
-                  </li>
-                ))}
-              </ul>
+    // Full height: the two cards sit in the middle of the viewport, side by side and equally tall (stacked on a phone).
+    <div className="grid min-h-[calc(100dvh-13rem)] place-items-center">
+      <div className="grid w-full max-w-5xl items-stretch gap-6 md:grid-cols-[1.1fr_1fr]">
+        <section className="rr-rise relative overflow-hidden rounded-[20px] bg-gradient-to-br from-maroon-900 to-maroon-700 p-6 text-white shadow-xl shadow-maroon-900/20 sm:px-14 sm:py-16">
+          <KbachPattern className="text-gold-500" opacity={0.06} />
+          {/* The corners stay clear of the text: hidden on a phone, where the hero is short. */}
+          <KbachCorner corner="tr" size={56} className="absolute right-3 top-3 hidden text-gold-300 sm:block" />
+          <KbachCorner corner="bl" size={56} className="absolute bottom-3 left-3 hidden text-gold-300 sm:block" />
+          <div className="relative flex h-full flex-col justify-center">
+            <h2 className="font-moul text-2xl leading-[1.7] sm:text-3xl" lang="km">
+              {t('portal.heroTitle')}
+            </h2>
+            <KbachDivider size={180} className="mt-3 text-gold-300" />
+            <p className="mt-4 hidden text-white/90 sm:block">{t('portal.heroText')}</p>
+            <ul className="mt-4 space-y-1.5 sm:mt-5 sm:space-y-2.5">
+              {(['heroPoint1', 'heroPoint2', 'heroPoint3'] as const).map((k) => (
+                <li key={k} className="flex items-start gap-2.5 text-white/95">
+                  <KbachLotus size={20} className="mt-1 shrink-0 text-gold-300" /> {t(`portal.${k}`)}
+                </li>
+              ))}
+            </ul>
+          </div>
+        </section>
+        <section className="rr-rise flex flex-col justify-center rounded-[20px] border border-stone-200 bg-white p-6 shadow-sm [animation-delay:60ms] sm:p-10" data-testid="portal-sign-in">
+          <h3 className="mb-4 flex items-center gap-2 text-xl font-bold text-ink-900">
+            <KeyRound className="size-5 text-[#1e3a8a]" /> {t('portal.signInTitle')}
+          </h3>
+          <LoginWithCamDigiKey onSignedIn={onPick} />
+          <details className="group mt-3 text-[15px] text-ink-600">
+            <summary className="inline-flex cursor-pointer list-none items-center gap-1.5 font-semibold text-[#1e3a8a] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold-500">
+              <Info className="size-4" /> {t('portal.whatIsCdk')}
+            </summary>
+            <p className="mt-2 rounded-xl bg-stone-50 p-3 leading-relaxed">{t('portal.whatIsCdkText')}</p>
+          </details>
+          <ul className="mt-5 flex flex-wrap gap-2" aria-label={t('portal.trustTitle')}>
+            {(
+              [
+                [Lock, 'trustEncrypted'],
+                [BadgeCheck, 'trustVerified'],
+                [Eye, 'trustControl'],
+              ] as const
+            ).map(([Icon, k]) => (
+              <li key={k} className="inline-flex items-center gap-1.5 rounded-full border border-stone-200 bg-stone-50 px-3 py-1 text-[13px] font-semibold text-ink-600">
+                <Icon className="size-4 text-emerald-700" aria-hidden /> {t(`portal.${k}`)}
+              </li>
             ))}
-        </div>
-      </section>
+          </ul>
+          <div className="mt-6 border-t border-stone-100 pt-4">
+            <button
+              onClick={() => setDemo((d) => !d)}
+              title={t('portal.demoShortcut')}
+              aria-expanded={demo}
+              className="inline-flex items-center gap-1.5 rounded-full border border-dashed border-stone-400 px-3 py-1 text-[13px] font-semibold text-ink-600 transition-colors duration-150 hover:border-maroon-700 hover:text-maroon-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold-500"
+              data-testid="portal-demo-toggle"
+            >
+              <FlaskConical className="size-4" aria-hidden /> {t('portal.demoChip')}
+            </button>
+            {demo && <p className="mt-2 text-[13px] text-ink-600">{t('portal.demoShortcut')}</p>}
+            {demo &&
+              (users.isLoading ? (
+                <Spinner />
+              ) : users.isError ? (
+                <Notice tone="error" title={explain(users.error)} />
+              ) : (
+                <ul className="mt-2 space-y-1.5">
+                  {(users.data ?? []).map((u) => (
+                    <li key={u.id}>
+                      <button
+                        onClick={() => onPick(u.id)}
+                        className="flex w-full items-center gap-3 rounded-xl border border-stone-200 p-2.5 text-left text-sm transition duration-150 hover:-translate-y-px hover:border-[#1e3a8a] hover:bg-[#eff6ff] motion-reduce:hover:translate-y-0"
+                      >
+                        <div className="grid size-8 shrink-0 place-items-center rounded-full bg-[#1e3a8a] text-xs font-bold text-white">{u.nameLatin.slice(0, 1)}</div>
+                        <div className="min-w-0 flex-1 truncate">
+                          <b lang="km">{u.nameKh}</b> · {u.nameLatin} · {t('common.years', { n: n(u.age) })}
+                        </div>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ))}
+          </div>
+        </section>
+      </div>
     </div>
   );
 }

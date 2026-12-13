@@ -283,6 +283,13 @@ export const en = {
     presetG: 'Scenario G (request online)',
   },
   portal: {
+    whatIsCdk: 'What is CamDigiKey?',
+    whatIsCdkText: 'CamDigiKey is the government’s digital identity app. It only proves who you are, with your national ID card: the portal never sees a password, and you approve each sign-in on your phone.',
+    trustTitle: 'Why it is safe',
+    trustEncrypted: 'Encrypted',
+    trustVerified: 'Verified by the state',
+    trustControl: 'You control your data',
+    demoChip: 'Demo mode',
     headerSubtitle: 'Root Record · citizen records',
     prototypePill: 'គំរូសាកល្បង / PROTOTYPE',
     displayOptions: 'Display options',

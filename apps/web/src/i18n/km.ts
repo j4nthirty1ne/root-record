@@ -285,6 +285,13 @@ export const km: Dict = {
     presetG: 'សេណារីយ៉ូ G (ស្នើសុំតាមអនឡាញ)',
   },
   portal: {
+    whatIsCdk: 'តើ CamDigiKey ជាអ្វី?',
+    whatIsCdkText: 'CamDigiKey ជាកម្មវិធីអត្តសញ្ញាណឌីជីថលរបស់រដ្ឋ។ វាគ្រាន់តែបញ្ជាក់ថាអ្នកជានរណា ដោយប្រើអត្តសញ្ញាណប័ណ្ណរបស់អ្នក៖ វិបផតថលមិនដែលឃើញពាក្យសម្ងាត់ទេ ហើយអ្នកអនុម័តការចូលនីមួយៗនៅលើទូរស័ព្ទរបស់អ្នក។',
+    trustTitle: 'ហេតុអ្វីមានសុវត្ថិភាព',
+    trustEncrypted: 'អ៊ិនគ្រីប',
+    trustVerified: 'ផ្ទៀងផ្ទាត់ដោយរដ្ឋ',
+    trustControl: 'អ្នកគ្រប់គ្រងទិន្នន័យ',
+    demoChip: 'របៀបបង្ហាញ (Demo)',
     headerSubtitle: 'Root Record · ឯកសារមូលដ្ឋានពលរដ្ឋ',
     prototypePill: 'គំរូសាកល្បង / PROTOTYPE',
     displayOptions: 'ជម្រើសបង្ហាញ',
