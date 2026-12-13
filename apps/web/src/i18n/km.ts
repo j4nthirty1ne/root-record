@@ -67,6 +67,7 @@ export const km: Dict = {
   },
   membersShort: { MOH: 'សុខាភិបាល', MOI: 'ឃុំ/សង្កាត់', CAMDIGIKEY: 'CamDigiKey', PORTAL: 'វិបផតថល', MOEYS: 'អប់រំ', GDI: 'អត្តសញ្ញាណ', PASSPORT: 'លិខិតឆ្លងដែន', COMMUNE_POLICE: 'នគរបាល', GATEWAY: 'CamDX' },
   fields: {
+    subjectNid: 'លេខអត្តសញ្ញាណកូន',
     kidc: 'KIDC (គំរូសាកល្បង)',
     rootRecordId: 'KIDC (គំរូសាកល្បង)',
     lastNameKh: 'នាមត្រកូល (ខ្មែរ)',
@@ -285,6 +286,7 @@ export const km: Dict = {
     presetG: 'សេណារីយ៉ូ G (ស្នើសុំតាមអនឡាញ)',
   },
   portal: {
+    view: 'មើល',
     whatIsCdk: 'តើ CamDigiKey ជាអ្វី?',
     whatIsCdkText: 'CamDigiKey ជាកម្មវិធីអត្តសញ្ញាណឌីជីថលរបស់រដ្ឋ។ វាគ្រាន់តែបញ្ជាក់ថាអ្នកជានរណា ដោយប្រើអត្តសញ្ញាណប័ណ្ណរបស់អ្នក៖ វិបផតថលមិនដែលឃើញពាក្យសម្ងាត់ទេ ហើយអ្នកអនុម័តការចូលនីមួយៗនៅលើទូរស័ព្ទរបស់អ្នក។',
     trustTitle: 'ហេតុអ្វីមានសុវត្ថិភាព',

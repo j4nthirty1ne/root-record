@@ -65,6 +65,7 @@ export const en = {
   },
   membersShort: { MOH: 'MoH', MOI: 'MoI', CAMDIGIKEY: 'CamDigiKey', PORTAL: 'Portal', MOEYS: 'MoEYS', GDI: 'GDI', PASSPORT: 'Passport', COMMUNE_POLICE: 'Police', GATEWAY: 'CamDX' },
   fields: {
+    subjectNid: 'Child’s ID number',
     kidc: 'KIDC (prototype)',
     rootRecordId: 'KIDC (prototype)',
     lastNameKh: 'Family name (Khmer)',
@@ -283,6 +284,7 @@ export const en = {
     presetG: 'Scenario G (request online)',
   },
   portal: {
+    view: 'View',
     whatIsCdk: 'What is CamDigiKey?',
     whatIsCdkText: 'CamDigiKey is the government’s digital identity app. It only proves who you are, with your national ID card: the portal never sees a password, and you approve each sign-in on your phone.',
     trustTitle: 'Why it is safe',

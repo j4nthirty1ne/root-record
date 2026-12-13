@@ -6,6 +6,7 @@ import { PortalHeader } from '../components/portal/PortalHeader';
 import { IS_EMBEDDED } from '../lib/env';
 import { usePrefs } from '../lib/prefs';
 import { useExchange } from '../realtime/ExchangeProvider';
+import { PortalSkin } from './skin';
 import { cx } from './ui';
 
 export type Institution = 'hospital' | 'commune' | 'citizen' | 'portal' | 'school' | 'idOffice' | 'passport' | 'police' | 'verify' | 'exchange' | 'presenter' | 'home';
@@ -126,7 +127,7 @@ export function Shell({
           wide ? 'max-w-none' : portal ? 'max-w-7xl' : 'max-w-6xl',
         )}
       >
-        {children}
+        <PortalSkin.Provider value={portal}>{children}</PortalSkin.Provider>
       </main>
       {/* Shown once: the presenter has its own, so its panes leave it out. */}
       {!IS_EMBEDDED && <footer className={cx('no-print text-center', portal ? 'pb-4 text-[13px] text-ink-600' : 'text-xs text-slate-500', fill ? 'py-1' : 'py-2')}>{t('common.prototype')}</footer>}

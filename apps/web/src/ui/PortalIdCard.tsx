@@ -43,12 +43,14 @@ export function IdCardReminder({ token, userId, onApply }: { token: string; user
   const ready = (q.data?.children ?? []).filter((c) => c.eligibility.selectable);
   if (!ready.length) return null;
   return (
-    <ul className="mt-3 space-y-2" data-testid="id-card-reminder">
+    <ul className="space-y-2" data-testid="id-card-reminder">
       {ready.map((c) => (
-        <li key={c.kidc} className="flex flex-wrap items-center gap-3 rounded-lg border border-sky-200 bg-sky-50 p-3">
-          <IdCard className="size-5 shrink-0 text-sky-700" />
-          <span className="min-w-48 flex-1 text-sm font-semibold text-sky-900">{t('idApply.reminder', { name: fullNameKh(c), age: n(c.age) })}</span>
-          <Button className="text-sm" onClick={() => onApply(c.kidc)} data-testid="id-card-reminder-apply">
+        <li key={c.kidc} className="flex flex-wrap items-center gap-4 rounded-2xl border border-l-4 border-gold-300/80 border-l-gold-500 bg-gold-50 p-4">
+          <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-full bg-white text-ink-900 ring-1 ring-gold-300">
+            <IdCard className="size-5" />
+          </span>
+          <span className="min-w-48 flex-1 font-semibold text-ink-900">{t('idApply.reminder', { name: fullNameKh(c), age: n(c.age) })}</span>
+          <Button className="ml-auto" onClick={() => onApply(c.kidc)} data-testid="id-card-reminder-apply">
             {t('idApply.apply')}
           </Button>
         </li>

@@ -1,5 +1,5 @@
 import { RefreshCw } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { usePrefs } from '../../lib/prefs';
 import { useExchange } from '../../realtime/ExchangeProvider';
@@ -51,6 +51,19 @@ function PrefSegments() {
 export function PortalHeader({ title, onRefresh }: { title: string; onRefresh: () => void }) {
   const { t } = useTranslation();
   const [scrolled, setScrolled] = useState(false);
+  const ref = useRef<HTMLElement>(null);
+  // The sticky sub-nav and the sticky aside sit right under the header: publish its height (two rows on a phone).
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const root = document.documentElement;
+    const ro = new ResizeObserver(() => root.style.setProperty('--portal-header-h', `${el.offsetHeight}px`));
+    ro.observe(el);
+    return () => {
+      ro.disconnect();
+      root.style.removeProperty('--portal-header-h');
+    };
+  }, []);
   useEffect(() => {
     const on = () => setScrolled(window.scrollY > 4);
     on();
@@ -59,6 +72,7 @@ export function PortalHeader({ title, onRefresh }: { title: string; onRefresh: (
   }, []);
   return (
     <header
+      ref={ref}
       data-portal-header
       className={cx(
         'no-print sticky top-0 z-40 text-white transition-[background-color,box-shadow] duration-200',
