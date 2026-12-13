@@ -2,9 +2,7 @@ import { UserRound } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { I } from '../api/client';
-import { KbachBand, KbachPattern } from '../components/kbach';
 import { usePrefs } from '../lib/prefs';
-import { usePortalSkin } from './skin';
 import { cx } from './ui';
 
 type Card = I['NationalIdCardDto'];
@@ -34,7 +32,6 @@ function Row({ kh, en, gloss, children, testId }: { kh: string; en: string; glos
 export function NationalIdCard({ card, className }: { card: Card; className?: string }) {
   const { t } = useTranslation();
   const { prefs, n } = usePrefs();
-  const portal = usePortalSkin();
   const g = prefs.lang === 'en';
 
   return (
@@ -49,16 +46,6 @@ export function NationalIdCard({ card, className }: { card: Card; className?: st
         <div aria-hidden className="pointer-events-none absolute inset-0 grid place-items-center">
           <span className="-rotate-[16deg] whitespace-nowrap text-[9cqw] font-black tracking-[0.2em] text-red-700/10">គំរូ · SPECIMEN</span>
         </div>
-        {/* Portal: a gold Kbach frame inside the edge and a faint lattice behind the text, like a security document. */}
-        {portal && (
-          <>
-            <KbachPattern className="text-gold-500" opacity={0.08} size={20} />
-            <div aria-hidden className="pointer-events-none absolute inset-[1.2cqw] rounded-[2.4cqw] border border-gold-500/60" />
-            <div aria-hidden className="pointer-events-none absolute inset-x-[4cqw] top-[0.15cqw] text-gold-500">
-              <KbachBand size={8} opacity={0.85} />
-            </div>
-          </>
-        )}
 
         <div className="relative flex items-start justify-between gap-[2cqw] px-[3.4cqw] pt-[2.4cqw]">
           <span className="text-[2cqw] font-semibold uppercase tracking-wide text-emerald-900/55">ព្រះរាជាណាចក្រកម្ពុជា · Kingdom of Cambodia</span>

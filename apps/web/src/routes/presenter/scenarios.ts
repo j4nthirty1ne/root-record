@@ -533,7 +533,7 @@ export const SCENARIOS: Scenario[] = [
         label: { en: 'Mother scans: the school and her children', km: 'ម្តាយស្កេន៖ សាលា និងកូនៗ' },
         say: {
           en: 'The mother scans the QR and signs in with CamDigiKey. The portal shows the verified school, what it asks for, and her two children from the birth records at MoI, with the grade for their age. She types nothing about them. The portal keeps none of it.',
-          km: 'ម្តាយស្កេន QR ហើយចូលដោយ CamDigiKey។ វិបផតថលបង្ហាញសាលាដែលបានផ្ទៀងផ្ទាត់ អ្វីដែលសាលាស្នើ និងកូនទាំងពីររបស់គាត់ពីកំណត់ត្រាកំណើតនៅ MoI ជាមួយថ្នាក់តាមអាយុ។ គាត់មិនវាយអ្វីអំពីពួកគេទេ។ វិបផតថលមិនរក្សាទុកអ្វីទេ។',
+          km: 'ម្តាយស្កេន QR ហើយចូលដោយ CamDigiKey។ ថ្នាលបង្ហាញសាលាដែលបានផ្ទៀងផ្ទាត់ អ្វីដែលសាលាស្នើ និងកូនទាំងពីររបស់គាត់ពីកំណត់ត្រាកំណើតនៅ MoI ជាមួយថ្នាក់តាមអាយុ។ គាត់មិនវាយអ្វីអំពីពួកគេទេ។ ថ្នាលមិនរក្សាទុកអ្វីទេ។',
         },
         panes: () => ['/exchange', enrolPane()],
         run: async () => {
@@ -574,7 +574,7 @@ export const SCENARIOS: Scenario[] = [
         label: { en: 'The school receives them, filled from MoI', km: 'សាលាទទួល បំពេញពី MoI' },
         say: {
           en: 'The school’s system collects each consent and pulls the record from MoI over CamDX. Only what the form asked for arrives: no ID numbers. The record never passed through the portal or the phone.',
-          km: 'ប្រព័ន្ធសាលាប្រមូលការយល់ព្រមនីមួយៗ ហើយទាញកំណត់ត្រាពី MoI តាម CamDX។ មានតែអ្វីដែលទម្រង់ស្នើប៉ុណ្ណោះដែលមកដល់៖ គ្មានលេខអត្តសញ្ញាណប័ណ្ណ។ កំណត់ត្រាមិនដែលឆ្លងកាត់វិបផតថល ឬទូរស័ព្ទទេ។',
+          km: 'ប្រព័ន្ធសាលាប្រមូលការយល់ព្រមនីមួយៗ ហើយទាញកំណត់ត្រាពី MoI តាម CamDX។ មានតែអ្វីដែលទម្រង់ស្នើប៉ុណ្ណោះដែលមកដល់៖ គ្មានលេខអត្តសញ្ញាណប័ណ្ណ។ កំណត់ត្រាមិនដែលឆ្លងកាត់ថ្នាល ឬទូរស័ព្ទទេ។',
         },
         panes: () => [`/school?school=${C_SCHOOL}`, '/exchange'],
         run: async () => {
@@ -593,7 +593,7 @@ export const SCENARIOS: Scenario[] = [
         label: { en: 'The school answers; the mother sees it', km: 'សាលាឆ្លើយតប ម្តាយឃើញ' },
         say: {
           en: 'The school accepts both children into their classes. The mother gets a notification and sees the answers under My school applications. Fetched from the school each time: the portal stores none of it.',
-          km: 'សាលាទទួលយកកូនទាំងពីរចូលថ្នាក់។ ម្តាយទទួលការជូនដំណឹង ហើយឃើញចម្លើយក្នុង «ពាក្យស្នើចូលរៀនរបស់ខ្ញុំ»។ ទាញពីសាលារាល់ពេល៖ វិបផតថលមិនរក្សាទុកអ្វីទេ។',
+          km: 'សាលាទទួលយកកូនទាំងពីរចូលថ្នាក់។ ម្តាយទទួលការជូនដំណឹង ហើយឃើញចម្លើយក្នុង «ពាក្យស្នើចូលរៀនរបស់ខ្ញុំ»។ ទាញពីសាលារាល់ពេល៖ ថ្នាលមិនរក្សាទុកអ្វីទេ។',
         },
         panes: () => [`/school?school=${C_SCHOOL}`, `${portal(U.motherC)}&school=all`],
         run: async () => {
@@ -653,10 +653,10 @@ export const SCENARIOS: Scenario[] = [
         id: 'D1',
 
         secs: 12,
-        label: { en: 'Makara turns 15: the portal reminds his father', km: 'មករាអាយុ ១៥៖ វិបផតថលរំលឹកឪពុក' },
+        label: { en: 'Makara turns 15: the portal reminds his father', km: 'មករាអាយុ ១៥៖ ថ្នាលរំលឹកឪពុក' },
         say: {
           en: 'PICH MAKARA turns 15 today. He has no ID card yet, so no CamDigiKey: his father decides for him. The father’s portal shows it under “For you”: Makara can get his first national ID card.',
-          km: 'ពេជ្រ មករា មានអាយុ ១៥ ឆ្នាំថ្ងៃនេះ។ គាត់មិនទាន់មានអត្តសញ្ញាណប័ណ្ណ ដូច្នេះគ្មាន CamDigiKey៖ ឪពុកសម្រេចជំនួសគាត់។ វិបផតថលរបស់ឪពុកបង្ហាញក្នុង «សម្រាប់អ្នក»៖ មករាអាចធ្វើអត្តសញ្ញាណប័ណ្ណលើកដំបូងបាន។',
+          km: 'ពេជ្រ មករា មានអាយុ ១៥ ឆ្នាំថ្ងៃនេះ។ គាត់មិនទាន់មានអត្តសញ្ញាណប័ណ្ណ ដូច្នេះគ្មាន CamDigiKey៖ ឪពុកសម្រេចជំនួសគាត់។ ថ្នាលរបស់ឪពុកបង្ហាញក្នុង «សម្រាប់អ្នក»៖ មករាអាចធ្វើអត្តសញ្ញាណប័ណ្ណលើកដំបូងបាន។',
         },
         panes: () => ['/exchange', portal(U.fatherD)],
         run: async (ctx) => {
@@ -671,7 +671,7 @@ export const SCENARIOS: Scenario[] = [
         id: 'D2',
 
         secs: 18,
-        label: { en: 'His father applies in the portal', km: 'ឪពុកស្នើសុំនៅវិបផតថល' },
+        label: { en: 'His father applies in the portal', km: 'ឪពុកស្នើសុំនៅថ្នាល' },
         say: {
           en: 'The father opens the application. Makara’s details come from the birth record at MoI, read-only. He picks the ID office in Siem Reap and types the current address, which the office checks at the counter, and confirms once: that is his consent for GDI.',
           km: 'ឪពុកបើកពាក្យស្នើ។ ព័ត៌មានរបស់មករាមកពីកំណត់ត្រាកំណើតនៅ MoI ដោយមិនអាចកែបាន។ គាត់ជ្រើសការិយាល័យនៅសៀមរាប វាយអាសយដ្ឋានបច្ចុប្បន្ន ដែលការិយាល័យពិនិត្យនៅបញ្ជរ ហើយបញ្ជាក់តែម្តង៖ នោះជាការយល់ព្រមរបស់គាត់សម្រាប់ GDI។',
@@ -742,7 +742,7 @@ export const SCENARIOS: Scenario[] = [
         label: { en: 'Makara signs in with his card', km: 'មករាចូលដោយប័ណ្ណរបស់គាត់' },
         say: {
           en: 'With his new card Makara opens CamDigiKey, which checks the card (eKYC), and signs in to the citizen portal with it. From now on, he decides.',
-          km: 'ជាមួយប័ណ្ណថ្មី មករាបើក CamDigiKey ដែលពិនិត្យប័ណ្ណ (eKYC) ហើយចូលវិបផតថលពលរដ្ឋដោយប្រើវា។ ចាប់ពីពេលនេះ គាត់ជាអ្នកសម្រេច។',
+          km: 'ជាមួយប័ណ្ណថ្មី មករាបើក CamDigiKey ដែលពិនិត្យប័ណ្ណ (eKYC) ហើយចូលថ្នាលពលរដ្ឋដោយប្រើវា។ ចាប់ពីពេលនេះ គាត់ជាអ្នកសម្រេច។',
         },
         panes: () => ['/id-office', '/citizen?register=1'],
         run: async (ctx) => {
@@ -805,7 +805,7 @@ export const SCENARIOS: Scenario[] = [
   },
   {
     key: 'E',
-    title: { en: 'E · Flow 5: a correction asked for in the portal', km: 'E · លំហូរ ៥៖ ការកែតម្រូវដែលស្នើក្នុងវិបផតថល' },
+    title: { en: 'E · Flow 5: a correction asked for in the portal', km: 'E · លំហូរ ៥៖ ការកែតម្រូវដែលស្នើក្នុងថ្នាល' },
     short: { en: 'Correction', km: 'កែតម្រូវ' },
     steps: [
       {
@@ -815,7 +815,7 @@ export const SCENARIOS: Scenario[] = [
         label: { en: 'Setup: school + ID office hold the record', km: 'រៀបចំ៖ សាលា និងការិយាល័យអត្តសញ្ញាណមានកំណត់ត្រា' },
         say: {
           en: 'TEP CHANMONEY (16) is enrolled and has applied for an ID; her mother approved both in the portal (no ID card yet, so she cannot sign in). The Latin name was misspelled at birth.',
-          km: 'ទេព ច័ន្ទមុនី (១៦) បានចុះឈ្មោះចូលរៀន និងស្នើអត្តសញ្ញាណប័ណ្ណ ម្តាយយល់ព្រមទាំងពីរនៅវិបផតថល (មិនទាន់មានអត្តសញ្ញាណប័ណ្ណ ដូច្នេះមិនអាចចូលបាន)។ ឈ្មោះឡាតាំងសរសេរខុសតាំងពីកំណើត។',
+          km: 'ទេព ច័ន្ទមុនី (១៦) បានចុះឈ្មោះចូលរៀន និងស្នើអត្តសញ្ញាណប័ណ្ណ ម្តាយយល់ព្រមទាំងពីរនៅថ្នាល (មិនទាន់មានអត្តសញ្ញាណប័ណ្ណ ដូច្នេះមិនអាចចូលបាន)។ ឈ្មោះឡាតាំងសរសេរខុសតាំងពីកំណើត។',
         },
         panes: () => ['/school?school=S-PP-002', '/id-office'],
         run: async (ctx) => {
@@ -834,10 +834,10 @@ export const SCENARIOS: Scenario[] = [
         id: 'E2',
 
         secs: 18,
-        label: { en: 'Mother asks for the correction in the portal', km: 'ម្តាយស្នើការកែតម្រូវក្នុងវិបផតថល' },
+        label: { en: 'Mother asks for the correction in the portal', km: 'ម្តាយស្នើការកែតម្រូវក្នុងថ្នាល' },
         say: {
           en: 'Her mother decides for her, so she asks in the portal: Latin spelling, CHANMONY, and why. MoI checks it with the commune’s own rules: a clerical fix, not a new name. It goes to the commune; nothing changes until a clerk decides.',
-          km: 'ម្តាយសម្រេចជំនួសនាង ដូច្នេះគាត់ស្នើក្នុងវិបផតថល៖ អក្ខរាវិរុទ្ធឡាតាំង CHANMONY និងមូលហេតុ។ MoI ពិនិត្យតាមច្បាប់របស់ឃុំ/សង្កាត់៖ ជាការកែកំហុសរដ្ឋបាល មិនមែនឈ្មោះថ្មីទេ។ សំណើទៅឃុំ/សង្កាត់ ហើយគ្មានអ្វីប្តូរទេ រហូតដល់មន្ត្រីសម្រេច។',
+          km: 'ម្តាយសម្រេចជំនួសនាង ដូច្នេះគាត់ស្នើក្នុងថ្នាល៖ អក្ខរាវិរុទ្ធឡាតាំង CHANMONY និងមូលហេតុ។ MoI ពិនិត្យតាមច្បាប់របស់ឃុំ/សង្កាត់៖ ជាការកែកំហុសរដ្ឋបាល មិនមែនឈ្មោះថ្មីទេ។ សំណើទៅឃុំ/សង្កាត់ ហើយគ្មានអ្វីប្តូរទេ រហូតដល់មន្ត្រីសម្រេច។',
         },
         panes: (ctx) => [`/commune?tab=corrections&record=${ctx.ids?.E ?? ''}`, `${portal(U.motherE)}&correction=status`],
         run: async (ctx) => {
@@ -852,7 +852,7 @@ export const SCENARIOS: Scenario[] = [
         label: { en: 'Clerk applies it: updated everywhere', km: 'មន្ត្រីអនុវត្ត៖ ធ្វើបច្ចុប្បន្នភាពគ្រប់ទីកន្លែង' },
         say: {
           en: 'The clerk sees who asked (verified by CamDigiKey), old → new and the reason, and applies it: an ordinary correction. Only the offices that hold her record are told which field changed, no values, and they pull the new spelling. Her mother is told in the portal.',
-          km: 'មន្ត្រីឃើញអ្នកស្នើ (ផ្ទៀងផ្ទាត់ដោយ CamDigiKey) ចាស់ → ថ្មី និងមូលហេតុ ហើយអនុវត្ត៖ ជាការកែតម្រូវធម្មតា។ មានតែស្ថាប័នដែលមានកំណត់ត្រារបស់នាងទទួលដំណឹងថាចន្លោះណាបានប្តូរ គ្មានតម្លៃ ហើយពួកគេទាញយកអក្ខរាវិរុទ្ធថ្មី។ ម្តាយទទួលដំណឹងក្នុងវិបផតថល។',
+          km: 'មន្ត្រីឃើញអ្នកស្នើ (ផ្ទៀងផ្ទាត់ដោយ CamDigiKey) ចាស់ → ថ្មី និងមូលហេតុ ហើយអនុវត្ត៖ ជាការកែតម្រូវធម្មតា។ មានតែស្ថាប័នដែលមានកំណត់ត្រារបស់នាងទទួលដំណឹងថាចន្លោះណាបានប្តូរ គ្មានតម្លៃ ហើយពួកគេទាញយកអក្ខរាវិរុទ្ធថ្មី។ ម្តាយទទួលដំណឹងក្នុងថ្នាល។',
         },
         panes: (ctx) => [`/commune?tab=corrections&record=${ctx.ids?.E ?? ''}`, '/school?school=S-PP-002'],
         run: async (ctx) => {
@@ -868,7 +868,7 @@ export const SCENARIOS: Scenario[] = [
         label: { en: 'Mother sees it corrected', km: 'ម្តាយឃើញថាបានកែ' },
         say: {
           en: 'The portal shows “Corrected”, with the new version and the certificate. If the clerk had needed proof, she would have been asked to bring it to the commune office: uploading comes later.',
-          km: 'វិបផតថលបង្ហាញ “បានកែ” ជាមួយកំណែថ្មី និងសំបុត្រកំណើត។ ប្រសិនបើមន្ត្រីត្រូវការភស្តុតាង គាត់នឹងត្រូវបានស្នើឱ្យយកមកការិយាល័យឃុំ/សង្កាត់៖ ការផ្ទុកឡើងនឹងមកពេលក្រោយ។',
+          km: 'ថ្នាលបង្ហាញ “បានកែ” ជាមួយកំណែថ្មី និងសំបុត្រកំណើត។ ប្រសិនបើមន្ត្រីត្រូវការភស្តុតាង គាត់នឹងត្រូវបានស្នើឱ្យយកមកការិយាល័យឃុំ/សង្កាត់៖ ការផ្ទុកឡើងនឹងមកពេលក្រោយ។',
         },
         panes: () => ['/exchange', `${portal(U.motherE)}&correction=status`],
         run: async (ctx) => {
@@ -938,7 +938,7 @@ export const SCENARIOS: Scenario[] = [
         label: { en: '25 days, nobody claimed it → រំលឹក', km: '២៥ថ្ងៃ គ្មាននរណាទាមទារ → រំលឹក' },
         say: {
           en: 'The commune sees birth signals nobody has claimed: a reference, a date, nothing personal. BN-OLD00025 is 25 days old, so it is highlighted. “រំលឹក” asks MOH, which knows the mother: a portal notification if she has an account, otherwise the village chief contacts the family.',
-          km: 'ឃុំ/សង្កាត់ឃើញសញ្ញាកំណើតដែលគ្មាននរណាទាមទារ៖ លេខយោង ថ្ងៃកំណើត គ្មានព័ត៌មានផ្ទាល់ខ្លួន។ BN-OLD00025 មានអាយុ ២៥ថ្ងៃ ដូច្នេះត្រូវបានបន្លិច។ «រំលឹក» ស្នើ MOH ដែលស្គាល់ម្តាយ៖ ការជូនដំណឹងក្នុងវិបផតថល ប្រសិនបើគាត់មានគណនី បើមិនដូច្នោះទេ មេភូមិទាក់ទងគ្រួសារ។',
+          km: 'ឃុំ/សង្កាត់ឃើញសញ្ញាកំណើតដែលគ្មាននរណាទាមទារ៖ លេខយោង ថ្ងៃកំណើត គ្មានព័ត៌មានផ្ទាល់ខ្លួន។ BN-OLD00025 មានអាយុ ២៥ថ្ងៃ ដូច្នេះត្រូវបានបន្លិច។ «រំលឹក» ស្នើ MOH ដែលស្គាល់ម្តាយ៖ ការជូនដំណឹងក្នុងថ្នាល ប្រសិនបើគាត់មានគណនី បើមិនដូច្នោះទេ មេភូមិទាក់ទងគ្រួសារ។',
         },
         panes: () => ['/commune', '/exchange'],
         run: async (ctx) => {
@@ -959,7 +959,7 @@ export const SCENARIOS: Scenario[] = [
         label: { en: 'At the office, without the slip', km: 'នៅការិយាល័យ គ្មានប័ណ្ណ' },
         say: {
           en: 'The mother comes to the commune office. She has no phone and lost the slip. The clerk opens the same form as the portal and finds the notice with her ID number, the birth date and the hospital. Hospital and parents’ data come locked from MOH and GDI; she says the name; she confirms with her thumbprint.',
-          km: 'ម្តាយមកការិយាល័យឃុំ។ គាត់គ្មានទូរស័ព្ទ ហើយបាត់ប័ណ្ណ។ មន្ត្រីបើកទម្រង់ដូចវិបផតថល ហើយរកសេចក្តីជូនដំណឹងដោយលេខអត្តសញ្ញាណប័ណ្ណ ថ្ងៃកំណើត និងមន្ទីរពេទ្យ។ ទិន្នន័យមន្ទីរពេទ្យ និងឪពុកម្តាយមកពី MOH និង GDI ចាក់សោ គាត់ប្រាប់ឈ្មោះ ហើយបញ្ជាក់ដោយស្នាមមេដៃ។',
+          km: 'ម្តាយមកការិយាល័យឃុំ។ គាត់គ្មានទូរស័ព្ទ ហើយបាត់ប័ណ្ណ។ មន្ត្រីបើកទម្រង់ដូចថ្នាល ហើយរកសេចក្តីជូនដំណឹងដោយលេខអត្តសញ្ញាណប័ណ្ណ ថ្ងៃកំណើត និងមន្ទីរពេទ្យ។ ទិន្នន័យមន្ទីរពេទ្យ និងឪពុកម្តាយមកពី MOH និង GDI ចាក់សោ គាត់ប្រាប់ឈ្មោះ ហើយបញ្ជាក់ដោយស្នាមមេដៃ។',
         },
         panes: () => ['/commune?new=office', '/exchange'],
         run: async (ctx) => {
@@ -1060,7 +1060,7 @@ export const SCENARIOS: Scenario[] = [
         label: { en: 'A stranger tries the reference', km: 'អ្នកដទៃសាកល្បងលេខយោង' },
         say: {
           en: 'Someone else signs in to the portal and types a reference. MoI asks MOH with their own ID number; they are not a parent on that notice, so nothing is released.',
-          km: 'អ្នកផ្សេងចូលវិបផតថល ហើយវាយលេខយោង។ MoI សួរ MOH ដោយលេខអត្តសញ្ញាណប័ណ្ណរបស់គាត់ផ្ទាល់ គាត់មិនមែនជាឪពុកម្តាយលើសេចក្តីជូនដំណឹងនោះទេ ដូច្នេះគ្មានអ្វីត្រូវបានបញ្ចេញ។',
+          km: 'អ្នកផ្សេងចូលថ្នាល ហើយវាយលេខយោង។ MoI សួរ MOH ដោយលេខអត្តសញ្ញាណប័ណ្ណរបស់គាត់ផ្ទាល់ គាត់មិនមែនជាឪពុកម្តាយលើសេចក្តីជូនដំណឹងនោះទេ ដូច្នេះគ្មានអ្វីត្រូវបានបញ្ចេញ។',
         },
         panes: () => [portal(U.stranger), '/exchange'],
         run: async () => {
@@ -1079,10 +1079,10 @@ export const SCENARIOS: Scenario[] = [
         id: 'H1',
 
         secs: 14,
-        label: { en: 'Chantha (20) opens Passport in the portal', km: 'ចន្ថា (២០) បើកលិខិតឆ្លងដែននៅវិបផតថល' },
+        label: { en: 'Chantha (20) opens Passport in the portal', km: 'ចន្ថា (២០) បើកលិខិតឆ្លងដែននៅថ្នាល' },
         say: {
           en: 'TEP CHANTHA is 20. He signs in to the citizen portal with CamDigiKey and opens Passport. His details come from his ID card at MoI, and his ID number was verified by CamDigiKey at sign-in. He types nothing about himself.',
-          km: 'ទេព ចន្ថា អាយុ ២០ ឆ្នាំ។ គាត់ចូលវិបផតថលពលរដ្ឋដោយ CamDigiKey ហើយបើកលិខិតឆ្លងដែន។ ព័ត៌មានរបស់គាត់មកពីអត្តសញ្ញាណប័ណ្ណនៅ MoI ហើយលេខអត្តសញ្ញាណប័ណ្ណត្រូវបានផ្ទៀងផ្ទាត់ដោយ CamDigiKey ពេលចូល។ គាត់មិនវាយអ្វីអំពីខ្លួនទេ។',
+          km: 'ទេព ចន្ថា អាយុ ២០ ឆ្នាំ។ គាត់ចូលថ្នាលពលរដ្ឋដោយ CamDigiKey ហើយបើកលិខិតឆ្លងដែន។ ព័ត៌មានរបស់គាត់មកពីអត្តសញ្ញាណប័ណ្ណនៅ MoI ហើយលេខអត្តសញ្ញាណប័ណ្ណត្រូវបានផ្ទៀងផ្ទាត់ដោយ CamDigiKey ពេលចូល។ គាត់មិនវាយអ្វីអំពីខ្លួនទេ។',
         },
         panes: () => ['/exchange', `${portal(U.sonE)}&passport=status`],
         run: async () => {
@@ -1097,7 +1097,7 @@ export const SCENARIOS: Scenario[] = [
         label: { en: 'He picks the office and confirms once', km: 'គាត់ជ្រើសការិយាល័យ ហើយបញ្ជាក់តែម្តង' },
         say: {
           en: 'He picks the passport office in Phnom Penh and confirms once: that is his own consent. The portal sends his ID number with the application; nothing else is typed.',
-          km: 'គាត់ជ្រើសការិយាល័យលិខិតឆ្លងដែននៅភ្នំពេញ ហើយបញ្ជាក់តែម្តង៖ នោះជាការយល់ព្រមរបស់គាត់ផ្ទាល់។ វិបផតថលផ្ញើលេខអត្តសញ្ញាណប័ណ្ណរបស់គាត់ជាមួយពាក្យស្នើ មិនវាយអ្វីផ្សេងទៀតទេ។',
+          km: 'គាត់ជ្រើសការិយាល័យលិខិតឆ្លងដែននៅភ្នំពេញ ហើយបញ្ជាក់តែម្តង៖ នោះជាការយល់ព្រមរបស់គាត់ផ្ទាល់។ ថ្នាលផ្ញើលេខអត្តសញ្ញាណប័ណ្ណរបស់គាត់ជាមួយពាក្យស្នើ មិនវាយអ្វីផ្សេងទៀតទេ។',
         },
         panes: () => ['/exchange', `${portal(U.sonE)}&passport=status`],
         run: async () => {
@@ -1137,7 +1137,7 @@ export const SCENARIOS: Scenario[] = [
         label: { en: 'At the counter: photo, fingerprints → passport', km: 'នៅបញ្ជរ៖ ថតរូប ស្នាមម្រាមដៃ → លិខិតឆ្លងដែន' },
         say: {
           en: 'He comes in for the photo and fingerprints, and the office issues the passport, valid ten years. His portal shows it at once.',
-          km: 'គាត់មកថតរូប និងផ្តិតស្នាមម្រាមដៃ ហើយការិយាល័យចេញលិខិតឆ្លងដែន មានសុពលភាពដប់ឆ្នាំ។ វិបផតថលរបស់គាត់បង្ហាញភ្លាមៗ។',
+          km: 'គាត់មកថតរូប និងផ្តិតស្នាមម្រាមដៃ ហើយការិយាល័យចេញលិខិតឆ្លងដែន មានសុពលភាពដប់ឆ្នាំ។ ថ្នាលរបស់គាត់បង្ហាញភ្លាមៗ។',
         },
         panes: () => ['/passport', `${portal(U.sonE)}&passport=status`],
         run: async () => {
@@ -1162,7 +1162,7 @@ export const SCENARIOS: Scenario[] = [
         label: { en: 'His mother is not told', km: 'ម្តាយគាត់មិនទទួលដំណឹងទេ' },
         say: {
           en: 'He is an adult: the passport office tells him, through the portal, and nobody else. His mother has a portal account too, and she sees nothing about his passport.',
-          km: 'គាត់ជាមនុស្សពេញវ័យ៖ ការិយាល័យប្រាប់គាត់តាមវិបផតថល មិនប្រាប់អ្នកផ្សេងទេ។ ម្តាយគាត់ក៏មានគណនីវិបផតថលដែរ ហើយគាត់មិនឃើញអ្វីអំពីលិខិតឆ្លងដែនរបស់កូនទេ។',
+          km: 'គាត់ជាមនុស្សពេញវ័យ៖ ការិយាល័យប្រាប់គាត់តាមថ្នាល មិនប្រាប់អ្នកផ្សេងទេ។ ម្តាយគាត់ក៏មានគណនីថ្នាលដែរ ហើយគាត់មិនឃើញអ្វីអំពីលិខិតឆ្លងដែនរបស់កូនទេ។',
         },
         panes: () => [portal(U.motherE), `${portal(U.sonE)}&passport=status`],
         run: async () => {
@@ -1179,7 +1179,7 @@ export const SCENARIOS: Scenario[] = [
         label: { en: 'A correction later: card and passport differ', km: 'ការកែប្រែពេលក្រោយ៖ ប័ណ្ណ និងលិខិតឆ្លងដែនខុស' },
         say: {
           en: 'Later the commune corrects his Latin given name, CHANTHA → CHANTHEA. A printed card cannot change itself: his ID card and passport stay valid, but the portal tells him they now differ from his birth record and need replacing. His mother is not told.',
-          km: 'ពេលក្រោយ ឃុំ/សង្កាត់កែនាមខ្លួនឡាតាំងរបស់គាត់ CHANTHA → CHANTHEA។ ប័ណ្ណដែលបោះពុម្ពហើយមិនអាចប្តូរដោយខ្លួនឯងទេ៖ អត្តសញ្ញាណប័ណ្ណ និងលិខិតឆ្លងដែនរបស់គាត់នៅតែមានសុពលភាព ប៉ុន្តែវិបផតថលប្រាប់គាត់ថាវាខុសពីកំណត់ត្រាកំណើតហើយត្រូវប្តូរ។ ម្តាយគាត់មិនទទួលដំណឹងទេ។',
+          km: 'ពេលក្រោយ ឃុំ/សង្កាត់កែនាមខ្លួនឡាតាំងរបស់គាត់ CHANTHA → CHANTHEA។ ប័ណ្ណដែលបោះពុម្ពហើយមិនអាចប្តូរដោយខ្លួនឯងទេ៖ អត្តសញ្ញាណប័ណ្ណ និងលិខិតឆ្លងដែនរបស់គាត់នៅតែមានសុពលភាព ប៉ុន្តែថ្នាលប្រាប់គាត់ថាវាខុសពីកំណត់ត្រាកំណើតហើយត្រូវប្តូរ។ ម្តាយគាត់មិនទទួលដំណឹងទេ។',
         },
         panes: () => [`/commune?tab=corrections`, `${portal(U.sonE)}&passport=status`],
         run: async () => {

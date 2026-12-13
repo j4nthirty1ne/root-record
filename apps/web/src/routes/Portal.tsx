@@ -248,7 +248,17 @@ function SignIn({ onPick }: { onPick: (userId: string) => void }) {
           <KbachCorner corner="bl" size={56} className="absolute bottom-3 left-3 hidden text-gold-300 sm:block" />
           <div className="relative flex h-full flex-col justify-center">
             {/* Moul is a Khmer display face: Khmer titles only (an English title is Inter, bold). */}
-            <h2 className={cx('text-2xl leading-[1.7] sm:text-3xl', prefs.lang === 'km' ? 'font-moul' : 'font-portal font-bold')}>{t('portal.heroTitle')}</h2>
+            {/* Khmer has no spaces between words: each phrase stays whole, so a line breaks only between phrases. */}
+            <h2 className={cx('text-2xl leading-[1.7] text-balance sm:text-3xl', prefs.lang === 'km' ? 'font-moul' : 'font-portal font-bold')}>
+              {t('portal.heroTitle')
+                .split(' ')
+                .map((phrase, i) => (
+                  <span key={i} className="inline-block whitespace-nowrap">
+                    {phrase}
+                    {'\u00a0'}
+                  </span>
+                ))}
+            </h2>
             <KbachDivider size={180} className="mt-3 text-gold-300" />
             <p className="mt-4 hidden text-white/90 sm:block">{t('portal.heroText')}</p>
             <ul className="mt-4 space-y-1.5 sm:mt-5 sm:space-y-2.5">
@@ -466,27 +476,74 @@ function Waiting({ inbox, token, onDone }: { inbox: Inbox; token: string; onDone
 // ── Birth registrations of this person ─────────────────────────────────────
 const STEPS = ['stepRecorded', 'stepChecked', 'stepConfirm', 'stepRegistered'] as const;
 
-/** Done steps: green check with a soft ring; the line to a done step is gold, to a pending one stone. */
+/**
+ * The pipeline of a birth registration: one track filled in gold up to where the record is now, with the steps on it.
+ * Done steps are green checks, the current one has a maroon ring (and "now"), the next ones are stone. Horizontal from
+ * sm up; stacked on a phone so the labels never wrap.
+ */
 function Steps({ done, keys = STEPS }: { done: number; keys?: readonly string[] }) {
   const { t } = useTranslation();
   const { n } = usePrefs();
+  const count = keys.length;
+  /** How far the gold reaches: up to the current step (all the way once everything is done). */
+  const fill = done >= count ? 1 : Math.min(done, count - 1) / (count - 1);
+  const state = (i: number) => (i < done ? 'done' : i === done ? 'now' : 'next');
+  const dot = (i: number) => {
+    const st = state(i);
+    return (
+      <span
+        className={cx(
+          'relative z-10 grid size-8 shrink-0 place-items-center rounded-full text-sm font-bold ring-4 ring-stone-50',
+          st === 'done' && 'bg-emerald-600 text-white',
+          st === 'now' && 'border-2 border-maroon-700 bg-white text-maroon-700',
+          st === 'next' && 'border-2 border-stone-300 bg-white text-stone-500',
+        )}
+      >
+        {st === 'now' && <span aria-hidden className="absolute inset-0 animate-ping rounded-full bg-maroon-700/20 motion-reduce:animate-none" />}
+        {st === 'done' ? <Check className="size-4" strokeWidth={3} aria-hidden /> : n(i + 1)}
+      </span>
+    );
+  };
+  const text = (k: string, i: number) => {
+    const st = state(i);
+    return (
+      <span className="flex flex-col leading-snug">
+        <span className={cx('text-sm', st === 'now' ? 'font-bold text-maroon-700' : st === 'done' ? 'font-semibold text-ink-900' : 'text-ink-600')}>{t(`portal.${k}`)}</span>
+        {st === 'now' ? <span className="text-[13px] font-semibold text-maroon-700">{t('portal.stepNow')}</span> : <span className="sr-only">{t(st === 'done' ? 'portal.stepDone' : 'portal.stepNext')}</span>}
+      </span>
+    );
+  };
   return (
-    <ol className="mt-5 flex text-center text-sm">
-      {keys.map((k, i) => (
-        <li key={k} className="relative flex flex-1 flex-col items-center gap-2 px-1">
-          {i > 0 && <span aria-hidden className={cx('absolute right-1/2 top-[15px] h-[3px] w-full -translate-y-1/2 rounded-full', i < done ? 'bg-gold-500' : 'bg-stone-200')} />}
-          <span
-            className={cx(
-              'relative grid size-8 place-items-center rounded-full font-bold',
-              i < done ? 'bg-emerald-600 text-white ring-4 ring-emerald-100' : i === done ? 'border-2 border-maroon-700 bg-white text-maroon-700 ring-4 ring-maroon-50' : 'border-2 border-stone-300 bg-white text-stone-500',
-            )}
-          >
-            {i < done ? <Check className="size-4" strokeWidth={3} /> : n(i + 1)}
-          </span>
-          <span className={cx('leading-snug', i === done ? 'font-bold text-maroon-700' : i < done ? 'text-ink-900' : 'text-ink-600')}>{t(`portal.${k}`)}</span>
-        </li>
-      ))}
-    </ol>
+    <div className="mt-5 rounded-2xl bg-stone-50 px-4 py-4 sm:px-2 sm:py-5">
+      {/* Phone: stacked, the track on the left. */}
+      <div className="relative sm:hidden">
+        <div aria-hidden className="absolute bottom-4 left-4 top-4 w-1 -translate-x-1/2 rounded-full bg-stone-200">
+          <div className="w-full rounded-full bg-gold-500 transition-[height] duration-500" style={{ height: `${fill * 100}%` }} />
+        </div>
+        <ol className="relative space-y-4">
+          {keys.map((k, i) => (
+            <li key={k} className="flex items-center gap-3" aria-current={i === done ? 'step' : undefined}>
+              {dot(i)}
+              {text(k, i)}
+            </li>
+          ))}
+        </ol>
+      </div>
+      {/* From sm up: horizontal, the track from the first step to the last. */}
+      <div className="relative hidden sm:block">
+        <div aria-hidden className="absolute top-4 h-1 -translate-y-1/2 rounded-full bg-stone-200" style={{ left: `${50 / count}%`, right: `${50 / count}%` }}>
+          <div className="h-full rounded-full bg-gold-500 transition-[width] duration-500" style={{ width: `${fill * 100}%` }} />
+        </div>
+        <ol className="relative grid text-center" style={{ gridTemplateColumns: `repeat(${count}, minmax(0, 1fr))` }}>
+          {keys.map((k, i) => (
+            <li key={k} className="flex flex-col items-center gap-2 px-1" aria-current={i === done ? 'step' : undefined}>
+              {dot(i)}
+              {text(k, i)}
+            </li>
+          ))}
+        </ol>
+      </div>
+    </div>
   );
 }
 

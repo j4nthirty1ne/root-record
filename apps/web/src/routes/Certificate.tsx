@@ -9,7 +9,6 @@ import { explain } from '../lib/errors';
 import { fullNameEn, fullNameKh, placeText } from '../lib/fields';
 import { usePrefs } from '../lib/prefs';
 import { Shell } from '../ui/Shell';
-import { KbachBand, KbachPattern } from '../components/kbach';
 import { Button, Notice, Spinner } from '../ui/ui';
 
 type Parent = I['ParentRecordDto'];
@@ -87,19 +86,6 @@ export default function Certificate({ from = 'commune' }: { from?: 'commune' | '
           lang="km"
           data-testid="certificate"
         >
-          {/* Portal: a gold Kbach frame inside the edge and a faint lattice behind the text, like a security document. */}
-          {from === 'portal' && (
-            <>
-              <KbachPattern className="text-gold-500" opacity={0.05} size={28} />
-              <div aria-hidden className="pointer-events-none absolute inset-[4mm] border border-gold-500/60" />
-              <div aria-hidden className="pointer-events-none absolute inset-x-[6mm] top-[1.2mm] text-gold-500">
-                <KbachBand size={12} />
-              </div>
-              <div aria-hidden className="pointer-events-none absolute inset-x-[6mm] bottom-[1.2mm] text-gold-500">
-                <KbachBand size={12} />
-              </div>
-            </>
-          )}
           {/* Watermark */}
           <div className="pointer-events-none absolute inset-0 grid place-items-center">
             <div className="-rotate-[32deg] select-none whitespace-nowrap text-center font-display font-bold text-indigo-900/[0.07]">
