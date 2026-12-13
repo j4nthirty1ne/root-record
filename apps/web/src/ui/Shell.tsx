@@ -2,9 +2,11 @@ import { Activity, Baby, BookUser, Building2, GraduationCap, IdCard, KeyRound, L
 import type { CSSProperties, ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Toaster } from 'sonner';
+import { PortalHeader } from '../components/portal/PortalHeader';
 import { IS_EMBEDDED } from '../lib/env';
 import { usePrefs } from '../lib/prefs';
 import { useExchange } from '../realtime/ExchangeProvider';
+import { PortalSkin } from './skin';
 import { cx } from './ui';
 
 export type Institution = 'hospital' | 'commune' | 'citizen' | 'portal' | 'school' | 'idOffice' | 'passport' | 'police' | 'verify' | 'exchange' | 'presenter' | 'home';
@@ -14,7 +16,8 @@ export const THEMES: Record<Institution, { accent: string; soft: string; icon: t
   hospital: { accent: '#0d9488', soft: '#ccfbf1', icon: Baby, member: 'MOH' },
   commune: { accent: '#4f46e5', soft: '#e0e7ff', icon: Building2, member: 'MOI' },
   citizen: { accent: '#1e3a8a', soft: '#dbeafe', icon: KeyRound, member: 'CAMDIGIKEY' },
-  portal: { accent: '#be123c', soft: '#ffe4e6', icon: Landmark, member: 'PORTAL' },
+  // The citizen portal's maroon-700 / maroon-50 tokens (styles.css).
+  portal: { accent: '#8a1c2b', soft: '#fbf3f3', icon: Landmark, member: 'PORTAL' },
   school: { accent: '#15803d', soft: '#dcfce7', icon: GraduationCap, member: 'MOEYS' },
   idOffice: { accent: '#b45309', soft: '#fef3c7', icon: IdCard, member: 'GDI' },
   passport: { accent: '#0e7490', soft: '#cffafe', icon: Plane, member: 'PASSPORT' },
@@ -81,10 +84,16 @@ export function Shell({
   const theme = THEMES[inst];
   const Icon = theme.icon;
   const style = { '--accent': theme.accent, '--accent-soft': theme.soft, '--accent-ink': dark ? '#0b1120' : '#ffffff' } as CSSProperties;
+  /** The citizen portal has its own look ("Modern Khmer civic"): warm paper, its own header and type. */
+  const portal = inst === 'portal';
   return (
-    <div style={style} className={cx('flex flex-col', fill ? 'h-dvh overflow-hidden' : 'min-h-screen', dark ? 'dark-surface' : 'bg-slate-50', projector && 'projector')}>
+    <div
+      style={style}
+      className={cx('flex flex-col', fill ? 'h-dvh overflow-hidden' : 'min-h-screen', dark ? 'dark-surface' : portal ? 'portal-ui bg-paper font-portal text-ink-900' : 'bg-slate-50', projector && 'projector')}
+    >
+      {portal && !bare && !IS_EMBEDDED && <PortalHeader title={typeof title === 'string' ? title : t('screens.portal')} onRefresh={refreshAll} />}
       {/* Inside the presenter's panes the presenter draws the coloured header (it is the screen picker). */}
-      {!bare && !IS_EMBEDDED && (
+      {!portal && !bare && !IS_EMBEDDED && (
         <header className={cx('no-print border-b', dark ? 'border-white/10 bg-[#0b1120]' : 'border-transparent bg-accent text-accent-ink')}>
           <div className={cx('mx-auto flex items-center gap-3 px-4 py-2.5', wide ? 'max-w-none' : 'max-w-6xl')}>
             {/* Mock emblem: a generic icon in a circle — no real government logos or seals. */}
@@ -111,9 +120,17 @@ export function Shell({
           </div>
         </header>
       )}
-      <main className={cx('mx-auto w-full flex-1', fill ? 'flex min-h-0 flex-col px-2 pt-2' : IS_EMBEDDED ? 'px-3 py-3' : 'px-4 py-4', wide ? 'max-w-none' : 'max-w-6xl')}>{children}</main>
+      <main
+        className={cx(
+          'mx-auto w-full flex-1',
+          fill ? 'flex min-h-0 flex-col px-2 pt-2' : IS_EMBEDDED ? 'px-3 py-3' : portal ? 'px-4 py-6 sm:px-6' : 'px-4 py-4',
+          wide ? 'max-w-none' : portal ? 'max-w-7xl' : 'max-w-6xl',
+        )}
+      >
+        <PortalSkin.Provider value={portal}>{children}</PortalSkin.Provider>
+      </main>
       {/* Shown once: the presenter has its own, so its panes leave it out. */}
-      {!IS_EMBEDDED && <footer className={cx('no-print text-center text-xs text-slate-500', fill ? 'py-1' : 'py-2')}>{t('common.prototype')}</footer>}
+      {!IS_EMBEDDED && <footer className={cx('no-print text-center', portal ? 'pb-4 text-[13px] text-ink-600' : 'text-xs text-slate-500', fill ? 'py-1' : 'py-2')}>{t('common.prototype')}</footer>}
       <Toaster richColors position={IS_EMBEDDED ? 'bottom-center' : fill ? 'top-center' : projector ? 'bottom-right' : 'top-right'} toastOptions={{ style: { fontFamily: 'var(--font-sans)', fontSize: projector ? 17 : 15 } }} />
     </div>
   );

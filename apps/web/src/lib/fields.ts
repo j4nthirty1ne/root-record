@@ -1,12 +1,18 @@
 import { useTranslation } from 'react-i18next';
 
+/** A key with no label yet, never shown raw: `subjectNid` → "Subject nid". */
+const humanise = (k: string) => {
+  const words = k.replace(/[_-]+/g, ' ').replace(/([a-z0-9])([A-Z])/g, '$1 $2').trim().toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+};
+
 /**
  * Label for a record field or a dotted path into a parent: `mother.lastNameKh` → "Mother · Family name (Khmer)".
  * (i18next treats dots as nesting, so paths cannot be looked up as keys directly.)
  */
 export function useFieldLabel(): (path: string) => string {
   const { t, i18n } = useTranslation();
-  const one = (k: string) => (i18n.exists(`fields.${k}`) ? t(`fields.${k}`) : k);
+  const one = (k: string) => (i18n.exists(`fields.${k}`) ? t(`fields.${k}`) : humanise(k));
   return (path) => path.split('.').map(one).join(' · ');
 }
 

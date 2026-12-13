@@ -1,12 +1,26 @@
-import { Camera, ClipboardPaste, X } from 'lucide-react';
+import { Camera, ClipboardPaste, Info, X } from 'lucide-react';
 import { Suspense, lazy, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { usePrefs } from '../lib/prefs';
+import { usePortalSkin } from './skin';
 import { Button, Input, cx } from './ui';
 
 /** A KIDC with its "KIDC (prototype)" label; the NSPI 2017–2026 note is shown below or as a tooltip. */
 export function Kidc({ id, note = true, className }: { id: string; note?: boolean; className?: string }) {
   const { t } = useTranslation();
+  // Portal: one compact line; the long explanation is a tooltip (ⓘ) instead of being repeated on every card.
+  if (usePortalSkin()) {
+    return (
+      <span className={cx('inline-flex items-center gap-1.5 leading-tight', className)}>
+        <span className="text-[0.85em] font-semibold text-ink-600">KIDC</span>
+        <span className="font-mono font-bold tracking-wide text-ink-900 tabular-nums">{id}</span>
+        <span className="inline-flex cursor-help text-ink-600" title={t('common.kidcNote')}>
+          <Info className="size-3.5" aria-hidden />
+          <span className="sr-only">{t('common.kidcNote')}</span>
+        </span>
+      </span>
+    );
+  }
   return (
     <span className={cx('inline-flex flex-col leading-tight', className)} title={t('common.kidcNote')}>
       <span className="text-[0.7em] font-semibold tracking-wide text-slate-500">{t('common.rootRecordId')}</span>

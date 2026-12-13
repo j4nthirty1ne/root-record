@@ -2,8 +2,17 @@
 @import '@fontsource/noto-sans-khmer/400.css';
 @import '@fontsource/noto-sans-khmer/600.css';
 @import '@fontsource/noto-sans-khmer/700.css';
+@import '@fontsource/kantumruy-pro/400.css';
 @import '@fontsource/kantumruy-pro/500.css';
 @import '@fontsource/kantumruy-pro/700.css';
+/* Citizen portal ("Modern Khmer civic"): Moul for one or two hero titles and Koulen for the welcome name (Khmer only:
+   their Latin letters are display caps, so Latin falls back), Kantumruy Pro for Khmer text, Inter for Latin. */
+@import '@fontsource/moul/khmer-400.css';
+@import '@fontsource/koulen/khmer-400.css';
+@import '@fontsource/inter/400.css';
+@import '@fontsource/inter/500.css';
+@import '@fontsource/inter/600.css';
+@import '@fontsource/inter/700.css';
 
 /* Short viewports (a 1366×768 projector, the presenter's panes): tighter forms so steps need no scrolling. */
 @custom-variant short (@media (max-height: 760px));
@@ -12,6 +21,23 @@
   --font-sans: 'Noto Sans Khmer', system-ui, 'Segoe UI', sans-serif;
   --font-display: 'Kantumruy Pro', 'Noto Sans Khmer', system-ui, sans-serif;
   --font-mono: ui-monospace, 'Cascadia Code', Consolas, monospace;
+  /* Citizen portal fonts. */
+  --font-moul: 'Moul', 'Inter', 'Kantumruy Pro', serif;
+  --font-koulen: 'Koulen', 'Inter', 'Kantumruy Pro', sans-serif;
+  /* Inter has no Khmer glyphs, so Latin and digits come from Inter and Khmer from Kantumruy Pro. */
+  --font-portal: 'Inter', 'Kantumruy Pro', 'Noto Sans Khmer', system-ui, sans-serif;
+
+  /* Citizen portal tokens: maroon only for the header band, the primary action and the active state; gold only for
+     ornament and borders (never body text: gold-500 on white is below AA). */
+  --color-maroon-900: #5b0f1a;
+  --color-maroon-700: #8a1c2b;
+  --color-maroon-50: #fbf3f3;
+  --color-gold-500: #c9a24b;
+  --color-gold-300: #e3cb8f;
+  --color-gold-50: #fbf6ea;
+  --color-ink-900: #1c1b1f;
+  --color-ink-600: #55525c;
+  --color-paper: #faf7f2;
 }
 
 /* `inline` so each screen's --accent (set on its Shell) is used, not the :root value. */
@@ -38,11 +64,16 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-h1,
-h2,
-h3,
+/* In the base layer, so a font utility on a heading (e.g. the portal's font-koulen) wins. */
+@layer base {
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-display);
+    line-height: 1.6;
+  }
+}
 .font-display {
-  font-family: var(--font-display);
   line-height: 1.6;
 }
 
@@ -126,4 +157,63 @@ h3,
     animation: none;
     box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 55%, transparent);
   }
+}
+
+/* ── Citizen portal ("Modern Khmer civic") ────────────────────────────────────────────────────────────────────── */
+.portal-ui {
+  font-size: 1rem;
+  line-height: 1.75; /* Khmer needs room */
+}
+/* Khmer is never under 13px in the portal: small labels are 13px with room for stacked vowels. Unlayered, so it wins
+   over the text-xs utility inside the portal only. */
+.portal-ui .text-xs {
+  font-size: 0.8125rem;
+  line-height: 1.6;
+}
+/* Cards fade and slide in 8px on mount; nothing bouncy, nothing with reduced motion. */
+@keyframes rr-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.rr-rise {
+  animation: rr-rise 320ms ease-out both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .rr-rise {
+    animation: none;
+  }
+}
+/* The portal never scrolls sideways (the full-bleed sub-nav uses 100vw); `clip` keeps sticky working. */
+.portal-ui {
+  overflow-x: clip;
+}
+.portal-subnav {
+  top: var(--portal-header-h, 0px);
+}
+/* Sections and spotlit elements scroll to just under the sticky header and sub-nav. */
+.portal-ui [id],
+.portal-ui [data-testid] {
+  scroll-margin-top: calc(var(--portal-header-h, 0px) + var(--portal-subnav-h, 0px) + 16px);
+}
+/* The aside (ID card, consents, who used my data) stays in view on a desk screen. */
+@media (min-width: 1024px) {
+  .portal-aside {
+    position: sticky;
+    top: calc(var(--portal-header-h, 0px) + var(--portal-subnav-h, 0px) + 24px);
+    max-height: calc(100dvh - var(--portal-header-h, 0px) - var(--portal-subnav-h, 0px) - 48px);
+    overflow-y: auto;
+    padding: 4px;
+    margin: -4px;
+    scrollbar-width: thin;
+  }
+}
+/* "For you": the generic empty line is hidden while there is a suggestion (the ID card reminder). */
+.portal-foryou:has([data-testid='id-card-reminder']) .portal-waiting-empty {
+  display: none;
 }

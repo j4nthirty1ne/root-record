@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, CheckCircle2, GraduationCap, Lock, Send, ShieldCheck, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { PortalEmpty } from '../components/portal/PortalEmpty';
 import { call, inst, type I } from '../api/client';
 import { explain, toastError } from '../lib/errors';
 import { fullNameEn, fullNameKh } from '../lib/fields';
@@ -305,7 +306,7 @@ export function SchoolApplications({ token, userId, highlight }: { token: string
   if (q.isLoading) return <Spinner />;
   if (q.isError) return <Notice tone="error" title={explain(q.error)} />;
   const items: Application[] = q.data?.applications ?? [];
-  if (!items.length) return <p className="rounded-lg bg-slate-50 px-3 py-2.5 text-sm text-slate-500">{t('school.noApplications')}</p>;
+  if (!items.length) return <PortalEmpty>{t('school.noApplications')}</PortalEmpty>;
   return (
     <ul className="space-y-2" data-testid="school-applications">
       {items.map((a) => (
