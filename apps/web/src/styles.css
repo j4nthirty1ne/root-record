@@ -158,3 +158,15 @@ body {
     box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 55%, transparent);
   }
 }
+
+/* ── Citizen portal ("Modern Khmer civic") ────────────────────────────────────────────────────────────────────── */
+.portal-ui {
+  font-size: 1rem;
+  line-height: 1.75; /* Khmer needs room */
+}
+/* Khmer is never under 13px in the portal: small labels are 13px with room for stacked vowels. Unlayered, so it wins
+   over the text-xs utility inside the portal only. */
+.portal-ui .text-xs {
+  font-size: 0.8125rem;
+  line-height: 1.6;
+}

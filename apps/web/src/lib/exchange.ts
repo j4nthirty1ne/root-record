@@ -7,7 +7,7 @@ export const MEMBER_COLOR: Record<Member, string> = {
   MOH: '#0d9488',
   MOI: '#4f46e5',
   CAMDIGIKEY: '#1d4ed8',
-  PORTAL: '#be123c',
+  PORTAL: '#8a1c2b',
   MOEYS: '#15803d',
   GDI: '#b45309',
   PASSPORT: '#be185d',

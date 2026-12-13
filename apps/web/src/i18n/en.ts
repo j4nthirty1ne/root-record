@@ -283,6 +283,9 @@ export const en = {
     presetG: 'Scenario G (request online)',
   },
   portal: {
+    headerSubtitle: 'Root Record · citizen records',
+    prototypePill: 'គំរូសាកល្បង / PROTOTYPE',
+    displayOptions: 'Display options',
     forYou: 'For you',
     welcome: 'Welcome',
     sections: 'Sections of the portal',

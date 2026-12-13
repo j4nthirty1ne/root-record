@@ -285,6 +285,9 @@ export const km: Dict = {
     presetG: 'សេណារីយ៉ូ G (ស្នើសុំតាមអនឡាញ)',
   },
   portal: {
+    headerSubtitle: 'Root Record · ឯកសារមូលដ្ឋានពលរដ្ឋ',
+    prototypePill: 'គំរូសាកល្បង / PROTOTYPE',
+    displayOptions: 'ជម្រើសបង្ហាញ',
     forYou: 'សម្រាប់អ្នក',
     welcome: 'សូមស្វាគមន៍',
     sections: 'ផ្នែកនៃវិបផតថល',
