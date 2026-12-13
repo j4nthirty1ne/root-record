@@ -24,6 +24,7 @@ const PassportOffice = lazy(() => import('./routes/Passport'));
 const Police = lazy(() => import('./routes/Police'));
 const Verify = lazy(() => import('./routes/Verify'));
 const Exchange = lazy(() => import('./routes/Exchange'));
+const KbachPreview = lazy(() => import('./routes/KbachPreview'));
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -50,6 +51,8 @@ const routes = () => [
   ...(FEATURES.familyBook ? [{ path: '/police', element: page(<Police />) }] : []),
   { path: '/verify', element: page(<Verify />) },
   { path: '/exchange', element: page(<Exchange />) },
+  // Dev page: the portal's Kbach ornaments at several sizes.
+  { path: '/kbach-preview', element: page(<KbachPreview />) },
   { path: '*', element: <Home /> },
 ];
 
