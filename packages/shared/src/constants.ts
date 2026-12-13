@@ -11,6 +11,12 @@ export enum MemberCode {
   PASSPORT = 'PASSPORT',
   /** Commune administrative police post (ប៉ុស្តិ៍នគរបាលរដ្ឋបាល): family books and residence books. */
   COMMUNE_POLICE = 'COMMUNE_POLICE',
+  /**
+   * Citizen portal: the government's online service for people. A CamDX member of its own: it holds sessions
+   * (opened from a CamDigiKey identity assertion), collects consent and signs consent tokens, and forwards a
+   * signed-in person's requests (birth certificate, confirmations, own records) to the institutions.
+   */
+  PORTAL = 'PORTAL',
 }
 
 export const ALL_MEMBER_CODES = Object.values(MemberCode);
@@ -19,24 +25,63 @@ export const ALL_MEMBER_CODES = Object.values(MemberCode);
 export const MEMBER_SUBSYSTEM: Record<MemberCode, string> = {
   [MemberCode.MOH]: 'BIRTH_NOTIFY',
   [MemberCode.MOI]: 'CIVIL_REGISTRY',
-  [MemberCode.CAMDIGIKEY]: 'CONSENT',
+  [MemberCode.CAMDIGIKEY]: 'IDENTITY',
   [MemberCode.MOEYS]: 'SIS',
   [MemberCode.GDI]: 'ID_REGISTRY',
   [MemberCode.PASSPORT]: 'PASSPORT_REGISTRY',
   [MemberCode.COMMUNE_POLICE]: 'HOUSEHOLD_REGISTRY',
+  [MemberCode.PORTAL]: 'CITIZEN_SERVICES',
 };
 
 /** Client identity the gateway uses when it pushes events to subscribers. */
 export const GATEWAY_EVENTS_CLIENT = `${XROAD_INSTANCE}/${MEMBER_CLASS}/GATEWAY/EVENTS`;
 
 export const ServiceCode = {
-  createDraft: 'createDraft',
+  // ── Flow 1: getting a birth certificate (confirmed flow) ──────────────────
+  /** MOH → MOI: a notice was saved. { noticeRef, residenceCommuneCode, birthDate } only: no names, no ID numbers. */
+  sendBirthSignal: 'sendBirthSignal',
+  /** MOI → MOH: pull one notice by its reference (or by mother ID + birth date + hospital), on each preview. */
+  getBirthNotice: 'getBirthNotice',
+  /** MOI → MOH: the notice was claimed (request submitted) or registered (KIDC issued). */
+  setBirthNoticeStatus: 'setBirthNoticeStatus',
+  /** MOI → MOH: remind the mother of an unclaimed notice (MOH knows who she is; MoI does not). */
+  remindBirthNotice: 'remindBirthNotice',
+  /** Portal → MOH: a parent reports a mistake in hospital data; the hospital corrects its own notice. */
+  reportBirthNoticeMistake: 'reportBirthNoticeMistake',
+  /** MOI → GDI: a parent's identity from the national ID register (GDI is a department of MoI). */
+  getParentIdentity: 'getParentIdentity',
+  /** MOH or MOI → portal: a notification for a person with a portal account (a kind and a link, no personal data). */
+  notifyCitizen: 'notifyCitizen',
+  /** Portal → MOI: start a request (DRAFT_UNSUBMITTED in MOI DB, owned by the signed-in parent). */
+  startBirthRequest: 'startBirthRequest',
+  /** Portal → MOI: the parent's requests. */
+  listBirthRequests: 'listBirthRequests',
+  /** Portal → MOI: one request with its full preview (MOH and GDI data pulled again on every view). */
+  getBirthRequest: 'getBirthRequest',
+  /** Portal → MOI: the parent enters the child's name (and the father's ID number if the notice has none). */
+  updateBirthRequest: 'updateBirthRequest',
+  /** Portal → MOI: confirm and submit with CamDigiKey (the informant's confirmation). */
+  submitBirthRequest: 'submitBirthRequest',
+  /** Portal → MOI: re-confirm once after the clerk changed a field (the parent sees old → new). */
+  reconfirmBirthRequest: 'reconfirmBirthRequest',
+  /** Portal → MOI: births waiting for this person's confirmation (paper certificates and declarations). */
+  listConfirmations: 'listConfirmations',
+  /** Portal → MOI: consent requests and decisions are captured in the portal but stored by MoI (one service per action). */
+  storeConsentRequest: 'storeConsentRequest',
+  listStoredConsents: 'listStoredConsents',
+  getStoredConsent: 'getStoredConsent',
+  decideStoredConsent: 'decideStoredConsent',
+  revokeStoredConsent: 'revokeStoredConsent',
+  collectStoredConsent: 'collectStoredConsent',
   getRecord: 'getRecord',
   getGuardians: 'getGuardians',
   lookupParent: 'lookupParent',
   getChildren: 'getChildren',
+  /** Portal → MOI: a parent signed in to the portal confirms a birth registration. */
   confirmRegistration: 'confirmRegistration',
+  /** Requester → portal: ask the person (or their guardian) for consent; they decide in the citizen portal. */
   createConsentRequest: 'createConsentRequest',
+  /** Requester → portal: collect the portal-signed consent token once the request is approved. */
   getConsentToken: 'getConsentToken',
   /**
    * Holder → MOI: after a record.corrected notice (field names only), pull the new values. No consent token: the
@@ -45,12 +90,40 @@ export const ServiceCode = {
   getRecordUpdate: 'getRecordUpdate',
   /** GDI → MOI: enter a newly issued card in the national ID register (the register assigns the number). */
   registerNationalId: 'registerNationalId',
-  /** CamDigiKey → MOI: the signed-in holder's own card, for the digital ID card in the app. */
+  /** CamDigiKey or portal → MOI: the signed-in holder's own card (digital ID card in the app and the portal). */
   getIdCard: 'getIdCard',
   /** MOI → commune police: add a newly registered child to the parents' family book (the birth record is the evidence). */
   familyBookMemberAdd: 'family-book-member-add',
-  /** CamDigiKey → commune police: the signed-in holder's own family book. */
+  /** Portal → commune police: the signed-in person's own family book. */
   familyBookGet: 'family-book-get',
+  // ── Flow 2 (enrolling at school from the school's QR form) ─────────────
+  /** Portal → MoEYS: the school's enrolment form (school, year, grades, the fields it asks for). */
+  getEnrollmentForm: 'getEnrollmentForm',
+  /** Portal → MoEYS: a parent's application for one or more children, each with its consent request. */
+  submitEnrollmentApplication: 'submitEnrollmentApplication',
+  /** Portal → MoEYS: the applications and places of these children (the parent's own), with the school's answer. */
+  listEnrollmentApplications: 'listEnrollmentApplications',
+  // ── Flow 3 (first national ID card, applied for in the portal) ─────────
+  /** Portal → GDI: the ID offices and what GDI asks for. */
+  getIdApplicationForm: 'getIdApplicationForm',
+  /** Portal → GDI: a parent's application for a child's first card, with its consent request. */
+  submitIdApplication: 'submitIdApplication',
+  /** Portal → GDI: the card applications of these children (the parent's own), with their status. */
+  listIdApplications: 'listIdApplications',
+  // ── Flow 4 (passport, applied for in the portal by the adult) ──────────
+  /** Portal → passport office: its offices and the fields it receives. */
+  getPassportApplicationForm: 'getPassportApplicationForm',
+  /** Portal → passport office: the signed-in adult's application (office, own ID number, consent request). */
+  submitPassportApplication: 'submitPassportApplication',
+  /** Portal → passport office: the person's own passport applications and their status. */
+  listPassportApplications: 'listPassportApplications',
+  // ── Flow 5 (a correction requested in the portal) ──────────────────────
+  /** Portal → MoI: check a correction first (old → new, clerical or not); nothing is stored. */
+  previewCorrectionRequest: 'previewCorrectionRequest',
+  /** Portal → MoI: whoever decides for the person asks for a clerical correction; a commune clerk reviews it. */
+  requestCorrection: 'requestCorrection',
+  /** Portal → MoI: the current details and the correction requests of these records (the person's own and their children's). */
+  listCorrectionRequests: 'listCorrectionRequests',
 } as const;
 
 /**
@@ -99,7 +172,8 @@ export interface KycResponse {
 export const MEMBER_NAMES: Record<string, string> = {
   MOH: 'Ministry of Health',
   MOI: 'Ministry of Interior — Civil Registration',
-  CAMDIGIKEY: 'CamDigiKey',
+  CAMDIGIKEY: 'CamDigiKey (digital identity, eKYC)',
+  PORTAL: 'Citizen portal',
   MOEYS: 'Ministry of Education, Youth and Sport',
   GDI: 'General Department of Identification',
   PASSPORT: 'Passport Office',

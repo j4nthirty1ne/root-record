@@ -8,4 +8,7 @@ export const instConfig = {
   gatewayPublicKey: () => requireEnv('GATEWAY_PUBLIC_KEY'),
   memberApiKey: (m: MemberCode) => requireEnv(`MEMBER_KEY_${m}`),
   demoProbes: () => optionalEnv('DEMO_PROBES', 'false') === 'true',
+  /** CamDX Hackathon sandbox API (read-only, fictional): the team token stays here, on the server, never in the browser. */
+  sandboxUrl: () => optionalEnv('SANDBOX_API_URL', 'https://sbh-api.tsc.gov.kh').replace(/\/+$/, ''),
+  sandboxToken: () => optionalEnv('SANDBOX_API_TOKEN', '').trim(),
 };

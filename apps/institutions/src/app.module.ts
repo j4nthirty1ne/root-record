@@ -9,6 +9,7 @@ import { MoeysSchoolModule } from './moeys-school/moeys.module';
 import { MohModule } from './moh/moh.module';
 import { MoiRegistryModule } from './moi-registry/moi-registry.module';
 import { PassportModule } from './passport/passport.module';
+import { PortalModule } from './portal/portal.module';
 
 /**
  * The family book (commune police) is a prototype outside the MVP: its module is registered only with
@@ -22,19 +23,19 @@ const FAMILY_BOOK = familyBookEnabled() || OPENAPI_RUN;
 class HealthController {
   @Get('health')
   health() {
-    const modules = ['moh', 'moi', 'camdigikey', 'moeys', 'gdi', 'passport', ...(FAMILY_BOOK ? ['commune-police'] : [])];
+    const modules = ['moh', 'moi', 'camdigikey', 'portal', 'moeys', 'gdi', 'passport', ...(FAMILY_BOOK ? ['commune-police'] : [])];
     return { status: 'ok', service: 'institutions-mock', modules, features: features() };
   }
 }
 
 /**
- * Six institutions (seven with the family book on) hosted in one process for convenience. They share NOTHING but
+ * Seven members (eight with the family book on: the institutions and the citizen portal) hosted in one process for convenience. They share NOTHING but
  * src/common infrastructure: each module has its own Prisma client/schema and talks
  * to the others only over HTTP through the CamDX gateway (enforced by ESLint + the
  * gateway signature guard on provider endpoints).
  */
 @Module({
-  imports: [MohModule, MoiRegistryModule, CamdigikeyModule, MoeysSchoolModule, GdiIdModule, PassportModule, ...(FAMILY_BOOK ? [CommunePoliceModule] : []), AdminModule],
+  imports: [MohModule, MoiRegistryModule, CamdigikeyModule, PortalModule, MoeysSchoolModule, GdiIdModule, PassportModule, ...(FAMILY_BOOK ? [CommunePoliceModule] : []), AdminModule],
   controllers: [HealthController],
 })
 export class AppModule {}

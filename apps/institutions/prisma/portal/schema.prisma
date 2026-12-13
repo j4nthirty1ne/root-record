@@ -1,0 +1,78 @@
+// Owns ONLY the "portal" Postgres schema: the citizen portal (a CamDX member of its own).
+// The portal stores NO personal data. It keeps only: short-lived sessions, the account link (CamDigiKey subject ↔ ID
+// number), notifications with links, and user settings. Birth notices, identity data, birth records and consent live
+// with their owners (MOH, GDI, MoI) and are read and written through CamDX. A unit test fails if a column here holds a
+// name, a date of birth or an ID number (other than the account link's).
+generator client {
+  provider     = "prisma-client"
+  output       = "../../src/portal/generated/prisma"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "postgresql"
+  schemas  = ["portal"]
+}
+
+/// The account link: a CamDigiKey subject and the ID number CamDigiKey proved for it. id = the CamDigiKey user id.
+model AccountLink {
+  id            String         @id
+  nid           String?        @unique
+  createdAt     DateTime       @default(now()) @map("created_at")
+  lastSignInAt  DateTime       @default(now()) @map("last_sign_in_at")
+  sessions      Session[]
+  notifications Notification[]
+  settings      UserSettings?
+
+  @@map("account_link")
+  @@schema("portal")
+}
+
+/// A short-lived portal session. The token itself is signed by the portal and carries what CamDigiKey asserted; only
+/// its id is kept here, so signing out ends it.
+model Session {
+  jti          String      @id
+  accountId    String      @map("account_id")
+  /// The CamDigiKey identity assertion this session was opened from: each assertion opens one session only.
+  assertionJti String      @unique @map("assertion_jti")
+  expiresAt    DateTime    @map("expires_at")
+  createdAt    DateTime    @default(now()) @map("created_at")
+  account      AccountLink @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@map("session")
+  @@schema("portal")
+}
+
+/// A message for a person: a kind and a link only (never a name, a date of birth or an ID number).
+model Notification {
+  id        String      @id @default(uuid())
+  accountId String      @map("account_id")
+  /// BIRTH_NOTICE_REMINDER | BIRTH_REQUEST_RECONFIRM | BIRTH_REGISTERED | REGISTRATION_TO_CONFIRM
+  kind      String
+  link      String
+  createdAt DateTime    @default(now()) @map("created_at")
+  readAt    DateTime?   @map("read_at")
+  account   AccountLink @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([accountId])
+  @@map("notification")
+  @@schema("portal")
+}
+
+model UserSettings {
+  accountId String      @id @map("account_id")
+  language  String      @default("km")
+  account   AccountLink @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@map("user_settings")
+  @@schema("portal")
+}
+
+/// CamDigiKey assertions already used to confirm a submission (each confirms once). Ids only.
+model UsedAssertion {
+  jti    String   @id
+  usedAt DateTime @default(now()) @map("used_at")
+
+  @@map("used_assertion")
+  @@schema("portal")
+}

@@ -181,7 +181,7 @@ export class CommunePoliceService {
     return { status: 'PENDING_TASK', familyBookNo: null, seq: null, relationship: null, task: { id: task.id, type: task.type, titleKh: task.titleKh } };
   }
 
-  /** The book the holder (head of family or spouse) keeps: for CamDigiKey to show the holder only. */
+  /** The book the holder (head of family or spouse) keeps: for the citizen portal to show the holder only. */
   async holderBook(nid: string): Promise<FamilyBookDto> {
     const line = await this.db.familyBookMember.findFirst({ where: { nid, relationship: { in: [...HOLDER_RELATIONSHIPS] } }, orderBy: { addedAt: 'desc' } });
     if (!line) throw apiError(404, ErrorCode.NOT_FOUND, `No family book is held by ${nid}`);
@@ -296,11 +296,11 @@ export class FamilyBookGatewayController {
   @Get('holder/:nid')
   @UseGuards(GatewayRequestGuard)
   @ApiSecurity('gateway-signature')
-  @ApiOperation({ summary: '[gateway only, CamDigiKey] family-book-get: the family book the signed-in holder keeps (head of family or spouse)' })
+  @ApiOperation({ summary: '[gateway only, citizen portal] family-book-get: the family book the signed-in holder keeps (head of family or spouse)' })
   @ApiOkResponse({ type: FamilyBookDto })
   holderBook(@Param('nid') nid: string, @Req() req: GatewayRequest) {
-    if (!req.gateway?.client.includes('/CAMDIGIKEY/')) {
-      throw apiError(403, ErrorCode.ACCESS_DENIED, 'Only CamDigiKey may show a family book to its holder');
+    if (!req.gateway?.client.includes('/PORTAL/')) {
+      throw apiError(403, ErrorCode.ACCESS_DENIED, 'Only the citizen portal may show a family book to its holder');
     }
     return this.svc.holderBook(nid);
   }

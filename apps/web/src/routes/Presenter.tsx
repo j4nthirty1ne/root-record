@@ -113,14 +113,16 @@ function useMediaQuery(query: string) {
 const withPane = (url: string, pane: 'L' | 'R') => `${url}${url.includes('?') ? '&' : '?'}pane=${pane}`;
 const pathOf = (url: string) => url.split('?')[0] ?? url;
 
-type Inst = 'hospital' | 'commune' | 'citizen' | 'school' | 'idOffice' | 'police' | 'verify' | 'exchange';
+type Inst = 'hospital' | 'commune' | 'citizen' | 'portal' | 'school' | 'idOffice' | 'passport' | 'police' | 'verify' | 'exchange';
 function instOf(url: string): Inst | null {
   const p = pathOf(url);
   if (p.startsWith('/hospital')) return 'hospital';
   if (p.startsWith('/commune')) return 'commune';
   if (p.startsWith('/citizen')) return 'citizen';
+  if (p.startsWith('/portal')) return 'portal';
   if (p.startsWith('/school')) return 'school';
   if (p.startsWith('/id-office')) return 'idOffice';
+  if (p.startsWith('/passport')) return 'passport';
   if (p.startsWith('/police')) return 'police';
   if (p.startsWith('/verify')) return 'verify';
   if (p.startsWith('/exchange')) return 'exchange';
@@ -157,8 +159,10 @@ function PaneHeader({ pane, url, onChange, onReload }: { pane: 'L' | 'R'; url: s
     { url: '/hospital', inst: 'hospital', label: t('screens.hospital') },
     { url: '/commune', inst: 'commune', label: t('screens.commune') },
     ...(users.data ?? []).map((u) => ({ url: `/citizen?as=${u.id}`, inst: 'citizen' as const, label: `CamDigiKey — ${u.nameLatin}` })),
+    { url: '/portal', inst: 'portal', label: t('screens.portal') },
     { url: '/school', inst: 'school', label: t('screens.school') },
     { url: '/id-office', inst: 'idOffice', label: t('screens.idOffice') },
+    { url: '/passport', inst: 'passport', label: t('screens.passport') },
     // Family book: a prototype outside the MVP, offered only with the feature on.
     ...(FEATURES.familyBook ? [{ url: '/police', inst: 'police' as const, label: t('screens.police') }] : []),
     { url: '/verify', inst: 'verify', label: t('screens.verify') },
@@ -618,7 +622,7 @@ export default function Presenter() {
       forgetSessions();
       try {
         Object.keys(sessionStorage)
-          .filter((k) => k.startsWith('cdk:'))
+          .filter((k) => k.startsWith('cdk:') || k.startsWith('portal:'))
           .forEach((k) => sessionStorage.removeItem(k));
       } catch {
         /* ignore */

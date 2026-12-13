@@ -18,6 +18,7 @@ model School {
   /// PRIMARY | SECONDARY
   level       String
   students    Student[]
+  forms       EnrollmentForm[]
 
   @@map("school")
   @@schema("moeys")
@@ -86,5 +87,54 @@ model AccessRequest {
   updatedAt        DateTime  @updatedAt @map("updated_at")
 
   @@map("access_request")
+  @@schema("moeys")
+}
+
+/// Flow 2: the school's enrolment form, published as a QR. The parent opens it in the citizen portal (through CamDX),
+/// picks children, and the form is filled from the birth record (MoI) with the parent's consent.
+model EnrollmentForm {
+  id           String                  @id
+  schoolId     String                  @map("school_id")
+  /// e.g. 2026-2027
+  schoolYear   String                  @map("school_year")
+  grades       Int[]
+  /// Birth-record fields the school asks for (never more than its CamDX ACL allows).
+  fields       String[]
+  /// What the parent types (no ministry holds it), e.g. contactPhone.
+  extraFields  String[]                @map("extra_fields")
+  /// OPEN | CLOSED
+  status       String                  @default("OPEN")
+  createdAt    DateTime                @default(now()) @map("created_at")
+  school       School                  @relation(fields: [schoolId], references: [id])
+  applications EnrollmentApplication[]
+
+  @@map("enrollment_form")
+  @@schema("moeys")
+}
+
+/// Flow 2: a parent's application for one child. The record arrives from MoI through the access request (the same
+/// consent → token → getRecord path the school uses when it starts the request itself).
+model EnrollmentApplication {
+  id              String         @id @default(uuid())
+  formId          String         @map("form_id")
+  schoolId        String         @map("school_id")
+  rootRecordId    String         @map("root_record_id")
+  grade           Int
+  /// Typed by the parent in the portal; the portal does not keep it.
+  contactPhone    String?        @map("contact_phone")
+  accessRequestId String         @unique @map("access_request_id")
+  /// SENT | RECEIVED | ACCEPTED | REFUSED | FAILED | WITHDRAWN
+  status          String         @default("SENT")
+  className       String?        @map("class_name")
+  refusedReason   String?        @map("refused_reason")
+  studentId       String?        @map("student_id")
+  decidedAt       DateTime?      @map("decided_at")
+  createdAt       DateTime       @default(now()) @map("created_at")
+  updatedAt       DateTime       @updatedAt @map("updated_at")
+  form            EnrollmentForm @relation(fields: [formId], references: [id])
+
+  @@index([rootRecordId])
+  @@index([schoolId, status])
+  @@map("enrollment_application")
   @@schema("moeys")
 }

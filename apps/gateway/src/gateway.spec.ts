@@ -36,7 +36,7 @@ describe('consent verification', () => {
   const keys = generateEd25519KeyPair();
   const now = Math.floor(Date.now() / 1000);
   const claims: ConsentClaims = {
-    iss: 'CAMDIGIKEY',
+    iss: 'PORTAL',
     sub: '1760895687',
     aud: 'MOEYS',
     purpose: 'SCHOOL_ENROLLMENT',
@@ -61,6 +61,11 @@ describe('consent verification', () => {
     });
     expect(verifyConsentToken(token, keys.publicKey, expected, now + CONSENT_TTL_SECONDS + 1)).toEqual({ ok: false, reason: 'EXPIRED' });
     expect(verifyConsentToken(token, generateEd25519KeyPair().publicKey, expected)).toEqual({ ok: false, reason: 'BAD_SIGNATURE' });
+  });
+
+  it('accepts only the citizen portal as issuer (CamDigiKey is identity only)', () => {
+    const fromCdk = signJwt({ ...claims, iss: 'CAMDIGIKEY' }, keys.privateKey);
+    expect(verifyConsentToken(fromCdk, keys.publicKey, expected)).toEqual({ ok: false, reason: 'WRONG_ISSUER' });
   });
 
   it('is bound to its purpose: only a purpose the ACL accepts for this service', () => {

@@ -14,8 +14,12 @@ const TAGS: Array<{ name: string; description: string }> = [
     name: 'camdigikey-kyc',
     description: 'CamDigiKey KYC — mirrors the published API (/r1/CAMBODIA/GOV/CAMDX-20201222/CAMDIGIKEY_KYC/{info-v2.1 | info-face-v2.1 | ocr-idcard-v2.1}).',
   },
-  { name: 'camdigikey-consent', description: `Consent requests and tokens. ${EXTENSION}` },
-  { name: 'camdigikey-app', description: `Citizen app (sign-in, inbox, decisions). ${EXTENSION}` },
+  { name: 'camdigikey-app', description: `CamDigiKey app: identity only (account from an ID card, sign-in, digital ID card, Login with CamDigiKey and identity assertions). ${EXTENSION}` },
+  {
+    name: 'portal',
+    description: `Citizen portal (a CamDX member): sign in with a CamDigiKey identity assertion, approvals, birth confirmations, birth certificate requests, own records. ${ASSUMED}`,
+  },
+  { name: 'portal-consent', description: `Consent requests and portal-signed consent tokens (the citizen portal collects consent; CamDigiKey takes no part). ${ASSUMED}` },
   { name: 'moeys-school', description: `MoEYS school enrolment. ${ASSUMED}` },
   { name: 'gdi-id', description: 'GDI national ID applications (prototype).' },
   { name: 'passport', description: 'Passport applications (prototype).' },
@@ -28,7 +32,7 @@ export function buildOpenApi(app: INestApplication): OpenAPIObject {
   const builder = new DocumentBuilder()
     .setTitle('Root Record — institution mocks')
     .setDescription(
-      'MOH, MOI civil registry (birth record owner), CamDigiKey (KYC mirror + consent extension), MOEYS school, GDI national ID, Passport, ' +
+      'MOH, MOI civil registry (birth record owner), CamDigiKey (identity only: KYC mirror + sign-in extension), citizen portal (consent and online services), MOEYS school, GDI national ID, Passport, ' +
         'commune police (family books). ' +
         'Endpoints marked [gateway only] reject calls that do not carry a CamDX gateway signature. ' +
         'Only the CamDigiKey KYC endpoints follow a published API; the other contracts are assumptions to confirm with each ministry.',
@@ -44,6 +48,7 @@ export function buildOpenApi(app: INestApplication): OpenAPIObject {
 export const SPLIT: Array<{ file: string; title: string; tags: string[]; status: 'assumed' | 'mirrors-published-api' }> = [
   { file: 'moi-civil-registry.json', title: 'MoI civil registry (mock)', tags: ['moi-registry'], status: 'assumed' },
   { file: 'moh.json', title: 'MoH birth notifications (mock)', tags: ['moh'], status: 'assumed' },
+  { file: 'portal.json', title: 'Citizen portal (mock)', tags: ['portal', 'portal-consent'], status: 'assumed' },
   { file: 'moeys.json', title: 'MoEYS school enrolment (mock)', tags: ['moeys-school'], status: 'assumed' },
   { file: 'commune-police.json', title: 'Commune police family books (mock)', tags: ['commune-police'], status: 'assumed' },
   { file: 'verify.json', title: 'Certificate verification (mock)', tags: ['verify'], status: 'assumed' },

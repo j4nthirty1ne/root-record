@@ -166,7 +166,7 @@ function Application({ app }: { app: I['IdApplicationDto'] }) {
         <span className="flex flex-wrap items-center gap-2">
           <span className="font-mono text-sm text-slate-500">{app.rootRecordId}</span>
           <SourceBadge source="MOI" what={t('fields.parents')} service="MOI/CIVIL_REGISTRY/getRecord" at={app.createdAt} />
-          <SourceBadge source="CamDigiKey" what="consent" service="CAMDIGIKEY/CONSENT/getConsentToken" at={app.createdAt} />
+          <SourceBadge source="Portal" what="consent" service="PORTAL/CITIZEN_SERVICES/getConsentToken" at={app.createdAt} />
         </span>
         <StatusBadge status={app.status} />
       </div>

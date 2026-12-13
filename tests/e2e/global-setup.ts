@@ -1,5 +1,5 @@
 import { ChildProcess, spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { appendFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { ROOT, ensureDatabase, resetDatabase } from '../../scripts/lib/db';
 import { waitFor } from '../../scripts/lib/http';
@@ -20,8 +20,16 @@ export default async function globalSetup(): Promise<void> {
   const logs: string[] = [];
   globalThis.__RR_PROCS__ = ['apps/gateway/dist/main.js', 'apps/institutions/dist/main.js'].map((entry) => {
     const child = spawn(process.execPath, [path.join(ROOT, entry)], { cwd: ROOT, env: { ...process.env, ...env } });
-    child.stdout?.on('data', (d: Buffer) => logs.push(d.toString()));
-    child.stderr?.on('data', (d: Buffer) => logs.push(d.toString()));
+    // E2E_LOG=<file>: keep the servers' output after start-up too (to see why a server stopped mid-run).
+    const keep = (d: Buffer) => {
+      logs.push(d.toString());
+      if (process.env.E2E_LOG) appendFileSync(process.env.E2E_LOG, `[${path.basename(path.dirname(path.dirname(entry)))}] ${d.toString()}`);
+    };
+    child.stdout?.on('data', keep);
+    child.stderr?.on('data', keep);
+    child.on('exit', (code, signal) => {
+      if (process.env.E2E_LOG) appendFileSync(process.env.E2E_LOG, `[${entry}] exited code=${code} signal=${signal}\n`);
+    });
     return child;
   });
 

@@ -22,7 +22,7 @@ export class ProxyController {
   @ApiParam({ name: 'service', example: 'getRecord' })
   @ApiHeader({ name: 'X-Road-Client', example: 'CAMBODIA/GOV/MOEYS/SIS', required: true })
   @ApiHeader({ name: 'Authorization', description: 'Bearer <member API key>', required: true })
-  @ApiHeader({ name: 'X-Consent-Token', description: 'CamDigiKey consent JWT (personal-data services)', required: false })
+  @ApiHeader({ name: 'X-Consent-Token', description: 'Consent JWT signed by the citizen portal (personal-data services)', required: false })
   async call(
     @Req() req: Request,
     @Res() res: Response,

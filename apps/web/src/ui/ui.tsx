@@ -1,6 +1,7 @@
 import { AlertTriangle, CheckCircle2, Info, Loader2, Lock, XCircle } from 'lucide-react';
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes } from 'react';
 import { useTranslation } from 'react-i18next';
+import { usePortalSkin } from './skin';
 
 export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ');
 
@@ -21,6 +22,7 @@ export function Button({
   icon,
   ...rest
 }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; loading?: boolean; icon?: ReactNode }) {
+  const portal = usePortalSkin();
   return (
     <button
       {...rest}
@@ -28,6 +30,10 @@ export function Button({
       className={cx(
         'inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 short:py-1.5 font-semibold transition disabled:cursor-not-allowed disabled:opacity-50',
         VARIANT[variant],
+        // Portal: a 150 ms lift on hover, a gold focus ring, and a neutral disabled state (stone, never a faded pink).
+        portal &&
+          'rounded-xl duration-150 hover:-translate-y-px focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold-500 motion-reduce:hover:translate-y-0 disabled:hover:translate-y-0',
+        portal && rest.disabled && !loading && '!border-stone-200 !bg-stone-200 !text-stone-500 !opacity-100 !shadow-none',
         className,
       )}
     >
@@ -38,11 +44,19 @@ export function Button({
 }
 
 export function Card({ children, className, title, actions }: { children: ReactNode; className?: string; title?: ReactNode; actions?: ReactNode }) {
+  const portal = usePortalSkin();
   return (
-    <section className={cx('rounded-xl border border-slate-200 bg-white p-4 shadow-sm short:p-3', className)}>
+    <section
+      className={cx(
+        portal
+          ? 'rr-rise rounded-[20px] border border-stone-200/80 bg-white p-6 shadow-[0_1px_2px_rgb(28_27_31/0.04),0_12px_32px_-16px_rgb(91_15_26/0.18)] lg:p-8'
+          : 'rounded-xl border border-slate-200 bg-white p-4 shadow-sm short:p-3',
+        className,
+      )}
+    >
       {(title || actions) && (
-        <header className="mb-3 flex items-center justify-between gap-2 short:mb-2">
-          {title && <h2 className="text-lg font-bold text-slate-900">{title}</h2>}
+        <header className={cx('flex items-center justify-between gap-2', portal ? 'mb-5' : 'mb-3 short:mb-2')}>
+          {title && <h2 className={portal ? 'text-xl font-bold text-ink-900' : 'text-lg font-bold text-slate-900'}>{title}</h2>}
           {actions}
         </header>
       )}
@@ -95,7 +109,11 @@ const STATUS_TONE: Record<string, keyof typeof TONE> = {
   AWAITING_PARENT: 'amber',
   REQUESTED: 'amber',
   PENDING: 'amber',
-  SENT_TO_MOI: 'blue',
+  RECORDED: 'blue',
+  CLAIMED: 'blue',
+  DRAFT_UNSUBMITTED: 'slate',
+  SUBMITTED: 'blue',
+  AWAITING_RECONFIRMATION: 'amber',
   ACCEPTED: 'blue',
   DENIED: 'red',
   REJECTED: 'red',
@@ -104,7 +122,6 @@ const STATUS_TONE: Record<string, keyof typeof TONE> = {
   UPSTREAM_ERROR: 'red',
   ERROR: 'red',
   DELIVERY_FAILED: 'red',
-  MOI_UNREACHABLE: 'red',
 };
 
 export function StatusBadge({ status }: { status: string }) {
@@ -172,12 +189,17 @@ export function Field({
 
 const control = 'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 short:py-1.5 text-base outline-none placeholder:text-slate-400 focus:border-accent focus:ring-2 focus:ring-accent/30 disabled:bg-slate-100 disabled:text-slate-700 read-only:bg-slate-50';
 
+/** Portal: 48px controls with a gold focus ring. */
+const portalControl = 'h-12 rounded-xl border-stone-300 focus:border-gold-500 focus:ring-4 focus:ring-gold-300/50';
+
 export function Input(props: InputHTMLAttributes<HTMLInputElement>) {
-  return <input {...props} className={cx(control, props.className)} />;
+  const portal = usePortalSkin();
+  return <input {...props} className={cx(control, portal && props.type !== 'checkbox' && props.type !== 'radio' && portalControl, props.className)} />;
 }
 
 export function Select(props: SelectHTMLAttributes<HTMLSelectElement>) {
-  return <select {...props} className={cx(control, props.className)} />;
+  const portal = usePortalSkin();
+  return <select {...props} className={cx(control, portal && portalControl, props.className)} />;
 }
 
 export function Notice({ tone, title, children }: { tone: 'success' | 'error' | 'info' | 'warning'; title: ReactNode; children?: ReactNode }) {

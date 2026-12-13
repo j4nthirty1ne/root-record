@@ -57,18 +57,24 @@ model NationalIdCitizen {
   distinguishingMarks String?  @map("distinguishing_marks")
   issuedDate          DateTime @map("issued_date") @db.Date
   expiredDate         DateTime @map("expired_date") @db.Date
+  /// Printed fields a later birth-record correction changed: the card differs from the record (replacement needed).
+  outdatedFields      String[] @default([]) @map("outdated_fields")
+  outdatedAt          DateTime? @map("outdated_at")
 
   @@map("national_id_citizen")
   @@schema("moi")
 }
 
-/// A registration in progress at the commune (DRAFT → AWAITING_PARENT → CONFIRMED).
+/// A registration in progress. Hospital births (confirmed Flow 1): DRAFT_UNSUBMITTED (the parent's own draft) →
+/// SUBMITTED (the parent confirmed with CamDigiKey, or a thumbprint at the commune) → CONFIRMED (the clerk approved), or
+/// AWAITING_RECONFIRMATION when the clerk changed a field (the parent re-confirms once, then it is registered).
+/// Paper certificates and declarations: DRAFT (NEEDS_VERIFICATION) → AWAITING_PARENT → CONFIRMED.
 model Registration {
   id                String    @id @default(uuid())
   notificationRef   String?   @unique @map("notification_ref")
   /// Only used to cross-check the place of birth (the hospital name is not kept by MOI).
   hospitalId        String?   @map("hospital_id")
-  /// DRAFT | AWAITING_PARENT | CONFIRMED
+  /// DRAFT_UNSUBMITTED | SUBMITTED | AWAITING_RECONFIRMATION | DRAFT | NEEDS_VERIFICATION | AWAITING_PARENT | CONFIRMED
   status            String    @default("DRAFT")
   lastNameKh        String    @map("last_name_kh")
   firstNameKh       String    @map("first_name_kh")
@@ -119,6 +125,31 @@ model Registration {
   createdByCommuneCode String?  @map("created_by_commune_code")
   /// The person's own national ID card number (15+): with it, only they confirm in CamDigiKey.
   subjectIdNumber     String?   @map("subject_id_number")
+  /// Citizen portal: the parent who asked for the birth certificate (CamDigiKey vouches for the ID number). MoI pulled
+  /// the hospital notice from MoH only then; the hospital no longer pushes it.
+  requestedByNid      String?   @map("requested_by_nid")
+  requestedAt         DateTime? @map("requested_at")
+  /// PORTAL (signed in with CamDigiKey) | COMMUNE_OFFICE (the clerk opened the form for the family) | CAMDX_SANDBOX
+  requestChannel      String?   @map("request_channel")
+  /// The informant's confirmation: CAMDIGIKEY (in the portal) | THUMBPRINT (on the form at the commune office).
+  confirmationMethod  String?   @map("confirmation_method")
+  /// The CamDigiKey assertion id (or the office form reference) the confirmation was given with: each is used once.
+  confirmationRef     String?   @unique @map("confirmation_ref")
+  submittedAt         DateTime? @map("submitted_at")
+  /// Evidence of what the parent confirmed: the hospital notice fields MoI used (with its version and hash) and the
+  /// parents' identity check at GDI. { notice: {...}, noticeVersion, noticeHash, pulledAt, gdi: [{ nid, found }] }
+  evidence            Json?
+  noticeVersion       Int?      @map("notice_version")
+  noticeHash          String?   @map("notice_hash")
+  /// The clerk-editable fields as the parent confirmed them (the base of the old → new diff).
+  confirmedSnapshot   Json?     @map("confirmed_snapshot")
+  /// The clerk's changes since the parent confirmed: [{ field, old, new }]. Non-empty = awaiting re-confirmation.
+  clerkChanges        Json?     @map("clerk_changes")
+  /// The one re-confirmation after a clerk change: { method, ref, at }.
+  reconfirmation      Json?
+  approvedAt          DateTime? @map("approved_at")
+  /// The parent last changed the child's names in the portal (before the clerk sent it for confirmation).
+  parentEditedAt      DateTime? @map("parent_edited_at")
   issues            Json      @default("[]")
   rootRecordId      String?   @unique @map("root_record_id")
   confirmedByNid    String?   @map("confirmed_by_nid")
@@ -127,7 +158,70 @@ model Registration {
   updatedAt         DateTime  @updatedAt @map("updated_at")
 
   @@index([motherIdNumber, dob])
+  @@index([requestedByNid])
   @@map("registration")
+  @@schema("moi")
+}
+
+/// An "unclaimed notice": the birth signal MOH sent when the hospital saved a notice. No names, no ID numbers: only the
+/// reference, the commune that will register the birth and the birth date. Claimed when a parent submits the request.
+model BirthSignal {
+  noticeRef           String    @id @map("notice_ref")
+  residenceCommuneCode String   @map("residence_commune_code")
+  birthDate           DateTime  @map("birth_date") @db.Date
+  receivedAt          DateTime  @default(now()) @map("received_at")
+  claimedAt           DateTime? @map("claimed_at")
+  registrationId      String?   @map("registration_id")
+  /// The commune asked MOH to remind the mother: PORTAL (notification) | VILLAGE_CHIEF (no portal account).
+  reminderSentAt      DateTime? @map("reminder_sent_at")
+  reminderChannel     String?   @map("reminder_channel")
+
+  @@index([residenceCommuneCode])
+  @@map("birth_signal")
+  @@schema("moi")
+}
+
+/// Consent requests: captured in the citizen portal, stored here (the portal keeps no personal data).
+model ConsentRequest {
+  id                  String    @id @default(uuid())
+  requesterMember     String    @map("requester_member")
+  purpose             String
+  fields              String[]
+  subjectRootRecordId String    @map("subject_root_record_id")
+  subjectNameKh       String?   @map("subject_name_kh")
+  subjectNameLatin    String?   @map("subject_name_latin")
+  subjectDateOfBirth  String?   @map("subject_date_of_birth")
+  /// GUARDIAN (under 15, or no portal account yet) | SUBJECT (15+ with their own portal account)
+  approverRule        String?   @map("approver_rule")
+  guardianNids        String[]  @map("guardian_nids")
+  /// PENDING | APPROVED | REJECTED | REVOKED
+  status              String    @default("PENDING")
+  /// The portal account (CamDigiKey subject) that decided, and its name at the time.
+  approverAccountId   String?   @map("approver_account_id")
+  approverName        String?   @map("approver_name")
+  approverRole        String?   @map("approver_role")
+  decidedAt           DateTime? @map("decided_at")
+  createdAt           DateTime  @default(now()) @map("created_at")
+  consent             Consent?
+
+  @@index([subjectRootRecordId])
+  @@map("consent_request")
+  @@schema("moi")
+}
+
+/// An issued consent. The portal signs the token; it is kept only until the requester collects it once.
+model Consent {
+  id          String         @id
+  requestId   String         @unique @map("request_id")
+  tokenHash   String         @map("token_hash")
+  token       String?        @map("token")
+  collectedAt DateTime?      @map("collected_at")
+  issuedAt    DateTime       @map("issued_at")
+  expiresAt   DateTime       @map("expires_at")
+  revokedAt   DateTime?      @map("revoked_at")
+  request     ConsentRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+
+  @@map("consent")
   @@schema("moi")
 }
 
@@ -169,6 +263,7 @@ model RootRecord {
   createdAt        DateTime         @default(now()) @map("created_at")
   updatedAt        DateTime         @updatedAt @map("updated_at")
   revisions        RecordRevision[]
+  correctionRequests CorrectionRequest[]
 
   @@unique([communeCode, registerBookNo, certificateNo])
   @@index([motherIdNumber, dob])
@@ -207,6 +302,41 @@ model RecordRevision {
 
   @@unique([rootRecordId, version])
   @@map("record_revision")
+  @@schema("moi")
+}
+
+/// Flow 5: a correction asked for in the citizen portal by whoever decides for the person (their ID number, verified
+/// by CamDigiKey at portal sign-in). A commune clerk always reviews it: applies it, asks for documents, or refuses it.
+model CorrectionRequest {
+  id             String     @id @default(uuid())
+  rootRecordId   String     @map("root_record_id")
+  correctionType String     @map("correction_type")
+  changes        Json
+  /// What the family wrote: why the record is wrong.
+  reason         String
+  requesterNid   String     @map("requester_nid")
+  /// GUARDIAN (a parent on the record) or SUBJECT (the person themself, 15+ with a portal account).
+  requesterRole  String     @map("requester_role")
+  /// The record version the request was checked against, and the old → new values of the fields it changes.
+  baseVersion    Int        @map("base_version")
+  changedFields  String[]   @map("changed_fields")
+  before         Json
+  after          Json
+  /// PENDING | DOCUMENTS_REQUESTED | APPLIED | REFUSED
+  status         String     @default("PENDING")
+  /// The clerk's note to the family: which documents to bring, or why it was refused.
+  clerkNote      String?    @map("clerk_note")
+  decidedBy      String?    @map("decided_by")
+  decidedAt      DateTime?  @map("decided_at")
+  /// The record version the applied correction created.
+  appliedVersion Int?       @map("applied_version")
+  createdAt      DateTime   @default(now()) @map("created_at")
+  updatedAt      DateTime   @updatedAt @map("updated_at")
+  record         RootRecord @relation(fields: [rootRecordId], references: [rootRecordId])
+
+  @@index([rootRecordId])
+  @@index([status])
+  @@map("correction_request")
   @@schema("moi")
 }
 

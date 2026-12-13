@@ -5,8 +5,10 @@
  * added and their loader is written, the seed uses the small SAMPLE list below so the demo keeps working.
  * Sample codes follow the MoP shape (2/4/6/8 digits); names and codes are illustrative.
  */
+import { features, optionalEnv } from '@rr/shared';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
+import { mergeSandboxAreas, type SbxGeoArea, type SbxList } from '../src/moi-registry/sandbox/sandbox-mapping';
 
 export interface AdminAreaRow {
   code: string;
@@ -79,4 +81,39 @@ export function loadAdminAreas(log: (msg: string) => void = console.warn): { are
     log('admin areas: data/admin/villages_2023.csv + communes_2023.csv not found — using the SAMPLE list');
   }
   return { areas: SAMPLE_ADMIN_AREAS, source: 'sample' };
+}
+
+/**
+ * With the CamDX sandbox on (SANDBOX_ENABLED + team token), add its MoP geo-areas (Phnom Penh: 7 khans, 14 sangkats,
+ * 8 villages) to the list: same-named areas keep our codes, new ones get the next free code under their parent
+ * (see mergeSandboxAreas). Off, or the sandbox does not answer → the list unchanged (logged), so the seed never fails.
+ */
+export async function withSandboxAreas(areas: AdminAreaRow[], log: (msg: string) => void = console.warn): Promise<{ areas: AdminAreaRow[]; source: string }> {
+  if (!features().camdxSandbox) return { areas, source: 'sample' };
+  const base = optionalEnv('SANDBOX_API_URL', 'https://sbh-api.tsc.gov.kh').replace(/\/+$/, '');
+  const token = optionalEnv('SANDBOX_API_TOKEN', '').trim();
+  try {
+    const sandbox: SbxGeoArea[] = [];
+    for (let offset = 0; ; offset += 100) {
+      const res = await fetch(`${base}/mop/open-api/v1/geo-areas?limit=100&offset=${offset}`, {
+        headers: { authorization: `Bearer ${token}`, accept: 'application/json' },
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}${res.status === 401 || res.status === 403 ? ' (check SANDBOX_API_TOKEN: the team token)' : ''}`);
+      const page = (await res.json()) as SbxList<SbxGeoArea>;
+      sandbox.push(...page.items);
+      if (!page.items.length || sandbox.length >= page.total) break;
+    }
+    const merge = mergeSandboxAreas(areas, sandbox);
+    log(
+      `admin areas: CamDX sandbox MoP geo-areas: ${sandbox.length} read, ${merge.mapped.size - merge.added.length + merge.illustrativeVillages.length} already in the list, ` +
+        `${merge.added.length - merge.illustrativeVillages.length} added` +
+        (merge.illustrativeVillages.length ? `, ${merge.illustrativeVillages.length} illustrative "Phum 1" villages for communes the sandbox gives none for` : '') +
+        (merge.skipped.length ? `, ${merge.skipped.length} left out (parent not found)` : ''),
+    );
+    return { areas: [...areas, ...merge.added], source: 'sample + CamDX sandbox' };
+  } catch (e) {
+    log(`admin areas: CamDX sandbox not read (${(e as Error).message}) — sample list only`);
+    return { areas, source: 'sample' };
+  }
 }

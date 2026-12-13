@@ -39,8 +39,8 @@ export function ageFrom(dob: string): number {
 }
 
 /** Local datetime-input value for "now minus N minutes". */
-export function localDateTimeInput(minutesAgo = 5): string {
-  const d = new Date(Date.now() - minutesAgo * 60_000);
+export function localDateTimeInput(minutesAgo = 5, from: Date = new Date()): string {
+  const d = new Date(from.getTime() - minutesAgo * 60_000);
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }

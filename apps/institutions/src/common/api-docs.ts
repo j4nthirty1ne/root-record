@@ -1,4 +1,5 @@
 import { ApiProperty, ApiPropertyOptional, OmitType } from '@nestjs/swagger';
+import { ReceivingCommuneDto } from './admin-codes.dto';
 
 /** Shared response shapes used in Swagger so the frontend client (openapi-typescript) is fully typed. */
 export const OBJ = { type: 'object', additionalProperties: true } as const;
@@ -113,6 +114,9 @@ export class NationalIdCardDto {
   @ApiProperty({ example: '2032-04-18', description: 'សុពលភាព to (10 years)' }) expiredDate!: string;
   @ApiProperty({ type: [String], minItems: 3, maxItems: 3, description: 'Machine-readable zone (ICAO 9303 TD1, 3 × 30 characters)', example: ['IDKHM1000000018<<<<<<<<<<<<<<<', '9503124F3204186KHM<<<<<<<<<<<0', 'SOK<<CHANNARY<<<<<<<<<<<<<<<<<'] })
   mrz!: string[];
+  @ApiPropertyOptional({ type: [String], description: 'Printed fields a later birth-record correction changed: the card differs from the record (replacement needed)' })
+  outdatedFields?: string[];
+  @ApiPropertyOptional({ type: String, nullable: true, description: 'When the first such correction was made' }) outdatedSince?: string | null;
 }
 
 export class FieldChangeDto {
@@ -195,4 +199,164 @@ export class FamilyBookAddResultDto {
 export class FamilyBookOutcomeDto extends OmitType(FamilyBookAddResultDto, ['status'] as const) {
   @ApiProperty({ enum: ['ADDED', 'ALREADY_MEMBER', 'PENDING_TASK', 'FAILED'] }) status!: 'ADDED' | 'ALREADY_MEMBER' | 'PENDING_TASK' | 'FAILED';
   @ApiProperty({ type: String, nullable: true, description: 'CamDX request id of the call' }) gatewayRequestId!: string | null;
+}
+
+export class ValidationIssueDto {
+  @ApiProperty({ example: 'GENDER_MISMATCH_HOSPITAL' }) code!: string;
+  @ApiProperty({ enum: ['ERROR', 'WARNING'] }) severity!: 'ERROR' | 'WARNING';
+  @ApiProperty({ example: 'gender', description: 'Field path, e.g. firstNameEn or mother.dob' }) field!: string;
+  @ApiProperty({ example: 'GENDER' }) errorType!: string;
+  @ApiProperty() message!: string;
+  @ApiPropertyOptional({ nullable: true }) details?: unknown;
+}
+
+/** One changed field, old → new. */
+export class ValueChangeDto {
+  @ApiProperty({ example: 'firstNameEn' }) field!: string;
+  @ApiProperty({ type: String, nullable: true, description: 'Value the parent confirmed' }) old!: string | null;
+  @ApiProperty({ type: String, nullable: true, description: 'Value after the clerk’s change' }) new!: string | null;
+}
+
+export class NoticeCorrectionViewDto {
+  @ApiProperty() id!: string;
+  @ApiProperty({ enum: ['childGender', 'birthAt', 'birthWeightGrams', 'placeOfDelivery'] }) field!: string;
+  @ApiProperty() note!: string;
+  @ApiProperty({ enum: ['OPEN', 'CORRECTED', 'REJECTED'] }) status!: string;
+  @ApiProperty() createdAt!: string;
+  @ApiProperty({ type: String, nullable: true }) resolvedAt!: string | null;
+}
+
+export class DeliveryPlaceDto {
+  @ApiProperty() hospitalId!: string;
+  @ApiProperty() hospitalName!: string;
+  @ApiProperty() hospitalNameKh!: string;
+  @ApiProperty({ description: 'Village code of the hospital' }) villageCode!: string;
+}
+
+/** The hospital part of the preview: read-only, badge "ពី MOH ✓". */
+export class NoticePreviewDto {
+  @ApiProperty({ enum: ['MOH'] }) source!: 'MOH';
+  @ApiProperty({ description: 'true: pulled from MOH for this view; false: the evidence MoI kept when the parent submitted' }) live!: boolean;
+  @ApiProperty() noticeRef!: string;
+  @ApiProperty() version!: number;
+  @ApiProperty() hash!: string;
+  @ApiProperty({ enum: ['M', 'F'] }) childGender!: string;
+  @ApiProperty({ description: 'Date and time of birth (ISO)' }) birthAt!: string;
+  @ApiProperty() birthDate!: string;
+  @ApiProperty() birthWeightGrams!: number;
+  @ApiProperty({ type: DeliveryPlaceDto }) placeOfDelivery!: DeliveryPlaceDto;
+  @ApiProperty({ type: [NoticeCorrectionViewDto], description: 'Mistakes reported to the hospital (រាយការណ៍កំហុស) and what it did' }) corrections!: NoticeCorrectionViewDto[];
+}
+
+/** A parent as the national ID register (GDI) holds them: read-only, badge "ពី GDI ✓". */
+export class ParentIdentityDto {
+  @ApiProperty({ enum: ['GDI'] }) source!: 'GDI';
+  @ApiProperty({ type: String, nullable: true }) idNumber!: string | null;
+  @ApiProperty({ description: 'Found in the national ID register' }) found!: boolean;
+  @ApiProperty() lastNameKh!: string;
+  @ApiProperty() firstNameKh!: string;
+  @ApiProperty() lastNameEn!: string;
+  @ApiProperty() firstNameEn!: string;
+  @ApiProperty() dob!: string;
+  @ApiProperty() nationality!: string;
+  @ApiProperty({ type: PlaceDto }) placeOfBirth!: PlaceDto;
+  @ApiProperty({ type: ResidenceDto, nullable: true }) residence!: ResidenceDto | null;
+}
+
+export class RequestParentsDto {
+  @ApiProperty({ type: ParentIdentityDto }) mother!: ParentIdentityDto;
+  @ApiProperty({ type: ParentIdentityDto, nullable: true }) father!: ParentIdentityDto | null;
+  @ApiProperty({ description: 'The father’s ID number came with the hospital notice (otherwise the parent may type it)' }) fatherFromNotice!: boolean;
+}
+
+export class ChildNameDto {
+  @ApiProperty() lastNameKh!: string;
+  @ApiProperty() firstNameKh!: string;
+  @ApiProperty() lastNameEn!: string;
+  @ApiProperty() firstNameEn!: string;
+}
+
+export class ConfirmationViewDto {
+  @ApiProperty({ enum: ['CAMDIGIKEY', 'THUMBPRINT'] }) method!: string;
+  @ApiProperty() confirmedAt!: string;
+}
+
+/** A birth certificate request (confirmed Flow 1), with its full preview. */
+export class BirthRequestDto {
+  @ApiProperty() registrationId!: string;
+  @ApiProperty({
+    enum: ['DRAFT_UNSUBMITTED', 'SUBMITTED', 'AWAITING_RECONFIRMATION', 'CONFIRMED'],
+    description: 'DRAFT_UNSUBMITTED: yours to fill in; SUBMITTED: the commune checks it; AWAITING_RECONFIRMATION: the clerk changed something, confirm once; CONFIRMED: registered',
+  })
+  status!: string;
+  @ApiProperty({ enum: ['PORTAL', 'COMMUNE_OFFICE'] }) channel!: string;
+  @ApiProperty() noticeRef!: string;
+  @ApiProperty({ description: 'This person started it (only they may fill it in and submit)' }) requestedByYou!: boolean;
+  @ApiProperty({ description: 'The child’s name can still be changed (unsubmitted, and this person started it)' }) canEdit!: boolean;
+  @ApiProperty({ description: 'Ready to confirm and submit: names valid, no open hospital correction' }) canSubmit!: boolean;
+  @ApiProperty({ enum: ['ONLINE_REQUEST', 'LATE_REGISTRATION'] }) route!: string;
+  @ApiProperty() daysSinceBirth!: number;
+  @ApiProperty({ type: NoticePreviewDto, nullable: true }) notice!: NoticePreviewDto | null;
+  @ApiProperty({ type: String, nullable: true, description: 'Why the hospital notice could not be pulled' }) noticeError!: string | null;
+  @ApiProperty({ type: RequestParentsDto }) parents!: RequestParentsDto;
+  @ApiProperty({ type: ChildNameDto }) child!: ChildNameDto;
+  @ApiProperty({ type: ReceivingCommuneDto, description: 'The commune/sangkat of the parents’ residence: it registers the birth' }) commune!: ReceivingCommuneDto;
+  @ApiProperty({ type: ResidenceDto }) residenceAtBirth!: ResidenceDto;
+  @ApiProperty({ type: PlaceDto, description: 'Place of birth on the certificate (= the parents’ residence)' }) placeOfBirth!: PlaceDto;
+  @ApiProperty({ type: [ValidationIssueDto] }) issues!: ValidationIssueDto[];
+  @ApiProperty({ type: ConfirmationViewDto, nullable: true, description: 'The informant’s confirmation, given at submission' }) confirmation!: ConfirmationViewDto | null;
+  @ApiProperty({ type: [ValueChangeDto], description: 'The clerk’s changes waiting for your one re-confirmation' }) clerkChanges!: ValueChangeDto[];
+  @ApiProperty({ type: ConfirmationViewDto, nullable: true }) reconfirmation!: ConfirmationViewDto | null;
+  @ApiProperty() requestedAt!: string;
+  @ApiProperty({ type: String, nullable: true }) submittedAt!: string | null;
+  @ApiProperty({ type: String, nullable: true, description: 'KIDC, once registered' }) kidc!: string | null;
+  @ApiProperty({ type: String, nullable: true, description: 'Signed QR of the certificate, once registered' }) qrToken!: string | null;
+  @ApiProperty({ type: String, nullable: true }) registeredAt!: string | null;
+}
+
+export class BirthRequestSummaryDto {
+  @ApiProperty() registrationId!: string;
+  @ApiProperty({ enum: ['DRAFT_UNSUBMITTED', 'SUBMITTED', 'AWAITING_RECONFIRMATION', 'CONFIRMED'] }) status!: string;
+  @ApiProperty({ enum: ['PORTAL', 'COMMUNE_OFFICE'] }) channel!: string;
+  @ApiProperty() noticeRef!: string;
+  @ApiProperty() birthDate!: string;
+  @ApiProperty({ type: ChildNameDto }) child!: ChildNameDto;
+  @ApiProperty({ type: ReceivingCommuneDto }) commune!: ReceivingCommuneDto;
+  @ApiProperty() requestedByYou!: boolean;
+  @ApiProperty({ type: String, nullable: true }) kidc!: string | null;
+  @ApiProperty() requestedAt!: string;
+  @ApiProperty() updatedAt!: string;
+}
+
+export class BirthRequestsDto {
+  @ApiProperty({ type: [BirthRequestSummaryDto] }) requests!: BirthRequestSummaryDto[];
+}
+
+export class AutoCheckDto {
+  @ApiProperty({ enum: ['NOTICE_VALID_AT_MOH', 'IDS_VALID_AT_GDI', 'WITHIN_30_DAYS', 'NO_DUPLICATE', 'MARRIAGE_RECORD'] }) code!: string;
+  @ApiProperty({ enum: ['PASS', 'FAIL', 'SKIPPED'] }) status!: string;
+  @ApiProperty() detail!: string;
+}
+
+/** A birth waiting for this person's confirmation (paper certificates and declarations). */
+export class ConfirmationItemDto {
+  @ApiProperty() registrationId!: string;
+  @ApiProperty({ enum: ['PENDING', 'CONFIRMED'] }) status!: string;
+  @ApiProperty() childNameKh!: string;
+  @ApiProperty() childNameEn!: string;
+  @ApiProperty() gender!: string;
+  @ApiProperty() dob!: string;
+  @ApiProperty({ type: String, nullable: true }) placeOfBirth!: string | null;
+  @ApiProperty({ enum: ['PARENT', 'SUBJECT'] }) confirmerRole!: string;
+  @ApiProperty({ type: String, nullable: true }) kidc!: string | null;
+  @ApiProperty() createdAt!: string;
+}
+
+export class ConfirmationListDto {
+  @ApiProperty({ type: [ConfirmationItemDto] }) confirmations!: ConfirmationItemDto[];
+}
+
+/** The signed-in person's own card (CamDigiKey app and citizen portal); null before a first card. */
+export class MyIdCardDto {
+  @ApiProperty({ type: NationalIdCardDto, nullable: true }) card!: NationalIdCardDto | null;
 }

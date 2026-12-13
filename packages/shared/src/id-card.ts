@@ -44,6 +44,10 @@ export interface NationalIdCard {
   expiredDate: string;
   /** Machine-readable zone (ICAO 9303 TD1: three lines of 30 characters). */
   mrz: [string, string, string];
+  /** Printed fields a later birth-record correction changed: the card differs from the record (replacement needed). */
+  outdatedFields?: string[];
+  /** When the first such correction was made (ISO), or null. */
+  outdatedSince?: string | null;
 }
 
 /** Every field of a card (for the CamDX ACL of the services that return one). */
@@ -64,6 +68,9 @@ export const NATIONAL_ID_CARD_FIELDS = [
   'expiredDate',
   'mrz',
 ] as const satisfies readonly (keyof NationalIdCard)[];
+
+/** Not printed: whether a later birth-record correction made the card differ from the record (the holder may see it). */
+export const NATIONAL_ID_CARD_STATUS_FIELDS = ['outdatedFields', 'outdatedSince'] as const;
 
 // ── machine-readable zone (ICAO Doc 9303, TD1) ─────────────────────────────
 const MRZ_WEIGHTS = [7, 3, 1];

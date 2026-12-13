@@ -47,16 +47,16 @@
         ]
       }
     },
-    "/moi/registrations/drafts": {
+    "/moi/registrations/office-requests": {
       "post": {
-        "operationId": "Registrations_createDraft",
+        "operationId": "Registrations_officeStart",
         "parameters": [],
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CreateDraftDto"
+                "$ref": "#/components/schemas/OfficeStartDto"
               }
             }
           }
@@ -67,18 +67,165 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RegistrationDto"
+                  "$ref": "#/components/schemas/BirthRequestDto"
                 }
               }
             }
           }
         },
-        "security": [
+        "summary": "[clerk] Commune office: open the request form for the parent at the counter (notice reference, or mother ID + birth date + hospital)",
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
+    "/moi/registrations/office-requests/{id}": {
+      "get": {
+        "operationId": "Registrations_officeView",
+        "parameters": [
           {
-            "gateway-signature": []
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
-        "summary": "[gateway only] Create a draft registration from a hospital birth notification (MOH → MOI), addressed to the commune of the parents’ residence",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BirthRequestDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "[clerk] Commune office: the request with its full preview (MOH and GDI data pulled for this view)",
+        "tags": [
+          "moi-registry"
+        ]
+      },
+      "patch": {
+        "operationId": "Registrations_officeUpdate",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BirthRequestFillDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BirthRequestDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "[clerk] Commune office: enter the child’s name the family gives (hospital and identity data are refused)",
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
+    "/moi/registrations/office-requests/{id}/submit": {
+      "post": {
+        "operationId": "Registrations_officeSubmit",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ThumbprintDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BirthRequestDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "[clerk] Commune office: the informant confirms with a thumbprint on the printed form (method THUMBPRINT) → SUBMITTED",
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
+    "/moi/registrations/office-requests/{id}/reconfirm": {
+      "post": {
+        "operationId": "Registrations_officeReconfirm",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ThumbprintDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BirthRequestDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "[clerk] Commune office: the informant re-confirms the clerk’s changes with a thumbprint → registered",
         "tags": [
           "moi-registry"
         ]
@@ -159,6 +306,19 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "checks",
+            "required": false,
+            "in": "query",
+            "description": "false: skip the automatic checks (they call MOH and GDI over CamDX); a screen that refreshes on every CamDX message asks for them only when the registration changed",
+            "schema": {
+              "enum": [
+                "true",
+                "false"
+              ],
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -167,13 +327,13 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RegistrationDto"
+                  "$ref": "#/components/schemas/ClerkRegistrationDto"
                 }
               }
             }
           }
         },
-        "summary": "[clerk] Get a draft/confirmed registration with validation issues",
+        "summary": "[clerk] A registration with its validation issues, and the automatic checks of a submitted hospital request",
         "tags": [
           "moi-registry"
         ]
@@ -212,7 +372,38 @@
             }
           }
         },
-        "summary": "[clerk] Edit a draft. Validation runs first; any ERROR → 422 and nothing is saved",
+        "summary": "[clerk] Edit a draft or a submitted request. Validation runs first; any ERROR → 422 and nothing is saved. Hospital data → 422 FIELD_OWNED_BY_MOH; register-backed parents → 422 FIELD_OWNED_BY_GDI. A change to a submitted request → AWAITING_RECONFIRMATION (old → new)",
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
+    "/moi/registrations/{id}/approve": {
+      "post": {
+        "operationId": "Registrations_approve",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApproveResultDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "[clerk] Approve a submitted request: the automatic checks run again, then it is registered directly (KIDC, register entry, certificate, QR; MOH told). Clerk changes waiting for the parent → 409 AWAITING_RECONFIRMATION",
         "tags": [
           "moi-registry"
         ]
@@ -325,7 +516,7 @@
             }
           }
         },
-        "summary": "[clerk] Validate, set AWAITING_PARENT and ask for confirmation via CamDigiKey (event): a parent, or the person themself from 15 with an ID card. NEEDS_VERIFICATION → 409",
+        "summary": "[clerk] Paper certificate or declaration: validate, set AWAITING_PARENT and ask for confirmation in the citizen portal (event): a parent, or the person themself from 15 with an ID card. NEEDS_VERIFICATION → 409",
         "tags": [
           "moi-registry"
         ]
@@ -371,7 +562,618 @@
             "gateway-signature": []
           }
         ],
-        "summary": "[gateway only, CamDigiKey] Parent confirms → CONFIRMED, KIDC + register entry assigned, signed QR issued",
+        "summary": "[gateway only, citizen portal] Parent confirms → CONFIRMED, KIDC + register entry assigned, signed QR issued",
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
+    "/moi/birth-requests": {
+      "post": {
+        "operationId": "BirthRequests_start",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartBirthRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BirthRequestDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
+        "summary": "[gateway only, citizen portal] startBirthRequest: with the notice reference (or mother ID + birth date + hospital). MoI pulls the notice from MOH; not named on it → 404 NO_BIRTH_NOTICE; over 30 days → 409 LATE_REGISTRATION. A DRAFT_UNSUBMITTED request in MOI DB, owned by the parent",
+        "tags": [
+          "moi-registry"
+        ]
+      },
+      "get": {
+        "operationId": "BirthRequests_list",
+        "parameters": [
+          {
+            "name": "requesterNid",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "example": "100000004",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BirthRequestsDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
+        "summary": "[gateway only, citizen portal] listBirthRequests: the requests for children of this parent",
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
+    "/moi/birth-requests/{id}": {
+      "get": {
+        "operationId": "BirthRequests_view",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "requesterNid",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "example": "100000004",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BirthRequestDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
+        "summary": "[gateway only, citizen portal] getBirthRequest: the full preview; while unsubmitted, MOH and GDI data are pulled again for this view",
+        "tags": [
+          "moi-registry"
+        ]
+      },
+      "patch": {
+        "operationId": "BirthRequests_update",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateBirthRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BirthRequestDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
+        "summary": "[gateway only, citizen portal] updateBirthRequest: the child’s name (and a missing father ID number). Hospital data → 422 FIELD_OWNED_BY_MOH; identity data → 422 FIELD_OWNED_BY_GDI; a name that breaks a rule → 422",
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
+    "/moi/birth-requests/{id}/submit": {
+      "post": {
+        "operationId": "BirthRequests_submit",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmBirthRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BirthRequestDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
+        "summary": "[gateway only, citizen portal] submitBirthRequest: confirm and submit with CamDigiKey (the informant’s confirmation). MoI stores the notice fields it used + version/hash, routes it to the residence commune, marks the notice claimed and tells MOH",
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
+    "/moi/birth-requests/{id}/reconfirm": {
+      "post": {
+        "operationId": "BirthRequests_reconfirm",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmBirthRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BirthRequestDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
+        "summary": "[gateway only, citizen portal] reconfirmBirthRequest: re-confirm the clerk’s changes once (old → new) with CamDigiKey → registered",
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
+    "/moi/birth-signals": {
+      "post": {
+        "operationId": "BirthSignals_receive",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BirthSignalInDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignalAckDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
+        "summary": "[gateway only, MOH] sendBirthSignal: { noticeRef, residenceCommuneCode, birthDate } — no names, no ID numbers (any other field → 400)",
+        "tags": [
+          "moi-registry"
+        ]
+      },
+      "get": {
+        "operationId": "BirthSignals_unclaimed",
+        "parameters": [
+          {
+            "name": "commune",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "120101",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/UnclaimedNoticeDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "summary": "[clerk] Unclaimed notices (oldest birth first): 20+ days → highlighted with “រំលឹក”; 30+ days → late registration",
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
+    "/moi/birth-signals/{ref}/remind": {
+      "post": {
+        "operationId": "BirthSignals_remind",
+        "parameters": [
+          {
+            "name": "ref",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReminderDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "[clerk] រំលឹក: MoI asks MOH (remindBirthNotice) to remind the mother: a portal notification, or “contact via the village chief”",
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
+    "/moi/consents/requests": {
+      "post": {
+        "operationId": "ConsentStore_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConsentCreateDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoredConsentDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
+        "summary": "[gateway only, citizen portal] storeConsentRequest: store a consent request (subject and guardians from the root record)",
+        "tags": [
+          "moi-registry"
+        ]
+      },
+      "get": {
+        "operationId": "ConsentStore_list",
+        "parameters": [
+          {
+            "name": "nid",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "rootRecordId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "subject",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "With ?subject: StoredConsentsDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoredConsentsForPersonDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
+        "summary": "[gateway only, citizen portal] listStoredConsents: for a person (?nid & ?rootRecordId: pending + decided) or a subject (?subject)",
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
+    "/moi/consents/requests/{id}": {
+      "get": {
+        "operationId": "ConsentStore_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoredConsentDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
+    "/moi/consents/requests/{id}/decision": {
+      "post": {
+        "operationId": "ConsentStore_decide",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConsentDecisionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoredConsentDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
+    "/moi/consents/requests/{id}/revoke": {
+      "post": {
+        "operationId": "ConsentStore_revoke",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConsentRevokeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoredConsentDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
+    "/moi/consents/requests/{id}/collect": {
+      "post": {
+        "operationId": "ConsentStore_collect",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConsentCollectDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CollectedTokenDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
         "tags": [
           "moi-registry"
         ]
@@ -483,7 +1285,7 @@
             "gateway-signature": []
           }
         ],
-        "summary": "[gateway only] Guardian ID numbers, name + date of birth (used by CamDigiKey approval rules)",
+        "summary": "[gateway only] Guardian ID numbers, name + date of birth (used by the citizen portal approval rules)",
         "tags": [
           "moi-registry"
         ]
@@ -491,7 +1293,7 @@
     },
     "/moi/records/{rootRecordId}/national-id": {
       "post": {
-        "description": "Names, sex, date and place of birth come from this root record and the address from the registered residence; GDI sends only height and visible marks. 15+ only (SUBJECT_TOO_YOUNG), one card per KIDC (ALREADY_EXISTS). Publishes national_id.issued to CamDigiKey.",
+        "description": "Names, sex, date and place of birth come from this root record and the address from the registered residence; GDI sends only height and visible marks. 15+ only (SUBJECT_TOO_YOUNG), one card per KIDC (ALREADY_EXISTS). Publishes national_id.issued (CamDigiKey eKYC learns the card).",
         "operationId": "Records_registerNationalId",
         "parameters": [
           {
@@ -743,6 +1545,344 @@
         ]
       }
     },
+    "/moi/correction-requests/preview": {
+      "post": {
+        "operationId": "CorrectionRequests_preview",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CorrectionRequestInDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CorrectionResultDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
+        "summary": "[gateway only, citizen portal] previewCorrectionRequest: old → new with the commune’s own rules, nothing stored. Not a portal type → 422 NOT_IN_PORTAL; beyond a clerical fix → 422 COURT_ORDER_REQUIRED; not a parent on the record or the person → 403",
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
+    "/moi/correction-requests": {
+      "post": {
+        "operationId": "CorrectionRequests_request",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CorrectionRequestInDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordCorrectionRequestDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
+        "summary": "[gateway only, citizen portal] requestCorrection: the same checks, then kept for a commune clerk (one open request per record → 409 ALREADY_REQUESTED)",
+        "tags": [
+          "moi-registry"
+        ]
+      },
+      "get": {
+        "operationId": "CorrectionRequests_list",
+        "parameters": [
+          {
+            "name": "kidcs",
+            "required": true,
+            "in": "query",
+            "description": "Comma-separated KIDCs (the person’s own and their children’s)",
+            "schema": {
+              "example": "1938472610,1938472611"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordCorrectionRequestsDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
+        "summary": "[gateway only, citizen portal] listCorrectionRequests: the correctable details now and the requests of these records",
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
+    "/moi/clerk/correction-requests": {
+      "get": {
+        "operationId": "ClerkCorrectionRequests_list",
+        "parameters": [
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "description": "Comma-separated statuses (default: the open ones)",
+            "schema": {
+              "example": "PENDING,DOCUMENTS_REQUESTED",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClerkCorrectionRequestsDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "[clerk] Correction requests from the citizen portal: who asked, old → new, the family’s reason",
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
+    "/moi/clerk/correction-requests/{id}/approve": {
+      "post": {
+        "operationId": "ClerkCorrectionRequests_approve",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClerkCorrectionDecisionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordCorrectionAppliedDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "[clerk] Apply it: an ordinary correction (new version, holders told by field name, an issued ID card flagged); the family is told",
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
+    "/moi/clerk/correction-requests/{id}/ask-documents": {
+      "post": {
+        "operationId": "ClerkCorrectionRequests_askForDocuments",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClerkCorrectionNoteDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordCorrectionRequestDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "[clerk] Ask the family to bring documents to the commune office (uploading them is a future plan); the family is told",
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
+    "/moi/clerk/correction-requests/{id}/refuse": {
+      "post": {
+        "operationId": "ClerkCorrectionRequests_refuse",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClerkCorrectionNoteDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordCorrectionRequestDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "[clerk] Refuse it, with the reason; the family is told",
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
+    "/moi/id-register/{nid}": {
+      "get": {
+        "operationId": "MoiPeople_idRegister",
+        "parameters": [
+          {
+            "name": "nid",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GdiIdentityDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
+        "summary": "[gateway only, GDI getParentIdentity, MoI as client] A parent from the national ID register (GDI, a department of MoI): names, date of birth, nationality, place of birth, residence",
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
+    "/moi/confirmations": {
+      "get": {
+        "operationId": "MoiPeople_confirmations",
+        "parameters": [
+          {
+            "name": "nid",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "example": "100000004",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfirmationListDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "gateway-signature": []
+          }
+        ],
+        "summary": "[gateway only, citizen portal] Births waiting for this person’s confirmation (paper certificates and declarations), and the ones they confirmed",
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
     "/moi/citizens/{nid}/summary": {
       "get": {
         "operationId": "MoiPeople_citizen",
@@ -809,7 +1949,7 @@
             "gateway-signature": []
           }
         ],
-        "summary": "[gateway only, CamDigiKey] The holder’s own national ID card (printed fields + machine-readable lines)",
+        "summary": "[gateway only, CamDigiKey or citizen portal] The holder’s own national ID card (printed fields + machine-readable lines)",
         "tags": [
           "moi-registry"
         ]
@@ -845,7 +1985,7 @@
             "gateway-signature": []
           }
         ],
-        "summary": "[gateway only] Children of a parent (CamDigiKey family view)",
+        "summary": "[gateway only] Children of a parent (citizen portal family view)",
         "tags": [
           "moi-registry"
         ]
@@ -933,6 +2073,81 @@
         "summary": "[public] One admin area with its parents (to pre-fill cascading dropdowns from a village code)",
         "tags": [
           "MoiPublic",
+          "moi-registry"
+        ]
+      }
+    },
+    "/moi/sandbox/status": {
+      "get": {
+        "operationId": "Sandbox_status",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SandboxStatusDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "[clerk] Is the CamDX sandbox import on?",
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
+    "/moi/sandbox/birth-requests": {
+      "get": {
+        "operationId": "Sandbox_requests",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SandboxRequestsDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "[clerk] Birth registration requests submitted in the CamDX sandbox (MoI service-applications for a BIRTH service, status SUBMITTED), with the parent who asked, the child and the MoH birth notice",
+        "tags": [
+          "moi-registry"
+        ]
+      }
+    },
+    "/moi/sandbox/birth-requests/{applicationId}/import": {
+      "post": {
+        "operationId": "Sandbox_import",
+        "parameters": [
+          {
+            "name": "applicationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SandboxImportDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "[clerk] Import a submitted sandbox birth request as a draft: its birth notice → child, parents, household, ID cards → residence commune (matched to our admin areas) → the usual draft checks; the parent who asked is recorded as the requester (channel CAMDX_SANDBOX). Imported again → the same draft. Not SUBMITTED → 409 SANDBOX_REQUEST_NOT_SUBMITTED; no birth notice → 422 SANDBOX_NO_BIRTH_NOTICE; notice already registered in the sandbox → 409 SANDBOX_ALREADY_REGISTERED; residence not in our area list → 422 SANDBOX_AREA_UNMAPPED; sandbox down or token refused → 502 SANDBOX_UNAVAILABLE",
+        "tags": [
           "moi-registry"
         ]
       }
@@ -1151,6 +2366,425 @@
           "villageCode"
         ]
       },
+      "ApproveResultDto": {
+        "type": "object",
+        "properties": {
+          "kidc": {
+            "type": "string",
+            "description": "KIDC (prototype)"
+          },
+          "status": {
+            "type": "string"
+          },
+          "registeredAt": {
+            "type": "string"
+          },
+          "qrToken": {
+            "type": "string"
+          },
+          "verifyUrl": {
+            "type": "string"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ValidationIssueDto"
+            }
+          },
+          "record": {
+            "$ref": "#/components/schemas/RootRecordDto"
+          },
+          "familyBook": {
+            "nullable": true,
+            "description": "family-book-member-add (commune police, via CamDX): the child added to the parents’ family book, or a pending task. null while FEATURE_FAMILY_BOOK is off (future plan).",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FamilyBookOutcomeDto"
+              }
+            ]
+          },
+          "autoChecks": {
+            "nullable": true,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AutoCheckDto"
+            }
+          }
+        },
+        "required": [
+          "kidc",
+          "status",
+          "registeredAt",
+          "qrToken",
+          "verifyUrl",
+          "warnings",
+          "record",
+          "familyBook",
+          "autoChecks"
+        ]
+      },
+      "AutoCheckDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "NOTICE_VALID_AT_MOH",
+              "IDS_VALID_AT_GDI",
+              "WITHIN_30_DAYS",
+              "NO_DUPLICATE",
+              "MARRIAGE_RECORD"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PASS",
+              "FAIL",
+              "SKIPPED"
+            ]
+          },
+          "detail": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "status",
+          "detail"
+        ]
+      },
+      "BirthRequestDto": {
+        "type": "object",
+        "properties": {
+          "registrationId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "DRAFT_UNSUBMITTED",
+              "SUBMITTED",
+              "AWAITING_RECONFIRMATION",
+              "CONFIRMED"
+            ],
+            "description": "DRAFT_UNSUBMITTED: yours to fill in; SUBMITTED: the commune checks it; AWAITING_RECONFIRMATION: the clerk changed something, confirm once; CONFIRMED: registered"
+          },
+          "channel": {
+            "type": "string",
+            "enum": [
+              "PORTAL",
+              "COMMUNE_OFFICE"
+            ]
+          },
+          "noticeRef": {
+            "type": "string"
+          },
+          "requestedByYou": {
+            "type": "boolean",
+            "description": "This person started it (only they may fill it in and submit)"
+          },
+          "canEdit": {
+            "type": "boolean",
+            "description": "The child’s name can still be changed (unsubmitted, and this person started it)"
+          },
+          "canSubmit": {
+            "type": "boolean",
+            "description": "Ready to confirm and submit: names valid, no open hospital correction"
+          },
+          "route": {
+            "type": "string",
+            "enum": [
+              "ONLINE_REQUEST",
+              "LATE_REGISTRATION"
+            ]
+          },
+          "daysSinceBirth": {
+            "type": "number"
+          },
+          "notice": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/NoticePreviewDto"
+              }
+            ]
+          },
+          "noticeError": {
+            "type": "string",
+            "nullable": true,
+            "description": "Why the hospital notice could not be pulled"
+          },
+          "parents": {
+            "$ref": "#/components/schemas/RequestParentsDto"
+          },
+          "child": {
+            "$ref": "#/components/schemas/ChildNameDto"
+          },
+          "commune": {
+            "description": "The commune/sangkat of the parents’ residence: it registers the birth",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ReceivingCommuneDto"
+              }
+            ]
+          },
+          "residenceAtBirth": {
+            "$ref": "#/components/schemas/ResidenceDto"
+          },
+          "placeOfBirth": {
+            "description": "Place of birth on the certificate (= the parents’ residence)",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PlaceDto"
+              }
+            ]
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ValidationIssueDto"
+            }
+          },
+          "confirmation": {
+            "nullable": true,
+            "description": "The informant’s confirmation, given at submission",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ConfirmationViewDto"
+              }
+            ]
+          },
+          "clerkChanges": {
+            "description": "The clerk’s changes waiting for your one re-confirmation",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ValueChangeDto"
+            }
+          },
+          "reconfirmation": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ConfirmationViewDto"
+              }
+            ]
+          },
+          "requestedAt": {
+            "type": "string"
+          },
+          "submittedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "kidc": {
+            "type": "string",
+            "nullable": true,
+            "description": "KIDC, once registered"
+          },
+          "qrToken": {
+            "type": "string",
+            "nullable": true,
+            "description": "Signed QR of the certificate, once registered"
+          },
+          "registeredAt": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "registrationId",
+          "status",
+          "channel",
+          "noticeRef",
+          "requestedByYou",
+          "canEdit",
+          "canSubmit",
+          "route",
+          "daysSinceBirth",
+          "notice",
+          "noticeError",
+          "parents",
+          "child",
+          "commune",
+          "residenceAtBirth",
+          "placeOfBirth",
+          "issues",
+          "confirmation",
+          "clerkChanges",
+          "reconfirmation",
+          "requestedAt",
+          "submittedAt",
+          "kidc",
+          "qrToken",
+          "registeredAt"
+        ]
+      },
+      "BirthRequestFillDto": {
+        "type": "object",
+        "properties": {
+          "lastNameKh": {
+            "type": "string",
+            "example": "កែវ"
+          },
+          "firstNameKh": {
+            "type": "string",
+            "example": "សុវណ្ណ"
+          },
+          "lastNameEn": {
+            "type": "string",
+            "example": "KEO"
+          },
+          "firstNameEn": {
+            "type": "string",
+            "example": "SOVANN"
+          },
+          "fatherIdNumber": {
+            "type": "string",
+            "example": "100000002",
+            "description": "Only when the hospital notice has no father; empty string removes it"
+          },
+          "gender": {
+            "type": "object",
+            "description": "Refused: hospital data (MOH)"
+          },
+          "dob": {
+            "type": "object",
+            "description": "Refused: hospital data (MOH)"
+          },
+          "birthAt": {
+            "type": "object",
+            "description": "Refused: hospital data (MOH)"
+          },
+          "childGender": {
+            "type": "object",
+            "description": "Refused: hospital data (MOH)"
+          },
+          "birthWeightGrams": {
+            "type": "object",
+            "description": "Refused: hospital data (MOH)"
+          },
+          "placeOfDelivery": {
+            "type": "object",
+            "description": "Refused: hospital data (MOH)"
+          },
+          "mother": {
+            "type": "object",
+            "description": "Refused: identity data (GDI)"
+          },
+          "father": {
+            "type": "object",
+            "description": "Refused: identity data (GDI)"
+          },
+          "motherIdNumber": {
+            "type": "object",
+            "description": "Refused: comes with the hospital notice"
+          }
+        }
+      },
+      "BirthRequestSummaryDto": {
+        "type": "object",
+        "properties": {
+          "registrationId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "DRAFT_UNSUBMITTED",
+              "SUBMITTED",
+              "AWAITING_RECONFIRMATION",
+              "CONFIRMED"
+            ]
+          },
+          "channel": {
+            "type": "string",
+            "enum": [
+              "PORTAL",
+              "COMMUNE_OFFICE"
+            ]
+          },
+          "noticeRef": {
+            "type": "string"
+          },
+          "birthDate": {
+            "type": "string"
+          },
+          "child": {
+            "$ref": "#/components/schemas/ChildNameDto"
+          },
+          "commune": {
+            "$ref": "#/components/schemas/ReceivingCommuneDto"
+          },
+          "requestedByYou": {
+            "type": "boolean"
+          },
+          "kidc": {
+            "type": "string",
+            "nullable": true
+          },
+          "requestedAt": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "registrationId",
+          "status",
+          "channel",
+          "noticeRef",
+          "birthDate",
+          "child",
+          "commune",
+          "requestedByYou",
+          "kidc",
+          "requestedAt",
+          "updatedAt"
+        ]
+      },
+      "BirthRequestsDto": {
+        "type": "object",
+        "properties": {
+          "requests": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BirthRequestSummaryDto"
+            }
+          }
+        },
+        "required": [
+          "requests"
+        ]
+      },
+      "BirthSignalInDto": {
+        "type": "object",
+        "properties": {
+          "noticeRef": {
+            "type": "string",
+            "example": "BN-1A2B3C4D"
+          },
+          "residenceCommuneCode": {
+            "type": "string",
+            "example": "120101",
+            "description": "Commune/sangkat of the parents’ residence"
+          },
+          "birthDate": {
+            "type": "string",
+            "example": "2026-12-10"
+          }
+        },
+        "required": [
+          "noticeRef",
+          "residenceCommuneCode",
+          "birthDate"
+        ]
+      },
       "CertificateDto": {
         "type": "object",
         "properties": {
@@ -1260,6 +2894,26 @@
           },
           "qrToken": {
             "type": "string"
+          },
+          "mother": {
+            "nullable": true,
+            "description": "Names only, as on the child’s record",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ParentNamesDto"
+              }
+            ]
+          },
+          "father": {
+            "nullable": true,
+            "description": "Names only, as on the child’s record",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ParentNamesDto"
+              }
+            ]
           }
         },
         "required": [
@@ -1273,7 +2927,32 @@
           "lunarDob",
           "relationship",
           "registeredAt",
-          "qrToken"
+          "qrToken",
+          "mother",
+          "father"
+        ]
+      },
+      "ChildNameDto": {
+        "type": "object",
+        "properties": {
+          "lastNameKh": {
+            "type": "string"
+          },
+          "firstNameKh": {
+            "type": "string"
+          },
+          "lastNameEn": {
+            "type": "string"
+          },
+          "firstNameEn": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "lastNameKh",
+          "firstNameKh",
+          "lastNameEn",
+          "firstNameEn"
         ]
       },
       "ChildrenDto": {
@@ -1332,6 +3011,159 @@
           "residence"
         ]
       },
+      "ClerkCorrectionDecisionDto": {
+        "type": "object",
+        "properties": {
+          "clerk": {
+            "type": "string",
+            "example": "CLERK-01"
+          }
+        },
+        "required": [
+          "clerk"
+        ]
+      },
+      "ClerkCorrectionNoteDto": {
+        "type": "object",
+        "properties": {
+          "clerk": {
+            "type": "string",
+            "example": "CLERK-01"
+          },
+          "note": {
+            "type": "string",
+            "example": "Bring the hospital birth notice and your ID card to the commune office",
+            "maxLength": 300
+          }
+        },
+        "required": [
+          "clerk",
+          "note"
+        ]
+      },
+      "ClerkCorrectionRequestDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "rootRecordId": {
+            "type": "string"
+          },
+          "correctionType": {
+            "type": "string",
+            "example": "NAME_LATIN_SPELLING"
+          },
+          "changes": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "reason": {
+            "type": "string",
+            "description": "What the family wrote"
+          },
+          "requesterRole": {
+            "type": "string",
+            "enum": [
+              "GUARDIAN",
+              "SUBJECT"
+            ]
+          },
+          "baseVersion": {
+            "type": "number",
+            "description": "The record version the request was checked against"
+          },
+          "changedFields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "before": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "after": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "DOCUMENTS_REQUESTED",
+              "APPLIED",
+              "REFUSED"
+            ]
+          },
+          "clerkNote": {
+            "type": "string",
+            "nullable": true,
+            "description": "The clerk’s note: which documents to bring, or why it was refused"
+          },
+          "decidedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "appliedVersion": {
+            "type": "number",
+            "nullable": true,
+            "description": "The record version the applied correction created"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "person": {
+            "description": "The person on the record",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ChildNameDto"
+              }
+            ]
+          },
+          "requester": {
+            "$ref": "#/components/schemas/CorrectionRequesterDto"
+          },
+          "currentVersion": {
+            "type": "number",
+            "description": "The record version now (a later correction makes the clerk check again)"
+          }
+        },
+        "required": [
+          "id",
+          "rootRecordId",
+          "correctionType",
+          "changes",
+          "reason",
+          "requesterRole",
+          "baseVersion",
+          "changedFields",
+          "before",
+          "after",
+          "status",
+          "clerkNote",
+          "decidedAt",
+          "appliedVersion",
+          "createdAt",
+          "person",
+          "requester",
+          "currentVersion"
+        ]
+      },
+      "ClerkCorrectionRequestsDto": {
+        "type": "object",
+        "properties": {
+          "requests": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ClerkCorrectionRequestDto"
+            }
+          }
+        },
+        "required": [
+          "requests"
+        ]
+      },
       "ClerkRecordDto": {
         "type": "object",
         "properties": {
@@ -1353,6 +3185,255 @@
           "version",
           "status",
           "internal"
+        ]
+      },
+      "ClerkRegistrationDto": {
+        "type": "object",
+        "properties": {
+          "registrationId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "SUBMITTED",
+              "AWAITING_RECONFIRMATION",
+              "DRAFT",
+              "NEEDS_VERIFICATION",
+              "AWAITING_PARENT",
+              "CONFIRMED"
+            ]
+          },
+          "notificationRef": {
+            "type": "string",
+            "nullable": true,
+            "description": "Hospital notice reference (BN-…), or SBX-… for a CamDX sandbox import"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "HOSPITAL_NOTICE",
+              "PAPER_CERTIFICATE",
+              "BIRTH_DECLARATION"
+            ],
+            "description": "A hospital birth notice, a paper certificate the clerk digitised, or a birth declared at the commune"
+          },
+          "paper": {
+            "nullable": true,
+            "description": "Only for a digitised paper certificate",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PaperEntryViewDto"
+              }
+            ]
+          },
+          "verification": {
+            "nullable": true,
+            "description": "Only for a digitised paper certificate",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/VerificationViewDto"
+              }
+            ]
+          },
+          "declaration": {
+            "nullable": true,
+            "description": "Only for a birth declared at the commune",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DeclarationViewDto"
+              }
+            ]
+          },
+          "subjectIdNumber": {
+            "type": "string",
+            "nullable": true,
+            "description": "The person’s own ID card number (clerk-started drafts)"
+          },
+          "confirmerRole": {
+            "type": "string",
+            "enum": [
+              "PARENT",
+              "SUBJECT"
+            ],
+            "description": "Who confirms in the citizen portal: a parent, or the person themself (15+, with an ID card)"
+          },
+          "commune": {
+            "description": "Commune/sangkat of the parents’ residence: receives the notice and issues the record",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ReceivingCommuneDto"
+              }
+            ]
+          },
+          "fields": {
+            "$ref": "#/components/schemas/DraftFieldsDto"
+          },
+          "placeOfBirth": {
+            "description": "Place of birth resolved to names",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PlaceDto"
+              }
+            ]
+          },
+          "residenceAtBirth": {
+            "description": "Residence at birth resolved to names",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ResidenceDto"
+              }
+            ]
+          },
+          "notified": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/NotifiedDto"
+              }
+            ]
+          },
+          "request": {
+            "nullable": true,
+            "description": "Only when a parent asked (portal, commune office or sandbox)",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PortalRequestViewDto"
+              }
+            ]
+          },
+          "confirmation": {
+            "nullable": true,
+            "description": "The informant’s confirmation at submission (CamDigiKey or thumbprint)",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ConfirmationViewDto"
+              }
+            ]
+          },
+          "clerkChanges": {
+            "description": "The clerk’s changes waiting for the parent’s one re-confirmation (old → new)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ValueChangeDto"
+            }
+          },
+          "reconfirmation": {
+            "nullable": true,
+            "description": "The re-confirmation after a clerk change",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ReconfirmationViewDto"
+              }
+            ]
+          },
+          "noticeVersion": {
+            "type": "number",
+            "nullable": true,
+            "description": "Version of the hospital notice the parent confirmed"
+          },
+          "lockedFields": {
+            "description": "Fields the clerk cannot change: hospital data (gender, dob, birthAt) and register-backed parents (mother, father)",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ValidationIssueDto"
+            }
+          },
+          "kidc": {
+            "type": "string",
+            "nullable": true,
+            "description": "KIDC, once confirmed"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          },
+          "autoChecks": {
+            "nullable": true,
+            "description": "Step 8: notice valid at MOH, IDs valid at GDI, 30-day rule, duplicates, marriage record",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AutoCheckDto"
+            }
+          }
+        },
+        "required": [
+          "registrationId",
+          "status",
+          "notificationRef",
+          "source",
+          "paper",
+          "verification",
+          "declaration",
+          "subjectIdNumber",
+          "confirmerRole",
+          "commune",
+          "fields",
+          "placeOfBirth",
+          "residenceAtBirth",
+          "notified",
+          "request",
+          "confirmation",
+          "clerkChanges",
+          "reconfirmation",
+          "noticeVersion",
+          "lockedFields",
+          "issues",
+          "kidc",
+          "createdAt",
+          "updatedAt",
+          "autoChecks"
+        ]
+      },
+      "CollectedTokenDto": {
+        "type": "object",
+        "properties": {
+          "consentId": {
+            "type": "string"
+          },
+          "consentToken": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "consentId",
+          "consentToken",
+          "expiresAt"
+        ]
+      },
+      "ConfirmBirthRequestDto": {
+        "type": "object",
+        "properties": {
+          "requesterNid": {
+            "type": "string",
+            "example": "100000001",
+            "description": "The parent’s ID number, from their portal session (proved by CamDigiKey at sign-in, never from the browser)"
+          },
+          "confirmation": {
+            "$ref": "#/components/schemas/ConfirmationInDto"
+          }
+        },
+        "required": [
+          "requesterNid",
+          "confirmation"
         ]
       },
       "ConfirmResultDto": {
@@ -1405,6 +3486,264 @@
           "familyBook"
         ]
       },
+      "ConfirmationInDto": {
+        "type": "object",
+        "properties": {
+          "method": {
+            "type": "string",
+            "enum": [
+              "CAMDIGIKEY"
+            ],
+            "description": "Through the portal, the informant confirms with CamDigiKey"
+          },
+          "ref": {
+            "type": "string",
+            "description": "Id (jti) of the CamDigiKey assertion the portal checked: each confirms once"
+          }
+        },
+        "required": [
+          "method",
+          "ref"
+        ]
+      },
+      "ConfirmationItemDto": {
+        "type": "object",
+        "properties": {
+          "registrationId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "CONFIRMED"
+            ]
+          },
+          "childNameKh": {
+            "type": "string"
+          },
+          "childNameEn": {
+            "type": "string"
+          },
+          "gender": {
+            "type": "string"
+          },
+          "dob": {
+            "type": "string"
+          },
+          "placeOfBirth": {
+            "type": "string",
+            "nullable": true
+          },
+          "confirmerRole": {
+            "type": "string",
+            "enum": [
+              "PARENT",
+              "SUBJECT"
+            ]
+          },
+          "kidc": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "registrationId",
+          "status",
+          "childNameKh",
+          "childNameEn",
+          "gender",
+          "dob",
+          "placeOfBirth",
+          "confirmerRole",
+          "kidc",
+          "createdAt"
+        ]
+      },
+      "ConfirmationListDto": {
+        "type": "object",
+        "properties": {
+          "confirmations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConfirmationItemDto"
+            }
+          }
+        },
+        "required": [
+          "confirmations"
+        ]
+      },
+      "ConfirmationViewDto": {
+        "type": "object",
+        "properties": {
+          "method": {
+            "type": "string",
+            "enum": [
+              "CAMDIGIKEY",
+              "THUMBPRINT"
+            ]
+          },
+          "confirmedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "method",
+          "confirmedAt"
+        ]
+      },
+      "ConsentCollectDto": {
+        "type": "object",
+        "properties": {
+          "requesterMember": {
+            "type": "string",
+            "example": "MOEYS"
+          }
+        },
+        "required": [
+          "requesterMember"
+        ]
+      },
+      "ConsentCreateDto": {
+        "type": "object",
+        "properties": {
+          "requesterMember": {
+            "type": "string",
+            "example": "MOEYS"
+          },
+          "purpose": {
+            "type": "string",
+            "example": "SCHOOL_ENROLLMENT"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "subjectRootRecordId": {
+            "type": "string"
+          },
+          "approverRule": {
+            "type": "string",
+            "enum": [
+              "GUARDIAN",
+              "SUBJECT"
+            ]
+          }
+        },
+        "required": [
+          "requesterMember",
+          "purpose",
+          "fields",
+          "subjectRootRecordId",
+          "approverRule"
+        ]
+      },
+      "ConsentDecisionDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "APPROVED",
+              "REJECTED"
+            ]
+          },
+          "approverAccountId": {
+            "type": "string"
+          },
+          "approverName": {
+            "type": "string"
+          },
+          "approverRole": {
+            "type": "string",
+            "enum": [
+              "GUARDIAN",
+              "SUBJECT"
+            ]
+          },
+          "consent": {
+            "$ref": "#/components/schemas/SignedConsentDto"
+          }
+        },
+        "required": [
+          "status",
+          "approverAccountId",
+          "approverName"
+        ]
+      },
+      "ConsentRevokeDto": {
+        "type": "object",
+        "properties": {
+          "revokedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "revokedAt"
+        ]
+      },
+      "CorrectableDetailsDto": {
+        "type": "object",
+        "properties": {
+          "lastNameKh": {
+            "type": "string"
+          },
+          "firstNameKh": {
+            "type": "string"
+          },
+          "lastNameEn": {
+            "type": "string"
+          },
+          "firstNameEn": {
+            "type": "string"
+          },
+          "dob": {
+            "type": "string",
+            "example": "2010-05-04"
+          },
+          "placeOfBirthCode": {
+            "type": "string",
+            "description": "Village code of the place of birth"
+          },
+          "placeOfBirth": {
+            "$ref": "#/components/schemas/PlaceDto"
+          }
+        },
+        "required": [
+          "lastNameKh",
+          "firstNameKh",
+          "lastNameEn",
+          "firstNameEn",
+          "dob",
+          "placeOfBirthCode",
+          "placeOfBirth"
+        ]
+      },
+      "CorrectableRecordDto": {
+        "type": "object",
+        "properties": {
+          "kidc": {
+            "type": "string"
+          },
+          "version": {
+            "type": "number"
+          },
+          "current": {
+            "$ref": "#/components/schemas/CorrectableDetailsDto"
+          }
+        },
+        "required": [
+          "kidc",
+          "version",
+          "current"
+        ]
+      },
       "CorrectionDto": {
         "type": "object",
         "properties": {
@@ -1442,6 +3781,91 @@
           "type",
           "reason",
           "requestedBy"
+        ]
+      },
+      "CorrectionRequestInDto": {
+        "type": "object",
+        "properties": {
+          "rootRecordId": {
+            "type": "string",
+            "example": "1938472610"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "NAME_KH_SPELLING",
+              "NAME_LATIN_SPELLING",
+              "DATE_OF_BIRTH",
+              "PLACE_OF_BIRTH"
+            ],
+            "example": "NAME_LATIN_SPELLING",
+            "description": "Only the commune clerical fixes a family may ask for in the portal"
+          },
+          "changes": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string",
+              "nullable": true
+            },
+            "example": {
+              "firstNameEn": "CHANMONY"
+            }
+          },
+          "reason": {
+            "type": "string",
+            "example": "The Latin spelling on the certificate is wrong",
+            "maxLength": 300
+          },
+          "requesterNid": {
+            "type": "string",
+            "example": "100000008",
+            "description": "Who asks: from their portal session (CamDigiKey verified it at sign-in)"
+          },
+          "requesterRole": {
+            "type": "string",
+            "enum": [
+              "GUARDIAN",
+              "SUBJECT"
+            ],
+            "description": "GUARDIAN: a parent on the record; SUBJECT: the person themself (15+, with a portal account)"
+          }
+        },
+        "required": [
+          "rootRecordId",
+          "type",
+          "changes",
+          "reason",
+          "requesterNid",
+          "requesterRole"
+        ]
+      },
+      "CorrectionRequesterDto": {
+        "type": "object",
+        "properties": {
+          "nid": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "GUARDIAN",
+              "SUBJECT"
+            ]
+          },
+          "nameKh": {
+            "type": "string",
+            "nullable": true
+          },
+          "nameEn": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "nid",
+          "role",
+          "nameKh",
+          "nameEn"
         ]
       },
       "CorrectionResultDto": {
@@ -1569,7 +3993,7 @@
           "subjectIdNumber": {
             "type": "string",
             "example": "100000010",
-            "description": "The person’s own national ID card number. From 15, with it, only they confirm in CamDigiKey"
+            "description": "The person’s own national ID card number. From 15, with it, only they confirm in the citizen portal"
           },
           "birthSetting": {
             "type": "string",
@@ -1595,73 +4019,6 @@
           "mother",
           "birthSetting",
           "declaration"
-        ]
-      },
-      "CreateDraftDto": {
-        "type": "object",
-        "properties": {
-          "notificationId": {
-            "type": "string",
-            "description": "MOH notification id"
-          },
-          "motherIdNumber": {
-            "type": "string",
-            "example": "100000001"
-          },
-          "fatherIdNumber": {
-            "type": "string",
-            "example": "100000002"
-          },
-          "gender": {
-            "type": "string",
-            "enum": [
-              "M",
-              "F"
-            ]
-          },
-          "birthAt": {
-            "type": "string",
-            "example": "2026-11-25T01:30:00.000Z"
-          },
-          "parentsResidence": {
-            "description": "ទីលំនៅអចិន្ត្រៃយ៍របស់ឪពុកម្តាយ. The draft goes to this commune/sangkat (which issues the record); it becomes the place of birth and the residence at birth.",
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/AdminCodesDto"
-              }
-            ]
-          },
-          "placeOfDelivery": {
-            "$ref": "#/components/schemas/PlaceOfDeliveryInDto"
-          },
-          "lastNameKh": {
-            "type": "string",
-            "example": "កែវ"
-          },
-          "firstNameKh": {
-            "type": "string",
-            "example": "សុវណ្ណ"
-          },
-          "lastNameEn": {
-            "type": "string",
-            "example": "KEO"
-          },
-          "firstNameEn": {
-            "type": "string",
-            "example": "SOVANN"
-          }
-        },
-        "required": [
-          "notificationId",
-          "motherIdNumber",
-          "gender",
-          "birthAt",
-          "parentsResidence",
-          "placeOfDelivery",
-          "lastNameKh",
-          "firstNameKh",
-          "lastNameEn",
-          "firstNameEn"
         ]
       },
       "CreatePaperDraftDto": {
@@ -1716,7 +4073,7 @@
           "subjectIdNumber": {
             "type": "string",
             "example": "100000010",
-            "description": "The person’s own national ID card number. From 15, with it, only they confirm in CamDigiKey"
+            "description": "The person’s own national ID card number. From 15, with it, only they confirm in the citizen portal"
           },
           "paper": {
             "$ref": "#/components/schemas/PaperEntryDto"
@@ -1839,6 +4196,30 @@
           "villageChief",
           "lateReason",
           "birthPlace"
+        ]
+      },
+      "DeliveryPlaceDto": {
+        "type": "object",
+        "properties": {
+          "hospitalId": {
+            "type": "string"
+          },
+          "hospitalName": {
+            "type": "string"
+          },
+          "hospitalNameKh": {
+            "type": "string"
+          },
+          "villageCode": {
+            "type": "string",
+            "description": "Village code of the hospital"
+          }
+        },
+        "required": [
+          "hospitalId",
+          "hospitalName",
+          "hospitalNameKh",
+          "villageCode"
         ]
       },
       "DraftFieldsDto": {
@@ -1996,6 +4377,59 @@
           "titleKh"
         ]
       },
+      "GdiIdentityDto": {
+        "type": "object",
+        "properties": {
+          "nid": {
+            "type": "string"
+          },
+          "lastNameKh": {
+            "type": "string"
+          },
+          "firstNameKh": {
+            "type": "string"
+          },
+          "lastNameEn": {
+            "type": "string"
+          },
+          "firstNameEn": {
+            "type": "string"
+          },
+          "gender": {
+            "type": "string"
+          },
+          "dob": {
+            "type": "string"
+          },
+          "nationality": {
+            "type": "string"
+          },
+          "placeOfBirth": {
+            "$ref": "#/components/schemas/PlaceDto"
+          },
+          "residence": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ResidenceDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "nid",
+          "lastNameKh",
+          "firstNameKh",
+          "lastNameEn",
+          "firstNameEn",
+          "gender",
+          "dob",
+          "nationality",
+          "placeOfBirth",
+          "residence"
+        ]
+      },
       "HistoryDto": {
         "type": "object",
         "properties": {
@@ -2020,6 +4454,22 @@
           "currentVersion",
           "status",
           "revisions"
+        ]
+      },
+      "ImportNoteDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "REQUESTED_BY"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
         ]
       },
       "IssuingCommuneDto": {
@@ -2147,6 +4597,18 @@
             "items": {
               "type": "string"
             }
+          },
+          "outdatedFields": {
+            "description": "Printed fields a later birth-record correction changed: the card differs from the record (replacement needed)",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "outdatedSince": {
+            "type": "string",
+            "nullable": true,
+            "description": "When the first such correction was made"
           }
         },
         "required": [
@@ -2167,6 +4629,135 @@
           "mrz"
         ]
       },
+      "NoticeCorrectionViewDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string",
+            "enum": [
+              "childGender",
+              "birthAt",
+              "birthWeightGrams",
+              "placeOfDelivery"
+            ]
+          },
+          "note": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "OPEN",
+              "CORRECTED",
+              "REJECTED"
+            ]
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "resolvedAt": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "field",
+          "note",
+          "status",
+          "createdAt",
+          "resolvedAt"
+        ]
+      },
+      "NoticeMatchDto": {
+        "type": "object",
+        "properties": {
+          "motherNid": {
+            "type": "string",
+            "example": "100000001"
+          },
+          "birthDate": {
+            "type": "string",
+            "example": "2026-12-10"
+          },
+          "hospitalId": {
+            "type": "string",
+            "example": "H-PP-001"
+          }
+        },
+        "required": [
+          "motherNid",
+          "birthDate",
+          "hospitalId"
+        ]
+      },
+      "NoticePreviewDto": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "MOH"
+            ]
+          },
+          "live": {
+            "type": "boolean",
+            "description": "true: pulled from MOH for this view; false: the evidence MoI kept when the parent submitted"
+          },
+          "noticeRef": {
+            "type": "string"
+          },
+          "version": {
+            "type": "number"
+          },
+          "hash": {
+            "type": "string"
+          },
+          "childGender": {
+            "type": "string",
+            "enum": [
+              "M",
+              "F"
+            ]
+          },
+          "birthAt": {
+            "type": "string",
+            "description": "Date and time of birth (ISO)"
+          },
+          "birthDate": {
+            "type": "string"
+          },
+          "birthWeightGrams": {
+            "type": "number"
+          },
+          "placeOfDelivery": {
+            "$ref": "#/components/schemas/DeliveryPlaceDto"
+          },
+          "corrections": {
+            "description": "Mistakes reported to the hospital (រាយការណ៍កំហុស) and what it did",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NoticeCorrectionViewDto"
+            }
+          }
+        },
+        "required": [
+          "source",
+          "live",
+          "noticeRef",
+          "version",
+          "hash",
+          "childGender",
+          "birthAt",
+          "birthDate",
+          "birthWeightGrams",
+          "placeOfDelivery",
+          "corrections"
+        ]
+      },
       "NotifiedDto": {
         "type": "object",
         "properties": {
@@ -2185,6 +4776,26 @@
           "gender",
           "birthDate",
           "placeOfDeliveryCode"
+        ]
+      },
+      "OfficeStartDto": {
+        "type": "object",
+        "properties": {
+          "informantNid": {
+            "type": "string",
+            "example": "100000001",
+            "description": "The parent at the counter (shows their ID card)"
+          },
+          "noticeRef": {
+            "type": "string",
+            "example": "BN-1A2B3C4D"
+          },
+          "match": {
+            "$ref": "#/components/schemas/NoticeMatchDto"
+          }
+        },
+        "required": [
+          "informantNid"
         ]
       },
       "PaperEntryDto": {
@@ -2273,6 +4884,91 @@
         },
         "required": [
           "confirmedByNid"
+        ]
+      },
+      "ParentIdentityDto": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "GDI"
+            ]
+          },
+          "idNumber": {
+            "type": "string",
+            "nullable": true
+          },
+          "found": {
+            "type": "boolean",
+            "description": "Found in the national ID register"
+          },
+          "lastNameKh": {
+            "type": "string"
+          },
+          "firstNameKh": {
+            "type": "string"
+          },
+          "lastNameEn": {
+            "type": "string"
+          },
+          "firstNameEn": {
+            "type": "string"
+          },
+          "dob": {
+            "type": "string"
+          },
+          "nationality": {
+            "type": "string"
+          },
+          "placeOfBirth": {
+            "$ref": "#/components/schemas/PlaceDto"
+          },
+          "residence": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ResidenceDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "source",
+          "idNumber",
+          "found",
+          "lastNameKh",
+          "firstNameKh",
+          "lastNameEn",
+          "firstNameEn",
+          "dob",
+          "nationality",
+          "placeOfBirth",
+          "residence"
+        ]
+      },
+      "ParentNamesDto": {
+        "type": "object",
+        "properties": {
+          "lastNameKh": {
+            "type": "string"
+          },
+          "firstNameKh": {
+            "type": "string"
+          },
+          "lastNameEn": {
+            "type": "string"
+          },
+          "firstNameEn": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "lastNameKh",
+          "firstNameKh",
+          "lastNameEn",
+          "firstNameEn"
         ]
       },
       "ParentPatchDto": {
@@ -2417,22 +5113,44 @@
           }
         }
       },
-      "PlaceOfDeliveryInDto": {
+      "PortalRequestViewDto": {
         "type": "object",
         "properties": {
-          "hospitalId": {
+          "requestedBy": {
             "type": "string",
-            "example": "H-PP-001"
+            "enum": [
+              "MOTHER",
+              "FATHER"
+            ],
+            "description": "Which parent asked (in the portal, signed in with CamDigiKey; or in the CamDX sandbox)"
           },
-          "villageCode": {
+          "requestedByNid": {
+            "type": "string"
+          },
+          "requestedAt": {
+            "type": "string"
+          },
+          "channel": {
             "type": "string",
-            "example": "12020203",
-            "description": "Village code of the hospital"
+            "enum": [
+              "PORTAL",
+              "COMMUNE_OFFICE",
+              "CAMDX_SANDBOX"
+            ],
+            "description": "The citizen portal, the commune office (clerk opened the form for the family), or a request imported from the CamDX Hackathon sandbox"
+          },
+          "parentEditedAt": {
+            "type": "string",
+            "nullable": true,
+            "description": "The parent last changed the child’s names in the portal"
           }
         },
         "required": [
-          "hospitalId",
-          "villageCode"
+          "requestedBy",
+          "requestedByNid",
+          "requestedAt",
+          "channel",
+          "parentEditedAt"
         ]
       },
       "ReceivingCommuneDto": {
@@ -2455,6 +5173,152 @@
           "code",
           "nameKh",
           "nameEn"
+        ]
+      },
+      "ReconfirmationViewDto": {
+        "type": "object",
+        "properties": {
+          "method": {
+            "type": "string",
+            "enum": [
+              "CAMDIGIKEY",
+              "THUMBPRINT"
+            ]
+          },
+          "at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "method",
+          "at"
+        ]
+      },
+      "RecordCorrectionAppliedDto": {
+        "type": "object",
+        "properties": {
+          "request": {
+            "$ref": "#/components/schemas/RecordCorrectionRequestDto"
+          },
+          "result": {
+            "$ref": "#/components/schemas/CorrectionResultDto"
+          }
+        },
+        "required": [
+          "request",
+          "result"
+        ]
+      },
+      "RecordCorrectionRequestDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "rootRecordId": {
+            "type": "string"
+          },
+          "correctionType": {
+            "type": "string",
+            "example": "NAME_LATIN_SPELLING"
+          },
+          "changes": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "reason": {
+            "type": "string",
+            "description": "What the family wrote"
+          },
+          "requesterRole": {
+            "type": "string",
+            "enum": [
+              "GUARDIAN",
+              "SUBJECT"
+            ]
+          },
+          "baseVersion": {
+            "type": "number",
+            "description": "The record version the request was checked against"
+          },
+          "changedFields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "before": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "after": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "DOCUMENTS_REQUESTED",
+              "APPLIED",
+              "REFUSED"
+            ]
+          },
+          "clerkNote": {
+            "type": "string",
+            "nullable": true,
+            "description": "The clerk’s note: which documents to bring, or why it was refused"
+          },
+          "decidedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "appliedVersion": {
+            "type": "number",
+            "nullable": true,
+            "description": "The record version the applied correction created"
+          },
+          "createdAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "rootRecordId",
+          "correctionType",
+          "changes",
+          "reason",
+          "requesterRole",
+          "baseVersion",
+          "changedFields",
+          "before",
+          "after",
+          "status",
+          "clerkNote",
+          "decidedAt",
+          "appliedVersion",
+          "createdAt"
+        ]
+      },
+      "RecordCorrectionRequestsDto": {
+        "type": "object",
+        "properties": {
+          "records": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CorrectableRecordDto"
+            }
+          },
+          "requests": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecordCorrectionRequestDto"
+            }
+          }
+        },
+        "required": [
+          "records",
+          "requests"
         ]
       },
       "RecordSummaryDto": {
@@ -2570,6 +5434,11 @@
             "example": "ប្រជ្រុយ ០,២ស.ម ក្រោមត្រចៀកស្តាំ",
             "maxLength": 120,
             "description": "ភិនភាគ: visible marks (mole, scar…), if any"
+          },
+          "residenceVillageCode": {
+            "type": "string",
+            "example": "12010103",
+            "description": "Assumed MoI change for Flow 3: the current address (village code) the family gave in the citizen portal and the ID office checked at the counter. Without it, the registered residence is printed"
           }
         },
         "required": [
@@ -2585,6 +5454,8 @@
           "status": {
             "type": "string",
             "enum": [
+              "SUBMITTED",
+              "AWAITING_RECONFIRMATION",
               "DRAFT",
               "NEEDS_VERIFICATION",
               "AWAITING_PARENT",
@@ -2593,7 +5464,8 @@
           },
           "notificationRef": {
             "type": "string",
-            "nullable": true
+            "nullable": true,
+            "description": "Hospital notice reference (BN-…), or SBX-… for a CamDX sandbox import"
           },
           "source": {
             "type": "string",
@@ -2645,7 +5517,7 @@
               "PARENT",
               "SUBJECT"
             ],
-            "description": "Who confirms in CamDigiKey: a parent, or the person themself (15+, with an ID card)"
+            "description": "Who confirms in the citizen portal: a parent, or the person themself (15+, with an ID card)"
           },
           "commune": {
             "description": "Commune/sangkat of the parents’ residence: receives the notice and issues the record",
@@ -2683,6 +5555,55 @@
               }
             ]
           },
+          "request": {
+            "nullable": true,
+            "description": "Only when a parent asked (portal, commune office or sandbox)",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PortalRequestViewDto"
+              }
+            ]
+          },
+          "confirmation": {
+            "nullable": true,
+            "description": "The informant’s confirmation at submission (CamDigiKey or thumbprint)",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ConfirmationViewDto"
+              }
+            ]
+          },
+          "clerkChanges": {
+            "description": "The clerk’s changes waiting for the parent’s one re-confirmation (old → new)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ValueChangeDto"
+            }
+          },
+          "reconfirmation": {
+            "nullable": true,
+            "description": "The re-confirmation after a clerk change",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ReconfirmationViewDto"
+              }
+            ]
+          },
+          "noticeVersion": {
+            "type": "number",
+            "nullable": true,
+            "description": "Version of the hospital notice the parent confirmed"
+          },
+          "lockedFields": {
+            "description": "Fields the clerk cannot change: hospital data (gender, dob, birthAt) and register-backed parents (mother, father)",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "issues": {
             "type": "array",
             "items": {
@@ -2716,10 +5637,66 @@
           "placeOfBirth",
           "residenceAtBirth",
           "notified",
+          "request",
+          "confirmation",
+          "clerkChanges",
+          "reconfirmation",
+          "noticeVersion",
+          "lockedFields",
           "issues",
           "kidc",
           "createdAt",
           "updatedAt"
+        ]
+      },
+      "ReminderDto": {
+        "type": "object",
+        "properties": {
+          "noticeRef": {
+            "type": "string"
+          },
+          "channel": {
+            "type": "string",
+            "enum": [
+              "PORTAL",
+              "VILLAGE_CHIEF"
+            ],
+            "description": "PORTAL: notified in the portal; VILLAGE_CHIEF: she has no portal account, contact her via the village chief"
+          },
+          "sentAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "noticeRef",
+          "channel",
+          "sentAt"
+        ]
+      },
+      "RequestParentsDto": {
+        "type": "object",
+        "properties": {
+          "mother": {
+            "$ref": "#/components/schemas/ParentIdentityDto"
+          },
+          "father": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ParentIdentityDto"
+              }
+            ]
+          },
+          "fatherFromNotice": {
+            "type": "boolean",
+            "description": "The father’s ID number came with the hospital notice (otherwise the parent may type it)"
+          }
+        },
+        "required": [
+          "mother",
+          "father",
+          "fatherFromNotice"
         ]
       },
       "ResidenceDto": {
@@ -2923,6 +5900,599 @@
           "registrarName"
         ]
       },
+      "SandboxApplicationDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "SERVICE-APPLICATION-0001"
+          },
+          "status": {
+            "type": "string",
+            "example": "SUBMITTED"
+          },
+          "applicantId": {
+            "type": "string",
+            "example": "PERSON-0007"
+          },
+          "submittedAt": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "applicantId",
+          "submittedAt"
+        ]
+      },
+      "SandboxCallDto": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "MOH",
+              "MOI",
+              "MOP"
+            ]
+          },
+          "path": {
+            "type": "string",
+            "example": "/moi/open-api/v1/service-applications/SERVICE-APPLICATION-0001"
+          },
+          "status": {
+            "type": "number",
+            "example": 200
+          },
+          "ms": {
+            "type": "number",
+            "example": 84
+          }
+        },
+        "required": [
+          "source",
+          "path",
+          "status",
+          "ms"
+        ]
+      },
+      "SandboxImportDto": {
+        "type": "object",
+        "properties": {
+          "registrationId": {
+            "type": "string",
+            "description": "Our draft at the commune of the family’s residence"
+          },
+          "alreadyImported": {
+            "type": "boolean",
+            "description": "Imported before: the same draft is returned"
+          },
+          "notes": {
+            "description": "Who asked, and what the import assumed or could not do",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ImportNoteDto"
+            }
+          },
+          "calls": {
+            "description": "Every sandbox call, in order",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SandboxCallDto"
+            }
+          },
+          "application": {
+            "description": "The sandbox request imported",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SandboxApplicationDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "registrationId",
+          "alreadyImported",
+          "notes",
+          "calls",
+          "application"
+        ]
+      },
+      "SandboxPersonSummaryDto": {
+        "type": "object",
+        "properties": {
+          "nameKh": {
+            "type": "string",
+            "example": "អ៊ុក កុសល"
+          },
+          "nameEn": {
+            "type": "string",
+            "example": "OUK Kosal"
+          },
+          "gender": {
+            "type": "string",
+            "example": "M"
+          }
+        },
+        "required": [
+          "nameKh",
+          "nameEn",
+          "gender"
+        ]
+      },
+      "SandboxRequestDto": {
+        "type": "object",
+        "properties": {
+          "applicationId": {
+            "type": "string",
+            "example": "SERVICE-APPLICATION-0001"
+          },
+          "serviceName": {
+            "type": "string",
+            "example": "Birth registration"
+          },
+          "submittedAt": {
+            "type": "string",
+            "nullable": true,
+            "example": "2026-12-02T09:00:00+07:00"
+          },
+          "status": {
+            "type": "string",
+            "example": "SUBMITTED"
+          },
+          "applicant": {
+            "description": "The parent who asked",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SandboxPersonSummaryDto"
+              }
+            ]
+          },
+          "child": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SandboxPersonSummaryDto"
+              }
+            ]
+          },
+          "noticeId": {
+            "type": "string",
+            "nullable": true,
+            "example": "BIRTH-NOTICE-0007",
+            "description": "The MoH birth notice the request is about (needed to import)"
+          },
+          "birthDate": {
+            "type": "string",
+            "nullable": true,
+            "example": "2026-11-20"
+          },
+          "areaKh": {
+            "type": "string",
+            "nullable": true,
+            "example": "សង្កាត់ទន្លេបាសាក់"
+          },
+          "areaEn": {
+            "type": "string",
+            "nullable": true,
+            "example": "Tonle Basak"
+          },
+          "facilityName": {
+            "type": "string",
+            "nullable": true,
+            "example": "Tonle Basak community clinic"
+          },
+          "registrationId": {
+            "type": "string",
+            "nullable": true,
+            "description": "Our draft, once imported"
+          },
+          "registrationStatus": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "applicationId",
+          "serviceName",
+          "submittedAt",
+          "status",
+          "applicant",
+          "child",
+          "noticeId",
+          "birthDate",
+          "areaKh",
+          "areaEn",
+          "facilityName",
+          "registrationId",
+          "registrationStatus"
+        ]
+      },
+      "SandboxRequestsDto": {
+        "type": "object",
+        "properties": {
+          "total": {
+            "type": "number",
+            "description": "Birth registration requests in the sandbox"
+          },
+          "submitted": {
+            "type": "number",
+            "description": "Of which SUBMITTED (waiting for the commune)"
+          },
+          "byStatus": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "number"
+            },
+            "example": {
+              "COMPLETED": 24,
+              "SUBMITTED": 1,
+              "REJECTED": 1,
+              "DRAFT": 1
+            }
+          },
+          "requests": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SandboxRequestDto"
+            }
+          },
+          "calls": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SandboxCallDto"
+            }
+          }
+        },
+        "required": [
+          "total",
+          "submitted",
+          "byStatus",
+          "requests",
+          "calls"
+        ]
+      },
+      "SandboxStatusDto": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "SANDBOX_ENABLED=true and a team token in the root .env"
+          }
+        },
+        "required": [
+          "enabled"
+        ]
+      },
+      "SignalAckDto": {
+        "type": "object",
+        "properties": {
+          "noticeRef": {
+            "type": "string"
+          },
+          "receivedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "noticeRef",
+          "receivedAt"
+        ]
+      },
+      "SignedConsentDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "token": {
+            "type": "string"
+          },
+          "tokenHash": {
+            "type": "string"
+          },
+          "issuedAt": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "token",
+          "tokenHash",
+          "issuedAt",
+          "expiresAt"
+        ]
+      },
+      "StartBirthRequestDto": {
+        "type": "object",
+        "properties": {
+          "requesterNid": {
+            "type": "string",
+            "example": "100000001",
+            "description": "The parent’s ID number, from their portal session (proved by CamDigiKey at sign-in, never from the browser)"
+          },
+          "noticeRef": {
+            "type": "string",
+            "example": "BN-1A2B3C4D",
+            "description": "The reference on the mother’s slip"
+          },
+          "match": {
+            "description": "Fallback match when there is no reference",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/NoticeMatchDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "requesterNid"
+        ]
+      },
+      "StoredConsentDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "requesterMember": {
+            "type": "string"
+          },
+          "purpose": {
+            "type": "string"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "subjectRootRecordId": {
+            "type": "string"
+          },
+          "subjectNameKh": {
+            "type": "string",
+            "nullable": true
+          },
+          "subjectNameLatin": {
+            "type": "string",
+            "nullable": true
+          },
+          "subjectDateOfBirth": {
+            "type": "string",
+            "nullable": true
+          },
+          "approverRule": {
+            "type": "string",
+            "nullable": true
+          },
+          "guardianNids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "APPROVED",
+              "REJECTED",
+              "REVOKED"
+            ]
+          },
+          "approverAccountId": {
+            "type": "string",
+            "nullable": true
+          },
+          "approverName": {
+            "type": "string",
+            "nullable": true
+          },
+          "approverRole": {
+            "type": "string",
+            "nullable": true
+          },
+          "decidedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "consentId": {
+            "type": "string",
+            "nullable": true
+          },
+          "consentExpiresAt": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "requesterMember",
+          "purpose",
+          "fields",
+          "subjectRootRecordId",
+          "subjectNameKh",
+          "subjectNameLatin",
+          "subjectDateOfBirth",
+          "approverRule",
+          "guardianNids",
+          "status",
+          "approverAccountId",
+          "approverName",
+          "approverRole",
+          "decidedAt",
+          "createdAt",
+          "consentId",
+          "consentExpiresAt"
+        ]
+      },
+      "StoredConsentsForPersonDto": {
+        "type": "object",
+        "properties": {
+          "pending": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StoredConsentDto"
+            }
+          },
+          "decided": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StoredConsentDto"
+            }
+          }
+        },
+        "required": [
+          "pending",
+          "decided"
+        ]
+      },
+      "ThumbprintDto": {
+        "type": "object",
+        "properties": {
+          "thumbprint": {
+            "type": "boolean",
+            "enum": [
+              true
+            ],
+            "description": "The informant put their thumbprint on the printed form"
+          }
+        },
+        "required": [
+          "thumbprint"
+        ]
+      },
+      "UnclaimedNoticeDto": {
+        "type": "object",
+        "properties": {
+          "noticeRef": {
+            "type": "string"
+          },
+          "commune": {
+            "$ref": "#/components/schemas/ReceivingCommuneDto"
+          },
+          "birthDate": {
+            "type": "string"
+          },
+          "receivedAt": {
+            "type": "string"
+          },
+          "daysSinceBirth": {
+            "type": "number"
+          },
+          "remind": {
+            "type": "boolean",
+            "description": "20 days or more since the birth: highlighted, with “រំលឹក”"
+          },
+          "late": {
+            "type": "boolean",
+            "description": "More than 30 days: the late-registration rules apply"
+          },
+          "reminderSentAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "reminderChannel": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "PORTAL",
+              "VILLAGE_CHIEF"
+            ]
+          }
+        },
+        "required": [
+          "noticeRef",
+          "commune",
+          "birthDate",
+          "receivedAt",
+          "daysSinceBirth",
+          "remind",
+          "late",
+          "reminderSentAt",
+          "reminderChannel"
+        ]
+      },
+      "UpdateBirthRequestDto": {
+        "type": "object",
+        "properties": {
+          "requesterNid": {
+            "type": "string",
+            "example": "100000001",
+            "description": "The parent’s ID number, from their portal session (proved by CamDigiKey at sign-in, never from the browser)"
+          },
+          "lastNameKh": {
+            "type": "string",
+            "example": "កែវ"
+          },
+          "firstNameKh": {
+            "type": "string",
+            "example": "សុវណ្ណ"
+          },
+          "lastNameEn": {
+            "type": "string",
+            "example": "KEO"
+          },
+          "firstNameEn": {
+            "type": "string",
+            "example": "SOVANN"
+          },
+          "fatherIdNumber": {
+            "type": "string",
+            "example": "100000002",
+            "description": "Only when the hospital notice has no father; empty string removes it"
+          },
+          "gender": {
+            "type": "object",
+            "description": "Refused: hospital data (MOH)"
+          },
+          "dob": {
+            "type": "object",
+            "description": "Refused: hospital data (MOH)"
+          },
+          "birthAt": {
+            "type": "object",
+            "description": "Refused: hospital data (MOH)"
+          },
+          "childGender": {
+            "type": "object",
+            "description": "Refused: hospital data (MOH)"
+          },
+          "birthWeightGrams": {
+            "type": "object",
+            "description": "Refused: hospital data (MOH)"
+          },
+          "placeOfDelivery": {
+            "type": "object",
+            "description": "Refused: hospital data (MOH)"
+          },
+          "mother": {
+            "type": "object",
+            "description": "Refused: identity data (GDI)"
+          },
+          "father": {
+            "type": "object",
+            "description": "Refused: identity data (GDI)"
+          },
+          "motherIdNumber": {
+            "type": "object",
+            "description": "Refused: comes with the hospital notice"
+          }
+        },
+        "required": [
+          "requesterNid"
+        ]
+      },
       "UpdateDraftDto": {
         "type": "object",
         "properties": {
@@ -3042,6 +6612,30 @@
           "field",
           "errorType",
           "message"
+        ]
+      },
+      "ValueChangeDto": {
+        "type": "object",
+        "properties": {
+          "field": {
+            "type": "string",
+            "example": "firstNameEn"
+          },
+          "old": {
+            "type": "string",
+            "nullable": true,
+            "description": "Value the parent confirmed"
+          },
+          "new": {
+            "type": "string",
+            "nullable": true,
+            "description": "Value after the clerk’s change"
+          }
+        },
+        "required": [
+          "field",
+          "old",
+          "new"
         ]
       },
       "VerificationViewDto": {

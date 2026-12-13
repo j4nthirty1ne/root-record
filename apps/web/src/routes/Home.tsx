@@ -9,8 +9,10 @@ const SCREENS: { path: string; key: Institution }[] = [
   { path: '/hospital', key: 'hospital' },
   { path: '/commune', key: 'commune' },
   { path: '/citizen', key: 'citizen' },
+  { path: '/portal', key: 'portal' },
   { path: '/school', key: 'school' },
   { path: '/id-office', key: 'idOffice' },
+  { path: '/passport', key: 'passport' },
   { path: '/police', key: 'police' },
   { path: '/verify', key: 'verify' },
 ];

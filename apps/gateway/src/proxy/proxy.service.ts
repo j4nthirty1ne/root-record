@@ -140,9 +140,9 @@ export class ProxyService {
         const rawToken = input.headers[H.consent];
         const token = Array.isArray(rawToken) ? rawToken[0] : rawToken;
         if (!token) {
-          throw new GatewayError(403, ErrorCode.CONSENT_REQUIRED, 'This service returns personal data: an X-Consent-Token from CamDigiKey is required');
+          throw new GatewayError(403, ErrorCode.CONSENT_REQUIRED, 'This service returns personal data: an X-Consent-Token from the citizen portal is required');
         }
-        const check = verifyConsentToken(token, cfg.camdigikeyPublicKey, {
+        const check = verifyConsentToken(token, cfg.portalPublicKey, {
           requesterMember: client.member,
           subjectRootRecordId: subject,
           purposes: acl.purposes,
@@ -150,7 +150,7 @@ export class ProxyService {
         if (!check.ok) {
           throw new GatewayError(403, ErrorCode.CONSENT_INVALID, `Consent token rejected: ${check.reason}`);
         }
-        // Withdrawn by the family in CamDigiKey (consent.revoked): refused even though it has not expired.
+        // Withdrawn by the family in the citizen portal (consent.revoked): refused even though it has not expired.
         const revoked = await this.prisma.revokedConsent.findUnique({ where: { consentId: check.claims.jti } });
         if (revoked) {
           entry.consentId = check.claims.jti;
